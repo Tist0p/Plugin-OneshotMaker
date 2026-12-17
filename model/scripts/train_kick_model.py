@@ -22,6 +22,7 @@ from torch.utils.data import DataLoader, Dataset
 from discriminators import MultiPeriodDiscriminator, MultiScaleDiscriminator
 from losses import (
     EnvelopeLoss,
+    HighFreqTiltLoss,
     MultiResolutionSTFTLoss,
     SubBassEnergyLoss,
     discriminator_adversarial_loss,
@@ -194,9 +195,9 @@ class ResBlockMRF(nn.Module):
 
 
 class MRFBlock1d(nn.Module):
-    """Fusion multi-réceptive parallèle (noyaux 3, 7, 11) pour attaques nettes et sub propre."""
+    """Fusion multi-réceptive parallèle (noyaux 3, 7 par défaut) pour attaques nettes et inférence CPU rapide."""
 
-    def __init__(self, channels: int, kernels: tuple[int, ...] = (3, 7, 11)) -> None:
+    def __init__(self, channels: int, kernels: tuple[int, ...] = (3, 7)) -> None:
         super().__init__()
         self.branches = nn.ModuleList([ResBlockMRF(channels, k) for k in kernels])
 
@@ -214,10 +215,24 @@ class StudioKickGANGenerator(nn.Module):
     Sortie  : waveform [B, 52920] (1.20 s @ 44.1 kHz)
     """
 
-    def __init__(self, latent_dim: int = 64, cond_dim: int = 128, out_samples: int = 52920) -> None:
+    def __init__(
+        self,
+        latent_dim: int = 64,
+        cond_dim: int = 128,
+        out_samples: int = 52920,
+        base_ch: int = 192,
+        mrf_kernels: tuple[int, ...] = (3, 7),
+    ) -> None:
         super().__init__()
         in_dim = latent_dim + cond_dim
         style_dim = 256
+        self.base_ch = base_ch
+        self.mrf_kernels = mrf_kernels
+
+        c1 = base_ch // 2
+        c2 = base_ch // 4
+        c3 = base_ch // 8
+        c4 = max(8, base_ch // 16)
 
         self.style_net = nn.Sequential(
             nn.Linear(in_dim, style_dim),
@@ -228,28 +243,28 @@ class StudioKickGANGenerator(nn.Module):
         self.init_proj = nn.Sequential(
             nn.Linear(in_dim, 512),
             nn.SiLU(),
-            nn.Linear(512, 256 * 133),
+            nn.Linear(512, base_ch * 133),
         )
 
-        self.up1 = nn.ConvTranspose1d(256, 128, kernel_size=16, stride=8, padding=4)
-        self.film1 = FiLMBlock1d(128, style_dim)
-        self.mrf1 = MRFBlock1d(128)
+        self.up1 = nn.ConvTranspose1d(base_ch, c1, kernel_size=16, stride=8, padding=4)
+        self.film1 = FiLMBlock1d(c1, style_dim)
+        self.mrf1 = MRFBlock1d(c1, kernels=mrf_kernels)
 
-        self.up2 = nn.ConvTranspose1d(128, 64, kernel_size=15, stride=5, padding=5)
-        self.film2 = FiLMBlock1d(64, style_dim)
-        self.mrf2 = MRFBlock1d(64)
+        self.up2 = nn.ConvTranspose1d(c1, c2, kernel_size=15, stride=5, padding=5)
+        self.film2 = FiLMBlock1d(c2, style_dim)
+        self.mrf2 = MRFBlock1d(c2, kernels=mrf_kernels)
 
-        self.up3 = nn.ConvTranspose1d(64, 32, kernel_size=15, stride=5, padding=5)
-        self.film3 = FiLMBlock1d(32, style_dim)
-        self.mrf3 = MRFBlock1d(32)
+        self.up3 = nn.ConvTranspose1d(c2, c3, kernel_size=15, stride=5, padding=5)
+        self.film3 = FiLMBlock1d(c3, style_dim)
+        self.mrf3 = MRFBlock1d(c3, kernels=mrf_kernels)
 
-        self.up4 = nn.ConvTranspose1d(32, 16, kernel_size=6, stride=2, padding=2)
-        self.film4 = FiLMBlock1d(16, style_dim)
-        self.mrf4 = MRFBlock1d(16)
+        self.up4 = nn.ConvTranspose1d(c3, c4, kernel_size=6, stride=2, padding=2)
+        self.film4 = FiLMBlock1d(c4, style_dim)
+        self.mrf4 = MRFBlock1d(c4, kernels=mrf_kernels)
 
         self.conv_post = nn.Sequential(
             nn.LeakyReLU(0.1),
-            nn.Conv1d(16, 1, kernel_size=7, padding=3),
+            nn.Conv1d(c4, 1, kernel_size=7, padding=3),
             nn.Tanh(),
         )
         self.out_samples = out_samples
@@ -257,7 +272,7 @@ class StudioKickGANGenerator(nn.Module):
     def forward(self, z: torch.Tensor, cond: torch.Tensor) -> torch.Tensor:
         x = torch.cat([z, cond], dim=-1)
         style = self.style_net(x)
-        h = self.init_proj(x).view(x.shape[0], 256, 133)
+        h = self.init_proj(x).view(x.shape[0], self.base_ch, 133)
 
         h = self.mrf1(self.film1(self.up1(torch.nn.functional.leaky_relu(h, 0.1)), style))
         h = self.mrf2(self.film2(self.up2(torch.nn.functional.leaky_relu(h, 0.1)), style))
@@ -270,10 +285,15 @@ class StudioKickGANGenerator(nn.Module):
 
 def save_generator_checkpoint(model: nn.Module, arch: str, out_ckpt: Path) -> None:
     out_ckpt.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
+    payload: dict = {
         "arch": arch,
         "state_dict": model.state_dict(),
     }
+    if isinstance(model, StudioKickGANGenerator):
+        payload["model_cfg"] = {
+            "base_ch": model.base_ch,
+            "mrf_kernels": list(model.mrf_kernels),
+        }
     torch.save(payload, out_ckpt)
 
 
@@ -332,6 +352,7 @@ def main() -> None:
     stft_loss = MultiResolutionSTFTLoss().to(device)
     sub_loss = SubBassEnergyLoss().to(device)
     env_loss = EnvelopeLoss().to(device)
+    hf_tilt_loss = HighFreqTiltLoss().to(device)
 
     if args.arch == "compact":
         opt_g = torch.optim.AdamW(gen.parameters(), lr=3e-4, weight_decay=1e-4)
@@ -380,13 +401,23 @@ def main() -> None:
             bsz = wav.size(0)
             z1 = torch.randn(bsz, 64, device=device)
 
-            # 1. Mise à jour des Discriminateurs (après phase warmup)
+            # 1. Mise à jour des Discriminateurs (après phase warmup + paires texte mal assorties)
             if not in_warmup:
                 with torch.no_grad():
                     fake_detached = gen(z1, cond)
                 y_df_r, y_df_g, _, _ = mpd(wav, fake_detached, cond)
                 y_ds_r, y_ds_g, _, _ = msd(wav, fake_detached, cond)
                 loss_d = discriminator_adversarial_loss(y_df_r, y_df_g) + discriminator_adversarial_loss(y_ds_r, y_ds_g)
+
+                if bsz > 1:
+                    cond_wrong = torch.roll(cond, shifts=1, dims=0)
+                    _, y_df_mismatch, _, _ = mpd(wav, wav, cond_wrong)
+                    _, y_ds_mismatch, _, _ = msd(wav, wav, cond_wrong)
+                    mismatch_loss = 0.35 * (
+                        sum(torch.mean(logit ** 2) for logit in y_df_mismatch) / max(1, len(y_df_mismatch))
+                        + sum(torch.mean(logit ** 2) for logit in y_ds_mismatch) / max(1, len(y_ds_mismatch))
+                    )
+                    loss_d = loss_d + mismatch_loss
 
                 opt_d.zero_grad()
                 loss_d.backward()
@@ -402,8 +433,9 @@ def main() -> None:
             loss_recon = (
                 2.5 * l1_loss(pred1, wav)
                 + 1.0 * stft_loss(pred1, wav)
-                + 0.45 * sub_loss(pred1, wav)
+                + 0.55 * sub_loss(pred1, wav)
                 + 0.65 * env_loss(pred1, wav)
+                + 0.80 * hf_tilt_loss(pred1, wav)
             )
             loss_div = 0.45 * latent_diversity_loss(pred1, pred2, z1, z2, target_ratio=0.05)
 

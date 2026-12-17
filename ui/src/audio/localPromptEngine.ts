@@ -33,106 +33,106 @@ interface GenreProfile {
 
 const GENRE_PROFILES: Record<string, GenreProfile> = {
   Techno: {
-    startFreqHz: 240,
+    startFreqHz: 235,
     endFreqHz: 50,
-    pitchDecayMs: 38,
-    bodyRatio: 0.72,
-    transientClickGain: 0.48,
-    transientToneHz: 2100,
-    driveAmount: 0.34,
-    subHarmonicBoost: 0.3,
-    lowpassCutoffHz: 2800,
-    punchBoostDb: 3.5,
+    pitchDecayMs: 36,
+    bodyRatio: 0.7,
+    transientClickGain: 0.42,
+    transientToneHz: 1550,
+    driveAmount: 0.32,
+    subHarmonicBoost: 0.34,
+    lowpassCutoffHz: 1450,
+    punchBoostDb: 3.8,
     tailShape: "tight",
   },
   "Trap / Hip-Hop": {
-    startFreqHz: 175,
+    startFreqHz: 170,
     endFreqHz: 41.2,
-    pitchDecayMs: 58,
-    bodyRatio: 0.85,
-    transientClickGain: 0.28,
-    transientToneHz: 1500,
-    driveAmount: 0.24,
-    subHarmonicBoost: 0.62,
-    lowpassCutoffHz: 1850,
+    pitchDecayMs: 56,
+    bodyRatio: 0.86,
+    transientClickGain: 0.22,
+    transientToneHz: 1150,
+    driveAmount: 0.22,
+    subHarmonicBoost: 0.65,
+    lowpassCutoffHz: 950,
     punchBoostDb: 2.5,
     tailShape: "boomy",
   },
   House: {
-    startFreqHz: 250,
+    startFreqHz: 245,
     endFreqHz: 55,
     pitchDecayMs: 32,
-    bodyRatio: 0.68,
-    transientClickGain: 0.5,
-    transientToneHz: 2400,
-    driveAmount: 0.22,
-    subHarmonicBoost: 0.25,
-    lowpassCutoffHz: 3400,
+    bodyRatio: 0.66,
+    transientClickGain: 0.44,
+    transientToneHz: 1750,
+    driveAmount: 0.2,
+    subHarmonicBoost: 0.28,
+    lowpassCutoffHz: 1750,
     punchBoostDb: 4.5,
     tailShape: "tight",
   },
   "Hardstyle / Raw": {
-    startFreqHz: 340,
+    startFreqHz: 330,
     endFreqHz: 49,
     pitchDecayMs: 72,
     bodyRatio: 0.82,
-    transientClickGain: 0.68,
-    transientToneHz: 2900,
-    driveAmount: 0.8,
-    subHarmonicBoost: 0.45,
-    lowpassCutoffHz: 5200,
+    transientClickGain: 0.62,
+    transientToneHz: 2200,
+    driveAmount: 0.78,
+    subHarmonicBoost: 0.46,
+    lowpassCutoffHz: 2600,
     punchBoostDb: 5.5,
     tailShape: "gated",
   },
   "Drum & Bass": {
-    startFreqHz: 285,
+    startFreqHz: 280,
     endFreqHz: 58.27,
     pitchDecayMs: 26,
-    bodyRatio: 0.62,
-    transientClickGain: 0.56,
-    transientToneHz: 2600,
-    driveAmount: 0.38,
-    subHarmonicBoost: 0.32,
-    lowpassCutoffHz: 3900,
+    bodyRatio: 0.6,
+    transientClickGain: 0.48,
+    transientToneHz: 1900,
+    driveAmount: 0.36,
+    subHarmonicBoost: 0.34,
+    lowpassCutoffHz: 1950,
     punchBoostDb: 5.0,
     tailShape: "tight",
   },
   "Afro / Dancehall": {
-    startFreqHz: 195,
+    startFreqHz: 190,
     endFreqHz: 51.91,
     pitchDecayMs: 42,
     bodyRatio: 0.74,
-    transientClickGain: 0.36,
-    transientToneHz: 1800,
-    driveAmount: 0.18,
-    subHarmonicBoost: 0.44,
-    lowpassCutoffHz: 2300,
+    transientClickGain: 0.32,
+    transientToneHz: 1400,
+    driveAmount: 0.16,
+    subHarmonicBoost: 0.46,
+    lowpassCutoffHz: 1250,
     punchBoostDb: 3.5,
     tailShape: "round",
   },
   "Boom Bap / Lo-Fi": {
-    startFreqHz: 165,
+    startFreqHz: 160,
     endFreqHz: 61.74,
     pitchDecayMs: 36,
-    bodyRatio: 0.7,
-    transientClickGain: 0.24,
-    transientToneHz: 1350,
-    driveAmount: 0.32,
-    subHarmonicBoost: 0.4,
-    lowpassCutoffHz: 1450,
+    bodyRatio: 0.68,
+    transientClickGain: 0.2,
+    transientToneHz: 1100,
+    driveAmount: 0.3,
+    subHarmonicBoost: 0.42,
+    lowpassCutoffHz: 880,
     punchBoostDb: 4.0,
     tailShape: "round",
   },
   "EDM / Big Room": {
-    startFreqHz: 295,
+    startFreqHz: 290,
     endFreqHz: 49,
-    pitchDecayMs: 50,
+    pitchDecayMs: 48,
     bodyRatio: 0.78,
-    transientClickGain: 0.58,
-    transientToneHz: 2700,
-    driveAmount: 0.44,
-    subHarmonicBoost: 0.42,
-    lowpassCutoffHz: 4200,
+    transientClickGain: 0.5,
+    transientToneHz: 1950,
+    driveAmount: 0.42,
+    subHarmonicBoost: 0.44,
+    lowpassCutoffHz: 2050,
     punchBoostDb: 5.0,
     tailShape: "round",
   },
@@ -141,11 +141,11 @@ const GENRE_PROFILES: Record<string, GenreProfile> = {
     endFreqHz: 65.41,
     pitchDecayMs: 28,
     bodyRatio: 0.64,
-    transientClickGain: 0.48,
-    transientToneHz: 2200,
+    transientClickGain: 0.42,
+    transientToneHz: 1650,
     driveAmount: 0.14,
-    subHarmonicBoost: 0.2,
-    lowpassCutoffHz: 3200,
+    subHarmonicBoost: 0.22,
+    lowpassCutoffHz: 1650,
     punchBoostDb: 3.0,
     tailShape: "tight",
   },
@@ -194,102 +194,115 @@ export function generateLocalKickParams(input: {
 
   // 1. Envelope / Length cues
   if (hasAny(text, ["sec", "tight", "court", "short", "snappy", "precis", "clean", "propre"])) {
-    bodyDecayMs = Math.round(targetDuration * 0.56);
-    pitchDecayMs = Math.round(pitchDecayMs * 0.72);
+    bodyDecayMs = Math.round(targetDuration * 0.46);
+    pitchDecayMs = Math.round(pitchDecayMs * 0.65);
+    subHarmonicBoost = Math.min(subHarmonicBoost, 0.24);
+    driveAmount *= 0.72;
     tailShape = "tight";
     detectedCues.push("enveloppe courte et sèche");
   }
   if (hasAny(text, ["long", "ronde", "rond", "round", "boomy", "tenue", "sustain", "808", "lourd", "gras"])) {
-    bodyDecayMs = Math.round(targetDuration * 0.84);
-    subHarmonicBoost = Math.max(subHarmonicBoost, 0.58);
+    bodyDecayMs = Math.round(targetDuration * 0.88);
+    subHarmonicBoost = Math.max(subHarmonicBoost, 0.72);
+    if (hasAny(text, ["808"])) {
+      startFreqHz = Math.min(startFreqHz, 185);
+      lowpassCutoffHz = Math.min(lowpassCutoffHz, 1050);
+    }
     tailShape = hasAny(text, ["808", "boomy", "lourd", "gras"]) ? "boomy" : "round";
     detectedCues.push("sub étendu et corps rond");
   }
   if (hasAny(text, ["gated", "gate", "coupe"])) {
     tailShape = "gated";
-    bodyDecayMs = Math.round(targetDuration * 0.82);
+    bodyDecayMs = Math.round(targetDuration * 0.84);
     detectedCues.push("queue gated");
   }
 
   // 2. Frequency / Sub cues
   if (hasAny(text, ["sub", "profond", "deep", "grave", "basse", "infra"])) {
-    endFreqHz = Math.min(endFreqHz, 44);
-    subHarmonicBoost = clamp(subHarmonicBoost + 0.18, 0, 1);
+    endFreqHz = Math.min(endFreqHz, 42);
+    subHarmonicBoost = clamp(subHarmonicBoost + 0.24, 0, 1);
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, 1150);
     detectedCues.push("sub profond");
   }
   if (hasAny(text, ["punchy", "punch", "percutant", "club", "frappe", "coffre"])) {
-    punchBoostDb = clamp(punchBoostDb + 2.2, 0, 9);
-    startFreqHz = clamp(startFreqHz + 30, 110, 460);
+    punchBoostDb = clamp(punchBoostDb + 2.6, 0, 9);
+    startFreqHz = clamp(startFreqHz + 35, 110, 460);
     detectedCues.push("punch 105 Hz renforcé");
   }
 
   // 3. Transient / Click cues
   if (hasAny(text, ["cliquant", "claquante", "claque", "click", "attaque", "tranchant", "beater", "pointu", "laser", "psy"])) {
-    transientClickGain = clamp(transientClickGain + 0.22, 0, 1);
-    transientToneHz = clamp(transientToneHz + 550, 900, 4200);
-    startFreqHz = clamp(startFreqHz + 45, 110, 460);
+    transientClickGain = clamp(Math.max(transientClickGain + 0.3, 0.7), 0, 1);
+    transientToneHz = clamp(transientToneHz + 450, 650, 3400);
+    startFreqHz = clamp(startFreqHz + 55, 110, 460);
     if (hasAny(text, ["laser", "psy"])) {
-      pitchDecayMs = clamp(pitchDecayMs + 42, 14, 160);
+      startFreqHz = clamp(Math.max(startFreqHz + 60, 380), 110, 460);
+      pitchDecayMs = clamp(pitchDecayMs + 55, 14, 160);
+      lowpassCutoffHz = Math.max(lowpassCutoffHz, 2100);
     }
     detectedCues.push("attaque transitoire marquée");
   }
   if (hasAny(text, ["doux", "douce", "feutre", "muffled", "mou", "sans click", "soft"])) {
-    transientClickGain = clamp(transientClickGain - 0.3, 0.05, 1);
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, 1650);
+    transientClickGain = 0.06;
+    transientToneHz = Math.min(transientToneHz, 950);
+    driveAmount *= 0.6;
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, 820);
     detectedCues.push("attaque adoucie");
   }
 
   // 4. Saturation / Tone cues
   if (hasAny(text, ["distordu", "sature", "saturation", "industriel", "indus", "raw", "hard", "agressif", "mordant", "crunch", "overdrive"])) {
-    driveAmount = clamp(driveAmount + 0.36, 0, 1);
-    lowpassCutoffHz = clamp(Math.max(lowpassCutoffHz, 4400), 450, 14000);
+    driveAmount = clamp(Math.max(driveAmount + 0.44, 0.74), 0, 1);
+    lowpassCutoffHz = clamp(Math.max(lowpassCutoffHz, 2350), 280, 10000);
     detectedCues.push("saturation agressive");
   }
   if (hasAny(text, ["lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty"])) {
-    driveAmount = clamp(Math.max(driveAmount, 0.26), 0, 0.55);
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, 1650);
-    transientToneHz = Math.min(transientToneHz, 1550);
+    driveAmount = clamp(Math.max(driveAmount, 0.28), 0, 0.55);
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, 920);
+    transientToneHz = Math.min(transientToneHz, 1100);
     detectedCues.push("chaleur analogique / lo-fi");
   }
   if (hasAny(text, ["909", "tr909", "tr-909"])) {
-    startFreqHz = clamp(Math.max(startFreqHz, 240), 110, 460);
-    pitchDecayMs = clamp(Math.min(pitchDecayMs, 42), 14, 160);
-    punchBoostDb = clamp(punchBoostDb + 1.5, 0, 9);
+    startFreqHz = clamp(Math.max(startFreqHz, 245), 110, 460);
+    pitchDecayMs = clamp(Math.min(pitchDecayMs, 38), 14, 160);
+    punchBoostDb = clamp(punchBoostDb + 1.8, 0, 9);
     detectedCues.push("caractère 909");
   }
   if (hasAny(text, ["rumble", "warehouse", "berlin", "berliner"])) {
-    bodyDecayMs = Math.max(bodyDecayMs, Math.round(targetDuration * 0.85));
-    subHarmonicBoost = clamp(subHarmonicBoost + 0.22, 0, 1);
-    driveAmount = clamp(driveAmount + 0.16, 0, 1);
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, 2400);
+    bodyDecayMs = Math.max(bodyDecayMs, Math.round(targetDuration * 0.88));
+    subHarmonicBoost = clamp(subHarmonicBoost + 0.26, 0, 1);
+    driveAmount = clamp(driveAmount + 0.2, 0, 1);
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, 1150);
     tailShape = "boomy";
     detectedCues.push("rumble warehouse");
   }
   if (hasAny(text, ["gabber", "uptempo", "piep", "terror", "hardcore"])) {
-    startFreqHz = clamp(Math.max(startFreqHz, 360), 110, 460);
-    driveAmount = clamp(Math.max(driveAmount, 0.88), 0, 1);
-    lowpassCutoffHz = Math.max(lowpassCutoffHz, 6200);
+    startFreqHz = clamp(Math.max(startFreqHz, 370), 110, 460);
+    driveAmount = clamp(Math.max(driveAmount, 0.9), 0, 1);
+    lowpassCutoffHz = Math.max(lowpassCutoffHz, 3200);
     tailShape = "gated";
     detectedCues.push("distorsion gabber/hardcore");
   }
   if (hasAny(text, ["bois", "woody", "wood", "boise", "creux", "hollow"])) {
-    transientToneHz = clamp(Math.min(transientToneHz, 1500), 900, 6500);
-    punchBoostDb = clamp(punchBoostDb + 1.4, 0, 9);
+    transientToneHz = clamp(Math.min(transientToneHz, 1050), 650, 6500);
+    transientClickGain = Math.max(transientClickGain, 0.52);
+    punchBoostDb = clamp(punchBoostDb + 1.8, 0, 9);
     detectedCues.push("résonance bois / creuse");
   }
   if (hasAny(text, ["compresse", "compressed", "squash", "slam", "brickwall", "snap"])) {
-    punchBoostDb = clamp(punchBoostDb + 1.8, 0, 9);
-    transientClickGain = clamp(transientClickGain + 0.14, 0, 1);
-    driveAmount = clamp(driveAmount + 0.14, 0, 1);
+    punchBoostDb = clamp(punchBoostDb + 2.0, 0, 9);
+    transientClickGain = clamp(transientClickGain + 0.18, 0, 1);
+    driveAmount = clamp(driveAmount + 0.16, 0, 1);
     detectedCues.push("compression punchy");
   }
   if (hasAny(text, ["filtre", "filtered", "etouffe", "sombre", "dark"])) {
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, 1250);
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, 720);
+    transientClickGain *= 0.55;
     detectedCues.push("filtre sombre");
   }
   if (hasAny(text, ["brillant", "bright", "airy", "ouvert", "open"])) {
-    lowpassCutoffHz = Math.max(lowpassCutoffHz, 6800);
-    transientToneHz = clamp(transientToneHz + 600, 900, 6500);
+    lowpassCutoffHz = Math.max(lowpassCutoffHz, 3100);
+    transientToneHz = clamp(transientToneHz + 550, 650, 6500);
     detectedCues.push("brillance ouverte");
   }
 
@@ -319,10 +332,10 @@ export function generateLocalKickParams(input: {
   pitchDecayMs = Math.round(clamp(pitchDecayMs, 14, 160));
   bodyDecayMs = Math.round(clamp(bodyDecayMs, 90, Math.min(1150, targetDuration * 0.92)));
   transientClickGain = Number(clamp(transientClickGain, 0, 1).toFixed(2));
-  transientToneHz = Math.round(clamp(transientToneHz, 900, 6500));
+  transientToneHz = Math.round(clamp(transientToneHz, 650, 6500));
   driveAmount = Number(clamp(driveAmount, 0, 1).toFixed(2));
   subHarmonicBoost = Number(clamp(subHarmonicBoost, 0, 1).toFixed(2));
-  lowpassCutoffHz = Math.round(clamp(lowpassCutoffHz, 450, 16000));
+  lowpassCutoffHz = Math.round(clamp(lowpassCutoffHz, 280, 10000));
   punchBoostDb = Number(clamp(punchBoostDb, 0, 9).toFixed(1));
 
   const genreSlug = input.genre

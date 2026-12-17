@@ -22,10 +22,12 @@ def export_audio_generator(ckpt_path: Path, out_dir: Path, arch_override: str = 
 
     arch = arch_override
     state_dict = None
+    model_cfg: dict = {}
     if ckpt_path.exists():
         loaded = torch.load(ckpt_path, map_location="cpu")
         if isinstance(loaded, dict) and "state_dict" in loaded:
             state_dict = loaded["state_dict"]
+            model_cfg = loaded.get("model_cfg", {}) or {}
             if arch == "auto":
                 arch = loaded.get("arch", "gan_mrf_film")
         else:
@@ -35,7 +37,12 @@ def export_audio_generator(ckpt_path: Path, out_dir: Path, arch_override: str = 
     elif arch == "auto":
         arch = "gan_mrf_film"
 
-    model = CompactKickGenerator() if arch == "compact" else StudioKickGANGenerator()
+    if arch == "compact":
+        model = CompactKickGenerator()
+    else:
+        base_ch = int(model_cfg.get("base_ch", 256 if (state_dict and "init_proj.2.weight" in state_dict and state_dict["init_proj.2.weight"].shape[0] == 256 * 133) else 192))
+        mrf_kernels = tuple(model_cfg.get("mrf_kernels", (3, 7, 11) if base_ch == 256 else (3, 7)))
+        model = StudioKickGANGenerator(base_ch=base_ch, mrf_kernels=mrf_kernels)
     if state_dict is not None:
         model.load_state_dict(state_dict)
     model.eval()

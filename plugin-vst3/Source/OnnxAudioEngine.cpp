@@ -262,10 +262,11 @@ void OnnxAudioEngine::synthesizePhysicalKick(const KickDspParams& params, std::v
         return (static_cast<double>(seed) / 4294967295.0) * 2.0 - 1.0;
     };
 
-    // Bandpass simple pour la couche transitoire click
+    // Bandpass simple pour la couche transitoire click (borne chaudement selon lowpassCutoffHz)
+    const double maxClickHz = juce::jmax(900.0, params.lowpassCutoffHz * 1.15);
     juce::IIRFilter clickFilter;
     clickFilter.setCoefficients(juce::IIRCoefficients::makeBandPass(
-        kSampleRate, juce::jlimit(800.0, 7000.0, params.transientToneHz), 1.1));
+        kSampleRate, juce::jlimit(650.0, maxClickHz, params.transientToneHz), 1.1));
 
     double phase = 0.0;
     for (size_t i = 0; i < totalSamples; ++i)
@@ -310,7 +311,7 @@ void OnnxAudioEngine::synthesizePhysicalKick(const KickDspParams& params, std::v
             const double impulse = (t < 0.0018) ? std::sin((t / 0.0018) * juce::MathConstants<double>::pi) * 0.85 : 0.0;
             const double rawNoise = (impulse + nextRand() * 0.65) * clickEnv;
             clickSample = clickFilter.processSingleSampleRaw(static_cast<float>(rawNoise))
-                        * juce::jlimit(0.0, 1.0, params.transientClickGain) * 0.75;
+                        * juce::jlimit(0.0, 1.0, params.transientClickGain) * 0.65;
         }
 
         outMonoSamples[i] = static_cast<float>(bodyOsc * ampEnv * attackEnv + clickSample);
@@ -326,65 +327,110 @@ void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSampl
 
     const size_t n = monoSamples.size();
 
-    // Si issu du modèle ONNX : stabilise le sub sous 85 Hz sur endFreqHz et applique Tail/SubHarmonic
+    // Si issu du modèle ONNX :
+    // 1. Hybride le sub (< 135 Hz) avec la courbe pitch-drop du prompt (startFreqHz -> endFreqHz)
+    // 2. Atténue dynamiquement le grésillement haute fréquence (> 210 Hz) après le transitoire
+    // 3. Injecte la couche transitoire click/timbre pilotée par le prompt
     if (blendSubOnly)
     {
         const bool applySubLock = (params.lockedKeyIndex > 0) || (std::abs(params.endFreqHz - 50.0) > 0.25);
+        const double startHz = juce::jlimit(90.0, 500.0, params.startFreqHz);
+        const double endHz = juce::jlimit(28.0, 85.0, params.endFreqHz);
+        const double pitchTau = juce::jmax(0.004, (params.pitchDecayMs / 1000.0) / 3.2);
         const double bodySec = juce::jmax(0.05, params.bodyDecayMs / 1000.0);
         const double bodyTau = juce::jmax(0.025, bodySec / 2.6);
         const double subHarmonic = juce::jlimit(0.0, 1.0, params.subHarmonicBoost);
+        const double driveNorm = juce::jlimit(0.0, 1.0, params.driveAmount);
+        const double upperDecayTau = 0.011 + driveNorm * 0.048;
+        const double clickGain = juce::jlimit(0.0, 1.0, params.transientClickGain);
 
         juce::IIRFilter subSplitLpf;
-        subSplitLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, 85.0, 0.707));
+        subSplitLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, 135.0, 0.707));
+
+        juce::IIRFilter midSplitLpf;
+        midSplitLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, 210.0, 0.707));
+
+        const double maxClickHz = juce::jmax(900.0, params.lowpassCutoffHz * 1.15);
+        juce::IIRFilter clickFilter;
+        clickFilter.setCoefficients(juce::IIRCoefficients::makeBandPass(
+            kSampleRate, juce::jlimit(650.0, maxClickHz, params.transientToneHz), 1.1));
+
+        uint32_t seed = static_cast<uint32_t>(params.transientToneHz * 17.0 + params.startFreqHz * 11.0 + 137.0);
+        auto nextRand = [&seed]() -> double {
+            seed = seed * 1664525u + 1013904223u;
+            return (static_cast<double>(seed) / 4294967295.0) * 2.0 - 1.0;
+        };
 
         double phase = 0.0;
         for (size_t i = 0; i < n; ++i)
         {
             const double t = static_cast<double>(i) / kSampleRate;
+            const double instHz = endHz + (startHz - endHz) * std::exp(-t / pitchTau);
+            phase += (2.0 * juce::MathConstants<double>::pi * instHz) / kSampleRate;
 
-            if (applySubLock || subHarmonic > 0.05)
-            {
-                const float lowPart = subSplitLpf.processSingleSampleRaw(monoSamples[i]);
-                const float highPart = monoSamples[i] - lowPart;
+            const float rawSample = monoSamples[i];
+            const float lowPart = subSplitLpf.processSingleSampleRaw(rawSample);
+            const float restPart = rawSample - lowPart;
+            const float midBand = midSplitLpf.processSingleSampleRaw(restPart);
+            const float highBand = restPart - midBand;
 
-                phase += (2.0 * juce::MathConstants<double>::pi * params.endFreqHz) / kSampleRate;
-                const double envSub = std::exp(-t / bodyTau);
-                const float lockedSub = static_cast<float>(
-                    (std::sin(phase) + std::sin(phase * 2.0 + 0.12) * (subHarmonic * 0.24)) * envSub);
+            const double envSub = std::exp(-t / bodyTau);
+            const double attackEnv = (t < 0.0004) ? (t / 0.0004) : 1.0;
+            const float pitchBody = static_cast<float>(
+                (std::sin(phase) + std::sin(phase * 2.0 + 0.12) * (subHarmonic * 0.28)) * envSub * attackEnv);
 
-                if (applySubLock)
-                    monoSamples[i] = highPart + 0.50f * lowPart + 0.50f * lockedSub;
-                else
-                    monoSamples[i] += static_cast<float>(std::sin(phase * 2.0 + 0.12) * (subHarmonic * 0.18) * envSub);
-            }
+            // Hybride sub + sweep : poids plus fort si Key Lock actif, mais toujours pilote par startFreq/pitchDecay
+            const float neuralWeight = applySubLock ? 0.42f : 0.56f;
+            const float synthWeight = 1.0f - neuralWeight;
+            const float combinedLow = neuralWeight * lowPart + synthWeight * pitchBody;
+
+            // Porte spectrale dynamique : coupe le gresillement > 210 Hz hors transitoire
+            const float hfGate = static_cast<float>((0.45 + 0.55 * driveNorm) * std::exp(-t / upperDecayTau));
+            float shaped = combinedLow + midBand * 0.90f + highBand * hfGate;
 
             // Enveloppe TailShape (Tight / Round / Boomy / Gated)
             double tailGain = 1.0;
             const double progress = t / bodySec;
             if (params.tailShape == TailShape::Tight)
             {
-                tailGain = (t < 0.02) ? 1.0 : std::exp(-(t - 0.02) / (bodyTau * 1.15));
+                tailGain = (t < 0.018) ? 1.0 : std::exp(-(t - 0.018) / (bodyTau * 1.12));
             }
             else if (params.tailShape == TailShape::Round)
             {
-                tailGain = progress < 0.25 ? 1.0 : std::exp(-(t - 0.25 * bodySec) / (bodyTau * 1.45));
+                tailGain = progress < 0.24 ? 1.0 : std::exp(-(t - 0.24 * bodySec) / (bodyTau * 1.45));
             }
             else if (params.tailShape == TailShape::Boomy)
             {
-                tailGain = progress < 0.45 ? 1.0 : std::exp(-(t - 0.45 * bodySec) / (bodyTau * 1.8));
+                tailGain = progress < 0.42 ? 1.0 : std::exp(-(t - 0.42 * bodySec) / (bodyTau * 1.8));
             }
             else // Gated
             {
                 const double gateTime = bodySec * 0.92;
                 tailGain = (t < gateTime) ? 1.0 : std::exp(-(t - gateTime) / 0.008);
             }
-            monoSamples[i] *= static_cast<float>(tailGain);
+            shaped *= static_cast<float>(tailGain);
+
+            // Couche transitoire click/beater pilotee par le prompt (0..18 ms)
+            if (t < 0.018 && clickGain > 0.01)
+            {
+                const double clickEnv = std::exp(-t / 0.0028);
+                const double impulse = (t < 0.0018) ? std::sin((t / 0.0018) * juce::MathConstants<double>::pi) * 0.85 : 0.0;
+                const double rawNoise = (impulse + nextRand() * 0.65) * clickEnv;
+                const float clickSample = clickFilter.processSingleSampleRaw(static_cast<float>(rawNoise))
+                                        * static_cast<float>(clickGain * 0.60);
+                shaped += clickSample;
+            }
+
+            monoSamples[i] = shaped;
         }
     }
 
-    // Punch peaking EQ @ 105 Hz + DC highpass @ 24 Hz + Lowpass master 24 dB/oct (2 etages Butterworth)
+    // Chaleur sub (+2.2 dB <= 85 Hz) + Pre-LPF anti-gresillement + Punch 105 Hz + DC HPF + LPF 24 dB/oct
+    juce::IIRFilter warmLowShelf;
+    warmLowShelf.setCoefficients(juce::IIRCoefficients::makeLowShelf(kSampleRate, 85.0, 0.707, 1.29f));
+
     juce::IIRFilter preDriveDeFizzLpf;
-    const double preCutoff = juce::jlimit(450.0, 14000.0, params.lowpassCutoffHz * (blendSubOnly ? 1.25 : 1.8));
+    const double preCutoff = juce::jlimit(320.0, 4800.0, params.lowpassCutoffHz * (blendSubOnly ? 1.15 : 1.65));
     preDriveDeFizzLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, preCutoff, 0.707));
 
     juce::IIRFilter punchEq;
@@ -394,7 +440,7 @@ void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSampl
     juce::IIRFilter dcHpf;
     dcHpf.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, 24.0, 0.707));
 
-    const double clampedCutoff = juce::jlimit(350.0, 14000.0, params.lowpassCutoffHz);
+    const double clampedCutoff = juce::jlimit(280.0, 10000.0, params.lowpassCutoffHz);
     juce::IIRFilter masterLpf1;
     masterLpf1.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, clampedCutoff, 0.707));
     juce::IIRFilter masterLpf2;
@@ -407,7 +453,8 @@ void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSampl
     float maxAbs = 0.0f;
     for (size_t i = 0; i < n; ++i)
     {
-        float s = blendSubOnly ? preDriveDeFizzLpf.processSingleSampleRaw(monoSamples[i]) : monoSamples[i];
+        float s = warmLowShelf.processSingleSampleRaw(monoSamples[i]);
+        s = preDriveDeFizzLpf.processSingleSampleRaw(s);
         s = punchEq.processSingleSampleRaw(s);
         if (params.driveAmount > 0.02)
         {

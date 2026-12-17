@@ -122,6 +122,10 @@ A. RACINE (Configuration workspace Web / Monorepo)
 - execute.sh
     Raccourci shell pour lancer directement le binaire Standalone compile
     avec ONNX Runtime (`plugin-vst3/build-onnx/.../Standalone/OneShot Forge`).
+- compile.sh
+    Script executable (`chmod +x`) qui auto-detecte ONNX Runtime, configure
+    CMake si necessaire, recompile VST3 + Standalone (`plugin-vst3/build-onnx`),
+    execute CTest et gere les droits d'execution (options `--clean`, `--web`).
 
 B. DOSSIER ui/ (Prototype Web V.0 & Reference Visuelle)
 -------------------------------------------------------
@@ -345,16 +349,16 @@ Tonalites (index APVTS -> ID -> Frequence exacte) :
   13 : C2    -> 65.41 Hz
 
 Parametres DSP post-generation :
-  - startFreqHz        : 110..460 Hz   (defaut 240)
+  - startFreqHz        : 110..460 Hz   (defaut 235)
   - endFreqHz          : 32..78 Hz     (defaut 50, pas 0.05 Hz)
-  - pitchDecayMs       : 14..160 ms    (defaut 38)
-  - bodyDecayMs        : 90..1150 ms   (defaut 255)
-  - transientClickGain : 0.0..1.0      (defaut 0.48)
-  - transientToneHz    : 900..6500 Hz  (defaut 2100)
-  - driveAmount        : 0.0..1.0      (defaut 0.34)
-  - subHarmonicBoost   : 0.0..1.0      (defaut 0.32)
-  - lowpassCutoffHz    : 350..14000 Hz (defaut 2800, courbe log skew 0.35)
-  - punchBoostDb       : 0.0..9.0 dB   (defaut 3.5)
+  - pitchDecayMs       : 14..160 ms    (defaut 36)
+  - bodyDecayMs        : 90..1150 ms   (defaut 252)
+  - transientClickGain : 0.0..1.0      (defaut 0.42)
+  - transientToneHz    : 650..6500 Hz  (defaut 1550)
+  - driveAmount        : 0.0..1.0      (defaut 0.32)
+  - subHarmonicBoost   : 0.0..1.0      (defaut 0.34)
+  - lowpassCutoffHz    : 280..10000 Hz (defaut 1450, courbe log skew 0.35)
+  - punchBoostDb       : 0.0..9.0 dB   (defaut 3.8)
   - tailShape          : Tight (0), Round (1), Boomy (2), Gated (3)
 
 ================================================================================
@@ -711,4 +715,22 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
     (2 etages Butterworth Q=0.707) + pre-lissage pre-drive sur la sortie ONNX
     pour eliminer le gresillement haute frequence des la generation.
   - A recompiler localement : cmake --build plugin-vst3/build-onnx -j && ctest.
+[2026-12-17 - Etape 16] Moteur hybride pilote par le prompt & porte spectrale anti-aigu :
+  - C++ OnnxAudioEngine::applyHybridSubLockAndPostDsp() :
+      1. Injection reelle de la courbe pitch-sweep (startFreqHz -> endFreqHz sur
+         pitchDecayMs) et de la couche transitoire click/timbre (transientClickGain,
+         transientToneHz) meme en mode ONNX, permettant au texte du prompt et aux
+         10 sliders de transformer nettement le rendu sans ecraser la texture neurale.
+      2. Porte spectrale dynamique (> 210 Hz) qui coupe le gresillement apres le
+         transitoire initial selon driveAmount, plus Low-Shelf chaleur (+2.2 dB @ 85 Hz).
+  - PromptConditioner / PluginProcessor / ui/src/audio/localPromptEngine.ts :
+      - Abaissement des seuils passe-bas (defaut Techno 1450 Hz, Trap 950 Hz,
+        Boom Bap 880 Hz, sombre 720 Hz, saturation 2350 Hz) et contrastes renforces
+        entre mots-cles (doux/feutre vs cliquant/laser/808/bois/sec/rumble).
+  - Tests EngineTests.cpp : ajout de la verification d'ecart L1 entre prompts
+    opposes a genre/tonalite identiques et de la dominance grave (< 260 Hz).
+  - Python (model/scripts/) : ajout de HighFreqTiltLoss (losses.py), paires
+    conditionnees mal assorties dans le discriminateur + generateur allege
+    (base_ch=192, MRF 3/7 -> ~3x plus rapide sur CPU) avec retro-compatibilite
+    model_cfg dans export_onnx.py.
 ================================================================================

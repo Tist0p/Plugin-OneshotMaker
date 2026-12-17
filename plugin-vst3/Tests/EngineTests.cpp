@@ -180,6 +180,65 @@ int main()
         assert(std::abs(data[reprocessed.buffer->getNumSamples() - 1]) < 0.01f);
     }
 
+    // 7. Test influence forte du texte (meme genre, meme tonalite) & equilibre spectral chaud
+    {
+        auto computeWarmDominance = [](const juce::AudioBuffer<float>& buf) -> double {
+            juce::IIRFilter lowSplit;
+            lowSplit.setCoefficients(juce::IIRCoefficients::makeLowPass(44100.0, 260.0, 0.707));
+            const float* s = buf.getReadPointer(0);
+            const int n = buf.getNumSamples();
+            double lowSq = 0.0;
+            double highSq = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double lo = static_cast<double>(lowSplit.processSingleSampleRaw(s[i]));
+                const double hi = static_cast<double>(s[i]) - lo;
+                lowSq += lo * lo;
+                highSq += hi * hi;
+            }
+            return std::sqrt(lowSq / std::max(1, n)) / std::max(1e-6, std::sqrt(highSq / std::max(1, n)));
+        };
+
+        auto computeMeanL1 = [](const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b) -> double {
+            const int n = std::min(a.getNumSamples(), b.getNumSamples());
+            const float* pa = a.getReadPointer(0);
+            const float* pb = b.getReadPointer(0);
+            double acc = 0.0;
+            for (int i = 0; i < n; ++i)
+                acc += std::abs(pa[i] - pb[i]);
+            return acc / std::max(1, n);
+        };
+
+        OnnxAudioEngine engine;
+        KickGenerationRequestParams softReq;
+        softReq.prompt = "kick doux feutre lofi sombre sans click court";
+        softReq.genre = "Techno";
+        softReq.durationMs = 380;
+        softReq.lockedKeyIndex = 8; // G1
+
+        KickGenerationRequestParams hardReq;
+        hardReq.prompt = "kick industriel distordu laser cliquant 808 rumble";
+        hardReq.genre = "Techno";
+        hardReq.durationMs = 380;
+        hardReq.lockedKeyIndex = 8; // G1
+
+        const auto softRes = engine.renderKickOneShot(softReq);
+        const auto hardRes = engine.renderKickOneShot(hardReq);
+        assert(computeMeanL1(*softRes.buffer, *hardRes.buffer) > 0.05);
+        assert(computeWarmDominance(*softRes.buffer) > 1.6);
+
+#ifdef HAS_ONNXRUNTIME
+        if (engine.autoDiscoverDefaultModel())
+        {
+            const auto onnxSoft = engine.renderKickOneShot(softReq);
+            const auto onnxHard = engine.renderKickOneShot(hardReq);
+            assert(onnxSoft.usedOnnxModel && onnxHard.usedOnnxModel);
+            assert(computeMeanL1(*onnxSoft.buffer, *onnxHard.buffer) > 0.05);
+            assert(computeWarmDominance(*onnxSoft.buffer) > 1.5);
+        }
+#endif
+    }
+
     std::cout << "OneShotForge C++ EngineTests OK\n";
     return 0;
 }

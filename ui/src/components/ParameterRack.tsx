@@ -40,7 +40,7 @@ const SLIDERS: SliderDef[] = [
     unit: "%",
     format: (v) => `${Math.round(v * 100)}`,
   },
-  { key: "transientToneHz", label: "Timbre Click", min: 900, max: 6500, step: 50, unit: "Hz" },
+  { key: "transientToneHz", label: "Timbre Click", min: 650, max: 6500, step: 50, unit: "Hz" },
   {
     key: "driveAmount",
     label: "Drive Saturation",
@@ -59,7 +59,7 @@ const SLIDERS: SliderDef[] = [
     unit: "%",
     format: (v) => `${Math.round(v * 100)}`,
   },
-  { key: "lowpassCutoffHz", label: "Filtre Passe-Bas", min: 450, max: 16000, step: 50, unit: "Hz" },
+  { key: "lowpassCutoffHz", label: "Filtre Passe-Bas", min: 280, max: 10000, step: 20, unit: "Hz" },
   { key: "punchBoostDb", label: "Punch 105 Hz", min: 0, max: 9, step: 0.5, unit: "dB" },
 ];
 

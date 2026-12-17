@@ -167,62 +167,62 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
 
     // Profil de base par genre
     const auto gNorm = normalizeAsciiLower(genre);
-    double bodyRatio = 0.72;
+    double bodyRatio = 0.70;
 
     if (gNorm.contains("trap"))
     {
-        p.startFreqHz = 175.0; p.endFreqHz = 41.20; p.pitchDecayMs = 58; bodyRatio = 0.85;
-        p.transientClickGain = 0.28; p.transientToneHz = 1500.0; p.driveAmount = 0.24;
-        p.subHarmonicBoost = 0.62; p.lowpassCutoffHz = 1850.0; p.punchBoostDb = 2.5;
+        p.startFreqHz = 170.0; p.endFreqHz = 41.20; p.pitchDecayMs = 56; bodyRatio = 0.86;
+        p.transientClickGain = 0.22; p.transientToneHz = 1150.0; p.driveAmount = 0.22;
+        p.subHarmonicBoost = 0.65; p.lowpassCutoffHz = 950.0; p.punchBoostDb = 2.5;
         p.tailShape = TailShape::Boomy;
     }
     else if (gNorm.contains("house"))
     {
-        p.startFreqHz = 250.0; p.endFreqHz = 55.0; p.pitchDecayMs = 32; bodyRatio = 0.68;
-        p.transientClickGain = 0.50; p.transientToneHz = 2400.0; p.driveAmount = 0.22;
-        p.subHarmonicBoost = 0.25; p.lowpassCutoffHz = 3400.0; p.punchBoostDb = 4.5;
+        p.startFreqHz = 245.0; p.endFreqHz = 55.0; p.pitchDecayMs = 32; bodyRatio = 0.66;
+        p.transientClickGain = 0.44; p.transientToneHz = 1750.0; p.driveAmount = 0.20;
+        p.subHarmonicBoost = 0.28; p.lowpassCutoffHz = 1750.0; p.punchBoostDb = 4.5;
         p.tailShape = TailShape::Tight;
     }
     else if (gNorm.contains("hardstyle"))
     {
-        p.startFreqHz = 340.0; p.endFreqHz = 49.0; p.pitchDecayMs = 72; bodyRatio = 0.82;
-        p.transientClickGain = 0.68; p.transientToneHz = 2900.0; p.driveAmount = 0.80;
-        p.subHarmonicBoost = 0.45; p.lowpassCutoffHz = 5200.0; p.punchBoostDb = 5.5;
+        p.startFreqHz = 330.0; p.endFreqHz = 49.0; p.pitchDecayMs = 72; bodyRatio = 0.82;
+        p.transientClickGain = 0.62; p.transientToneHz = 2200.0; p.driveAmount = 0.78;
+        p.subHarmonicBoost = 0.46; p.lowpassCutoffHz = 2600.0; p.punchBoostDb = 5.5;
         p.tailShape = TailShape::Gated;
     }
     else if (gNorm.contains("drum & bass"))
     {
-        p.startFreqHz = 285.0; p.endFreqHz = 58.27; p.pitchDecayMs = 26; bodyRatio = 0.62;
-        p.transientClickGain = 0.56; p.transientToneHz = 2600.0; p.driveAmount = 0.38;
-        p.subHarmonicBoost = 0.32; p.lowpassCutoffHz = 3900.0; p.punchBoostDb = 5.0;
+        p.startFreqHz = 280.0; p.endFreqHz = 58.27; p.pitchDecayMs = 26; bodyRatio = 0.60;
+        p.transientClickGain = 0.48; p.transientToneHz = 1900.0; p.driveAmount = 0.36;
+        p.subHarmonicBoost = 0.34; p.lowpassCutoffHz = 1950.0; p.punchBoostDb = 5.0;
         p.tailShape = TailShape::Tight;
     }
     else if (gNorm.contains("afro"))
     {
-        p.startFreqHz = 195.0; p.endFreqHz = 51.91; p.pitchDecayMs = 42; bodyRatio = 0.74;
-        p.transientClickGain = 0.36; p.transientToneHz = 1800.0; p.driveAmount = 0.18;
-        p.subHarmonicBoost = 0.44; p.lowpassCutoffHz = 2300.0; p.punchBoostDb = 3.5;
+        p.startFreqHz = 190.0; p.endFreqHz = 51.91; p.pitchDecayMs = 42; bodyRatio = 0.74;
+        p.transientClickGain = 0.32; p.transientToneHz = 1400.0; p.driveAmount = 0.16;
+        p.subHarmonicBoost = 0.46; p.lowpassCutoffHz = 1250.0; p.punchBoostDb = 3.5;
         p.tailShape = TailShape::Round;
     }
     else if (gNorm.contains("boom bap"))
     {
-        p.startFreqHz = 165.0; p.endFreqHz = 61.74; p.pitchDecayMs = 36; bodyRatio = 0.70;
-        p.transientClickGain = 0.24; p.transientToneHz = 1350.0; p.driveAmount = 0.32;
-        p.subHarmonicBoost = 0.40; p.lowpassCutoffHz = 1450.0; p.punchBoostDb = 4.0;
+        p.startFreqHz = 160.0; p.endFreqHz = 61.74; p.pitchDecayMs = 36; bodyRatio = 0.68;
+        p.transientClickGain = 0.20; p.transientToneHz = 1100.0; p.driveAmount = 0.30;
+        p.subHarmonicBoost = 0.42; p.lowpassCutoffHz = 880.0; p.punchBoostDb = 4.0;
         p.tailShape = TailShape::Round;
     }
     else if (gNorm.contains("edm"))
     {
-        p.startFreqHz = 295.0; p.endFreqHz = 49.0; p.pitchDecayMs = 50; bodyRatio = 0.78;
-        p.transientClickGain = 0.58; p.transientToneHz = 2700.0; p.driveAmount = 0.44;
-        p.subHarmonicBoost = 0.42; p.lowpassCutoffHz = 4200.0; p.punchBoostDb = 5.0;
+        p.startFreqHz = 290.0; p.endFreqHz = 49.0; p.pitchDecayMs = 48; bodyRatio = 0.78;
+        p.transientClickGain = 0.50; p.transientToneHz = 1950.0; p.driveAmount = 0.42;
+        p.subHarmonicBoost = 0.44; p.lowpassCutoffHz = 2050.0; p.punchBoostDb = 5.0;
         p.tailShape = TailShape::Round;
     }
     else if (gNorm.contains("rock"))
     {
         p.startFreqHz = 185.0; p.endFreqHz = 65.41; p.pitchDecayMs = 28; bodyRatio = 0.64;
-        p.transientClickGain = 0.48; p.transientToneHz = 2200.0; p.driveAmount = 0.14;
-        p.subHarmonicBoost = 0.20; p.lowpassCutoffHz = 3200.0; p.punchBoostDb = 3.0;
+        p.transientClickGain = 0.42; p.transientToneHz = 1650.0; p.driveAmount = 0.14;
+        p.subHarmonicBoost = 0.22; p.lowpassCutoffHz = 1650.0; p.punchBoostDb = 3.0;
         p.tailShape = TailShape::Tight;
     }
 
@@ -233,110 +233,126 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
 
     if (containsAny(text, { "sec", "tight", "court", "short", "snappy", "precis", "clean", "propre" }))
     {
-        p.bodyDecayMs = static_cast<int>(p.durationMs * 0.56);
-        p.pitchDecayMs = static_cast<int>(p.pitchDecayMs * 0.72);
+        p.bodyDecayMs = static_cast<int>(p.durationMs * 0.46);
+        p.pitchDecayMs = static_cast<int>(p.pitchDecayMs * 0.65);
+        p.subHarmonicBoost = juce::jmin(p.subHarmonicBoost, 0.24);
+        p.driveAmount *= 0.72;
         p.tailShape = TailShape::Tight;
         cues.add("enveloppe seche");
     }
     if (containsAny(text, { "long", "ronde", "rond", "round", "boomy", "tenue", "sustain", "808", "lourd", "gras" }))
     {
-        p.bodyDecayMs = static_cast<int>(p.durationMs * 0.84);
-        p.subHarmonicBoost = juce::jmax(p.subHarmonicBoost, 0.58);
+        p.bodyDecayMs = static_cast<int>(p.durationMs * 0.88);
+        p.subHarmonicBoost = juce::jmax(p.subHarmonicBoost, 0.72);
+        if (containsAny(text, { "808" }))
+        {
+            p.startFreqHz = juce::jmin(p.startFreqHz, 185.0);
+            p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1050.0);
+        }
         p.tailShape = containsAny(text, { "808", "boomy", "lourd", "gras" }) ? TailShape::Boomy : TailShape::Round;
         cues.add("corps rond/boomy");
     }
     if (containsAny(text, { "gated", "gate", "coupe" }))
     {
         p.tailShape = TailShape::Gated;
-        p.bodyDecayMs = static_cast<int>(p.durationMs * 0.82);
+        p.bodyDecayMs = static_cast<int>(p.durationMs * 0.84);
         cues.add("queue gated");
     }
     if (containsAny(text, { "sub", "profond", "deep", "grave", "basse", "infra" }))
     {
-        p.endFreqHz = juce::jmin(p.endFreqHz, 44.0);
-        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.18);
+        p.endFreqHz = juce::jmin(p.endFreqHz, 42.0);
+        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.24);
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1150.0);
         cues.add("sub profond");
     }
     if (containsAny(text, { "punchy", "punch", "percutant", "club", "frappe", "coffre" }))
     {
-        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 2.2);
-        p.startFreqHz = juce::jlimit(110.0, 460.0, p.startFreqHz + 24.0);
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 2.6);
+        p.startFreqHz = juce::jlimit(110.0, 460.0, p.startFreqHz + 35.0);
         cues.add("punch 105 Hz");
     }
     if (containsAny(text, { "cliquant", "claquante", "claque", "click", "attaque", "tranchant", "beater", "pointu", "laser", "psy" }))
     {
-        p.transientClickGain = juce::jlimit(0.0, 1.0, p.transientClickGain + 0.22);
-        p.transientToneHz = juce::jlimit(900.0, 4200.0, p.transientToneHz + 550.0);
-        p.startFreqHz = juce::jlimit(110.0, 460.0, p.startFreqHz + 45.0);
+        p.transientClickGain = juce::jlimit(0.0, 1.0, juce::jmax(p.transientClickGain + 0.30, 0.70));
+        p.transientToneHz = juce::jlimit(650.0, 3400.0, p.transientToneHz + 450.0);
+        p.startFreqHz = juce::jlimit(110.0, 460.0, p.startFreqHz + 55.0);
         if (containsAny(text, { "laser", "psy" }))
-            p.pitchDecayMs = juce::jlimit(14, 160, p.pitchDecayMs + 42);
+        {
+            p.startFreqHz = juce::jlimit(110.0, 460.0, juce::jmax(p.startFreqHz + 60.0, 380.0));
+            p.pitchDecayMs = juce::jlimit(14, 160, p.pitchDecayMs + 55);
+            p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 2100.0);
+        }
         cues.add("attaque transitoire");
     }
     if (containsAny(text, { "doux", "douce", "feutre", "muffled", "mou", "sans click", "soft" }))
     {
-        p.transientClickGain = juce::jlimit(0.05, 1.0, p.transientClickGain - 0.30);
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1650.0);
+        p.transientClickGain = 0.06;
+        p.transientToneHz = juce::jmin(p.transientToneHz, 950.0);
+        p.driveAmount *= 0.60;
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 820.0);
         cues.add("attaque adoucie");
     }
     if (containsAny(text, { "distordu", "sature", "saturation", "industriel", "indus", "raw", "hard", "agressif", "mordant", "crunch", "overdrive" }))
     {
-        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.36);
-        p.lowpassCutoffHz = juce::jlimit(450.0, 14000.0, juce::jmax(p.lowpassCutoffHz, 4400.0));
+        p.driveAmount = juce::jlimit(0.0, 1.0, juce::jmax(p.driveAmount + 0.44, 0.74));
+        p.lowpassCutoffHz = juce::jlimit(280.0, 10000.0, juce::jmax(p.lowpassCutoffHz, 2350.0));
         cues.add("saturation forte");
     }
     if (containsAny(text, { "lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty" }))
     {
-        p.driveAmount = juce::jlimit(0.0, 0.55, juce::jmax(p.driveAmount, 0.26));
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1650.0);
-        p.transientToneHz = juce::jmin(p.transientToneHz, 1550.0);
+        p.driveAmount = juce::jlimit(0.0, 0.55, juce::jmax(p.driveAmount, 0.28));
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 920.0);
+        p.transientToneHz = juce::jmin(p.transientToneHz, 1100.0);
         cues.add("chaleur analogique");
     }
     if (containsAny(text, { "909", "tr909", "tr-909" }))
     {
-        p.startFreqHz = juce::jlimit(110.0, 460.0, juce::jmax(p.startFreqHz, 240.0));
-        p.pitchDecayMs = juce::jlimit(14, 160, juce::jmin(p.pitchDecayMs, 42));
-        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.5);
+        p.startFreqHz = juce::jlimit(110.0, 460.0, juce::jmax(p.startFreqHz, 245.0));
+        p.pitchDecayMs = juce::jlimit(14, 160, juce::jmin(p.pitchDecayMs, 38));
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.8);
         cues.add("caractere 909");
     }
     if (containsAny(text, { "rumble", "warehouse", "berlin", "berliner" }))
     {
-        p.bodyDecayMs = juce::jmax(p.bodyDecayMs, static_cast<int>(p.durationMs * 0.85));
-        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.22);
-        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.16);
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 2400.0);
+        p.bodyDecayMs = juce::jmax(p.bodyDecayMs, static_cast<int>(p.durationMs * 0.88));
+        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.26);
+        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.20);
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1150.0);
         p.tailShape = TailShape::Boomy;
         cues.add("rumble warehouse");
     }
     if (containsAny(text, { "gabber", "uptempo", "piep", "terror", "hardcore" }))
     {
-        p.startFreqHz = juce::jlimit(110.0, 460.0, juce::jmax(p.startFreqHz, 360.0));
-        p.driveAmount = juce::jlimit(0.0, 1.0, juce::jmax(p.driveAmount, 0.88));
-        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 6200.0);
+        p.startFreqHz = juce::jlimit(110.0, 460.0, juce::jmax(p.startFreqHz, 370.0));
+        p.driveAmount = juce::jlimit(0.0, 1.0, juce::jmax(p.driveAmount, 0.90));
+        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 3200.0);
         p.tailShape = TailShape::Gated;
         cues.add("distorsion gabber");
     }
     if (containsAny(text, { "bois", "woody", "wood", "boise", "creux", "hollow" }))
     {
-        p.transientToneHz = juce::jlimit(900.0, 6500.0, juce::jmin(p.transientToneHz, 1500.0));
-        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.4);
+        p.transientToneHz = juce::jlimit(650.0, 6500.0, juce::jmin(p.transientToneHz, 1050.0));
+        p.transientClickGain = juce::jmax(p.transientClickGain, 0.52);
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.8);
         cues.add("resonance bois/creuse");
     }
     if (containsAny(text, { "compresse", "compressed", "squash", "slam", "brickwall", "snap" }))
     {
-        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.8);
-        p.transientClickGain = juce::jlimit(0.0, 1.0, p.transientClickGain + 0.14);
-        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.14);
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 2.0);
+        p.transientClickGain = juce::jlimit(0.0, 1.0, p.transientClickGain + 0.18);
+        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.16);
         cues.add("compression punchy");
     }
     if (containsAny(text, { "filtre", "filtered", "etouffe", "sombre", "dark" }))
     {
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1250.0);
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 720.0);
+        p.transientClickGain *= 0.55;
         cues.add("filtre sombre");
     }
     if (containsAny(text, { "brillant", "bright", "airy", "ouvert", "open" }))
     {
-        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 6800.0);
-        p.transientToneHz = juce::jlimit(900.0, 6500.0, p.transientToneHz + 600.0);
+        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 3100.0);
+        p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 550.0);
         cues.add("brillance ouverte");
     }
 

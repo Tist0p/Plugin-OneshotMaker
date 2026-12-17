@@ -43,25 +43,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneShotForgeAudioProcessor::
         "loopBpm", "Tempo Boucle", 60, 180, 128));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        "startFreqHz", "Attaque Pitch", juce::NormalisableRange<float>(110.0f, 460.0f, 1.0f), 240.0f));
+        "startFreqHz", "Attaque Pitch", juce::NormalisableRange<float>(110.0f, 460.0f, 1.0f), 235.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "endFreqHz", "Sub Fondamental", juce::NormalisableRange<float>(32.0f, 78.0f, 0.05f), 50.0f));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
-        "pitchDecayMs", "Pitch Decay", 14, 160, 38));
+        "pitchDecayMs", "Pitch Decay", 14, 160, 36));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
-        "bodyDecayMs", "Body Decay", 90, 1150, 255));
+        "bodyDecayMs", "Body Decay", 90, 1150, 252));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        "transientClickGain", "Click Transitoire", juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.48f));
+        "transientClickGain", "Click Transitoire", juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.42f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        "transientToneHz", "Timbre Click", juce::NormalisableRange<float>(900.0f, 6500.0f, 50.0f), 2100.0f));
+        "transientToneHz", "Timbre Click", juce::NormalisableRange<float>(650.0f, 6500.0f, 50.0f), 1550.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        "driveAmount", "Drive Saturation", juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.34f));
+        "driveAmount", "Drive Saturation", juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.32f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        "subHarmonicBoost", "Sub Harmonique", juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.32f));
+        "subHarmonicBoost", "Sub Harmonique", juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.34f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        "lowpassCutoffHz", "Filtre Passe-Bas", juce::NormalisableRange<float>(350.0f, 14000.0f, 25.0f, 0.35f), 2800.0f));
+        "lowpassCutoffHz", "Filtre Passe-Bas", juce::NormalisableRange<float>(280.0f, 10000.0f, 20.0f, 0.35f), 1450.0f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
-        "punchBoostDb", "Punch 105 Hz", juce::NormalisableRange<float>(0.0f, 9.0f, 0.5f), 3.5f));
+        "punchBoostDb", "Punch 105 Hz", juce::NormalisableRange<float>(0.0f, 9.0f, 0.5f), 3.8f));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         "tailShape", "Courbe Tail", juce::StringArray { "Tight", "Round", "Boomy", "Gated" }, 0));
 

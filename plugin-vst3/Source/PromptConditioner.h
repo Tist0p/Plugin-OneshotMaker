@@ -23,16 +23,16 @@ struct MusicalKeyDef
 
 struct KickDspParams
 {
-    double startFreqHz = 240.0;
+    double startFreqHz = 235.0;
     double endFreqHz = 50.0;
-    int pitchDecayMs = 38;
-    int bodyDecayMs = 255;
-    double transientClickGain = 0.48;
-    double transientToneHz = 2100.0;
-    double driveAmount = 0.34;
-    double subHarmonicBoost = 0.32;
-    double lowpassCutoffHz = 2800.0;
-    double punchBoostDb = 3.5;
+    int pitchDecayMs = 36;
+    int bodyDecayMs = 252;
+    double transientClickGain = 0.42;
+    double transientToneHz = 1550.0;
+    double driveAmount = 0.32;
+    double subHarmonicBoost = 0.34;
+    double lowpassCutoffHz = 1450.0;
+    double punchBoostDb = 3.8;
     TailShape tailShape = TailShape::Tight;
     int durationMs = 360;
     int lockedKeyIndex = 0; // 0 = Libre

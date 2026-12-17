@@ -96,6 +96,34 @@ class EnvelopeLoss(nn.Module):
         return 0.5 * loss
 
 
+class HighFreqTiltLoss(nn.Module):
+    """
+    Contrôle la brillance (> 3 kHz) pour éviter tout grésillement aigu sur le corps
+    et la queue des kicks tout en préservant les transitoires présents dans la cible.
+    """
+
+    def __init__(self, sample_rate: int = 44100, cutoff_hz: float = 3000.0, n_fft: int = 4096) -> None:
+        super().__init__()
+        self.n_fft = n_fft
+        freqs = torch.fft.rfftfreq(n_fft, d=1.0 / sample_rate)
+        self.register_buffer("hf_mask", freqs >= cutoff_hz, persistent=False)
+        self.register_buffer("lf_mask", (freqs >= 30.0) & (freqs <= 240.0), persistent=False)
+
+    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        seg_len = min(pred.shape[-1], self.n_fft)
+        p_fft = torch.abs(torch.fft.rfft(pred[:, :seg_len], n=self.n_fft))
+        t_fft = torch.abs(torch.fft.rfft(target[:, :seg_len], n=self.n_fft))
+
+        p_hf = p_fft[:, self.hf_mask]
+        t_hf = t_fft[:, self.hf_mask]
+        hf_match = F.l1_loss(torch.log1p(p_hf), torch.log1p(t_hf))
+
+        p_ratio = p_hf.mean(dim=-1) / (p_fft[:, self.lf_mask].mean(dim=-1) + 1e-4)
+        t_ratio = t_hf.mean(dim=-1) / (t_fft[:, self.lf_mask].mean(dim=-1) + 1e-4)
+        excess_hf = torch.mean(F.relu(p_ratio - t_ratio * 1.15))
+        return hf_match + 0.5 * excess_hf
+
+
 def discriminator_adversarial_loss(
     disc_real_outputs: list[torch.Tensor],
     disc_generated_outputs: list[torch.Tensor],
