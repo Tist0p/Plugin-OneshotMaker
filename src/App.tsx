@@ -1,0 +1,919 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Download, GripVertical, Loader2, Play, Repeat, Square, Wand2 } from "lucide-react";
+import { encodeMp3Blob, encodeWavBlob, triggerDownload } from "./audio/exporters";
+import { playAudioBuffer, renderKickOneShot } from "./audio/kickEngine";
+import { generateLocalKickParams, MUSICAL_KEYS } from "./audio/localPromptEngine";
+import { ParameterRack } from "./components/ParameterRack";
+import { SampleHistoryRack } from "./components/SampleHistoryRack";
+import { WaveformDisplay } from "./components/WaveformDisplay";
+import type {
+  DrumSoundType,
+  GeneratedSample,
+  KickDspParams,
+  MelodicSoundType,
+  PluginCategory,
+  SoundType,
+} from "./types/plugin";
+
+const STORAGE_KEY = "oneshot_forge_samples_v0";
+
+const GENRES = [
+  "Techno",
+  "Trap / Hip-Hop",
+  "House",
+  "Hardstyle / Raw",
+  "Drum & Bass",
+  "Afro / Dancehall",
+  "Boom Bap / Lo-Fi",
+  "EDM / Big Room",
+  "Rock / Acoustique",
+];
+
+const DRUM_OPTIONS: { value: DrumSoundType; label: string; available: boolean }[] = [
+  { value: "kick", label: "Kick (Actif V.0)", available: true },
+  { value: "snare", label: "Snare (Bientôt V.1)", available: false },
+  { value: "hihat", label: "Hi-Hat (Bientôt V.1)", available: false },
+];
+
+const MELODIC_OPTIONS: { value: MelodicSoundType; label: string; available: boolean }[] = [
+  { value: "synth", label: "Synth (Bientôt V.1)", available: false },
+  { value: "vocal", label: "Vocal (Bientôt V.1)", available: false },
+  { value: "bass", label: "Bass (Bientôt V.1)", available: false },
+];
+
+const PROMPT_PRESETS = [
+  {
+    label: "Techno Indus Sec",
+    genre: "Techno",
+    durationMs: 360,
+    keyId: "free",
+    prompt: "Kick techno industriel très sec et percutant, sub propre à 50Hz, attaque claquante et saturation analogique mordante.",
+  },
+  {
+    label: "Trap 808 F1 (43.65 Hz)",
+    genre: "Trap / Hip-Hop",
+    durationMs: 780,
+    keyId: "F1",
+    prompt: "Gros kick trap lourd avec sub profond accordé en F1, longue tenue ronde et attaque douce qui laisse respirer le mix.",
+  },
+  {
+    label: "House Punchy G1 (49 Hz)",
+    genre: "House",
+    durationMs: 320,
+    keyId: "G1",
+    prompt: "Kick house club très punchy accordé en G1, court et propre, click précis dans le médium-aigu.",
+  },
+  {
+    label: "Hardstyle Raw",
+    genre: "Hardstyle / Raw",
+    durationMs: 520,
+    keyId: "free",
+    prompt: "Kick hardstyle raw agressif et distordu avec attaque laser très haute, corps saturé et queue gated puissante.",
+  },
+  {
+    label: "Boom Bap Vintage",
+    genre: "Boom Bap / Lo-Fi",
+    durationMs: 280,
+    keyId: "free",
+    prompt: "Kick boom bap lo-fi chaud et feutré style sampler 12-bit, basse ronde, aigus filtrés sans click agressif.",
+  },
+];
+
+const INITIAL_PARAMS: KickDspParams = {
+  startFreqHz: 245,
+  endFreqHz: 50,
+  lockedKeyId: "free",
+  pitchDecayMs: 38,
+  bodyDecayMs: 255,
+  transientClickGain: 0.54,
+  transientToneHz: 3200,
+  driveAmount: 0.34,
+  subHarmonicBoost: 0.32,
+  lowpassCutoffHz: 7800,
+  punchBoostDb: 3.5,
+  tailShape: "tight",
+  suggestedFilename: "kick_techno_50hz",
+  soundDesignNotes:
+    "Analyse locale calibrée pour un kick Techno sec : attaque à 245 Hz descendant vers un sub tendu à 50 Hz avec saturation modérée.",
+  durationMs: 360,
+};
+
+function loadSavedSamples(): GeneratedSample[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function App() {
+  // Plugin top controls
+  const [category, setCategory] = useState<PluginCategory>("drums");
+  const [soundType, setSoundType] = useState<SoundType>("kick");
+  const [genre, setGenre] = useState<string>("Techno");
+  const [lockedKeyId, setLockedKeyId] = useState<string>("free");
+  const [durationMs, setDurationMs] = useState<number>(360);
+  const [prompt, setPrompt] = useState<string>(PROMPT_PRESETS[0].prompt);
+
+  // Synthesis & local AI state
+  const [aiBaseParams, setAiBaseParams] = useState<KickDspParams>(INITIAL_PARAMS);
+  const [params, setParams] = useState<KickDspParams>(INITIAL_PARAMS);
+  const [isGenerating, setIsGenerating] = useState<boolean>(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+
+  // Rendered AudioBuffer & metering + cached WAV ObjectURL for synchronous Drag & Drop
+  const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
+  const [waveform, setWaveform] = useState<Float32Array | null>(null);
+  const [peakDb, setPeakDb] = useState<number>(-0.4);
+  const [rmsDb, setRmsDb] = useState<number>(-9.2);
+  const [cachedWavUrl, setCachedWavUrl] = useState<string | null>(null);
+
+  // Playback & 4-beat Loop state
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [playProgress, setPlayProgress] = useState<number>(0);
+  const [isLooping, setIsLooping] = useState<boolean>(false);
+  const [loopBpm, setLoopBpm] = useState<number>(128);
+
+  // Session rack
+  const [samples, setSamples] = useState<GeneratedSample[]>(() => loadSavedSamples());
+  const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
+
+  const audioBufferRef = useRef<AudioBuffer | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const loopTimerRef = useRef<number | null>(null);
+  const cachedWavUrlRef = useRef<string | null>(null);
+
+  const isKickMode = category === "drums" && soundType === "kick";
+
+  // Sync localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(samples.slice(0, 24)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [samples]);
+
+  // Keep lockedKeyId dropdown synced if user edits Sub Fondamental slider directly
+  useEffect(() => {
+    if (params.lockedKeyId !== lockedKeyId) {
+      setLockedKeyId(params.lockedKeyId);
+    }
+  }, [params.lockedKeyId, lockedKeyId]);
+
+  // Re-render audio & pre-build temporary WAV URL whenever DSP params change
+  useEffect(() => {
+    let cancelled = false;
+    renderKickOneShot(params)
+      .then((res) => {
+        if (cancelled) return;
+        audioBufferRef.current = res.audioBuffer;
+        setAudioBuffer(res.audioBuffer);
+        setWaveform(res.waveform);
+        setPeakDb(res.peakDb);
+        setRmsDb(res.rmsDb);
+
+        const wavBlob = encodeWavBlob(res.audioBuffer);
+        const nextUrl = URL.createObjectURL(wavBlob);
+        if (cachedWavUrlRef.current) {
+          URL.revokeObjectURL(cachedWavUrlRef.current);
+        }
+        cachedWavUrlRef.current = nextUrl;
+        setCachedWavUrl(nextUrl);
+      })
+      .catch((err) => {
+        console.error("Erreur synthèse Web Audio:", err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [params]);
+
+  const stopPlayheadAnim = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const triggerSingleAudition = useCallback(
+    (bufferOverride?: AudioBuffer) => {
+      const target = bufferOverride ?? audioBufferRef.current;
+      if (!target) return;
+
+      playAudioBuffer(target);
+      stopPlayheadAnim();
+      setIsPlaying(true);
+      setPlayProgress(0);
+
+      const startTime = performance.now();
+      const totalMs = Math.max(120, target.duration * 1000);
+
+      const tick = (now: number) => {
+        const elapsed = now - startTime;
+        const p = Math.min(1, elapsed / totalMs);
+        setPlayProgress(p);
+        if (p < 1) {
+          rafRef.current = requestAnimationFrame(tick);
+        } else {
+          setIsPlaying(false);
+          setPlayProgress(0);
+          rafRef.current = null;
+        }
+      };
+
+      rafRef.current = requestAnimationFrame(tick);
+    },
+    [stopPlayheadAnim]
+  );
+
+  // Loop 4-on-the-floor driven by dynamic loopBpm slider
+  useEffect(() => {
+    if (!isLooping) {
+      if (loopTimerRef.current !== null) {
+        window.clearInterval(loopTimerRef.current);
+        loopTimerRef.current = null;
+      }
+      return;
+    }
+
+    triggerSingleAudition();
+    const beatMs = Math.round(60000 / Math.max(60, Math.min(180, loopBpm)));
+    loopTimerRef.current = window.setInterval(() => {
+      triggerSingleAudition();
+    }, beatMs);
+
+    return () => {
+      if (loopTimerRef.current !== null) {
+        window.clearInterval(loopTimerRef.current);
+        loopTimerRef.current = null;
+      }
+    };
+  }, [isLooping, loopBpm, triggerSingleAudition]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      stopPlayheadAnim();
+      if (loopTimerRef.current !== null) {
+        window.clearInterval(loopTimerRef.current);
+      }
+      if (cachedWavUrlRef.current) {
+        URL.revokeObjectURL(cachedWavUrlRef.current);
+      }
+    };
+  }, [stopPlayheadAnim]);
+
+  const handleCategorySwitch = (nextCat: PluginCategory) => {
+    setCategory(nextCat);
+    if (nextCat === "drums") {
+      setSoundType("kick");
+    } else {
+      setSoundType("synth");
+    }
+  };
+
+  const handleKeyLockChange = (nextKeyId: string) => {
+    setLockedKeyId(nextKeyId);
+    const keyObj = MUSICAL_KEYS.find((k) => k.id === nextKeyId);
+    if (keyObj && keyObj.freqHz !== null) {
+      setParams((prev) => ({
+        ...prev,
+        lockedKeyId: keyObj.id,
+        endFreqHz: keyObj.freqHz!,
+      }));
+    } else {
+      setParams((prev) => ({
+        ...prev,
+        lockedKeyId: "free",
+      }));
+    }
+  };
+
+  const handleDurationSliderChange = (nextDuration: number) => {
+    setDurationMs(nextDuration);
+    setParams((prev) => ({
+      ...prev,
+      durationMs: nextDuration,
+      bodyDecayMs: Math.min(prev.bodyDecayMs, Math.round(nextDuration * 0.88)),
+    }));
+  };
+
+  const handleApplyPresetPrompt = (preset: (typeof PROMPT_PRESETS)[number]) => {
+    setCategory("drums");
+    setSoundType("kick");
+    setGenre(preset.genre);
+    setDurationMs(preset.durationMs);
+    setLockedKeyId(preset.keyId);
+    setPrompt(preset.prompt);
+  };
+
+  const handleGenerate = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!isKickMode || isGenerating) return;
+
+    if (!prompt.trim()) {
+      setGenerationError("Veuillez saisir une description textuelle pour générer le one-shot.");
+      return;
+    }
+
+    setGenerationError(null);
+    setIsGenerating(true);
+
+    try {
+      // 100% local zero-API prompt understanding & parameter generation
+      const generatedParams = generateLocalKickParams({
+        prompt,
+        genre,
+        durationMs,
+        lockedKeyId,
+      });
+
+      setAiBaseParams(generatedParams);
+      setParams(generatedParams);
+      setDurationMs(generatedParams.durationMs);
+
+      const rendered = await renderKickOneShot(generatedParams);
+      audioBufferRef.current = rendered.audioBuffer;
+      setAudioBuffer(rendered.audioBuffer);
+      setWaveform(rendered.waveform);
+      setPeakDb(rendered.peakDb);
+      setRmsDb(rendered.rmsDb);
+
+      const newSample: GeneratedSample = {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        createdAt: Date.now(),
+        prompt: prompt.trim(),
+        genre,
+        category,
+        soundType,
+        params: generatedParams,
+        peakDb: rendered.peakDb,
+        rmsDb: rendered.rmsDb,
+      };
+
+      setSamples((prev) => [newSample, ...prev].slice(0, 24));
+      setActiveSampleId(newSample.id);
+      triggerSingleAudition(rendered.audioBuffer);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Erreur inattendue lors de la synthèse locale.";
+      setGenerationError(msg);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleExportMp3 = () => {
+    if (!audioBuffer) return;
+    const blob = encodeMp3Blob(audioBuffer, 320);
+    const filename = `${params.suggestedFilename || "kick_oneshot"}.mp3`;
+    triggerDownload(blob, filename);
+    setExportStatus(`Exporté : ${filename} (320 kbps prêt pour FL Studio)`);
+    window.setTimeout(() => setExportStatus(null), 4500);
+  };
+
+  const handleExportWav = () => {
+    if (!audioBuffer) return;
+    const blob = encodeWavBlob(audioBuffer);
+    const filename = `${params.suggestedFilename || "kick_oneshot"}.wav`;
+    triggerDownload(blob, filename);
+    setExportStatus(`Exporté : ${filename} (PCM 16-bit prêt pour FL Studio)`);
+    window.setTimeout(() => setExportStatus(null), 4500);
+  };
+
+  const handleDragToFlStart = (e: React.DragEvent<HTMLButtonElement>) => {
+    if (!cachedWavUrl) {
+      e.preventDefault();
+      return;
+    }
+    const filename = `${params.suggestedFilename || "kick_oneshot"}.wav`;
+    e.dataTransfer.effectAllowed = "copy";
+    // Chromium / Electron / WebView2 Drag-Out file protocol
+    e.dataTransfer.setData("DownloadURL", `audio/wav:${filename}:${cachedWavUrl}`);
+    e.dataTransfer.setData("text/plain", filename);
+    setExportStatus(
+      `Glissement actif pour ${filename} — relâchez sur votre bureau ou dans FL Studio (via hôte VST3/Electron).`
+    );
+  };
+
+  const handleDragToFlClick = () => {
+    if (!audioBuffer) return;
+    handleExportWav();
+    setExportStatus(
+      `Maintenez le bouton enfoncé et glissez vers votre dossier/DAW (ou utilisez le fichier WAV téléchargé dans le Channel Rack de FL Studio).`
+    );
+  };
+
+  const handleLoadSample = (sample: GeneratedSample) => {
+    setCategory(sample.category);
+    setSoundType(sample.soundType);
+    setGenre(sample.genre);
+    setPrompt(sample.prompt);
+    setDurationMs(sample.params.durationMs);
+    setLockedKeyId(sample.params.lockedKeyId || "free");
+    setAiBaseParams(sample.params);
+    setParams(sample.params);
+    setActiveSampleId(sample.id);
+  };
+
+  const handlePlaySample = async (sample: GeneratedSample) => {
+    handleLoadSample(sample);
+    const rendered = await renderKickOneShot(sample.params);
+    triggerSingleAudition(rendered.audioBuffer);
+  };
+
+  const handleDeleteSample = (id: string) => {
+    setSamples((prev) => prev.filter((s) => s.id !== id));
+    if (activeSampleId === id) {
+      setActiveSampleId(null);
+    }
+  };
+
+  const hasAiDiff = useMemo(() => {
+    return (
+      params.startFreqHz !== aiBaseParams.startFreqHz ||
+      params.endFreqHz !== aiBaseParams.endFreqHz ||
+      params.lockedKeyId !== aiBaseParams.lockedKeyId ||
+      params.pitchDecayMs !== aiBaseParams.pitchDecayMs ||
+      params.bodyDecayMs !== aiBaseParams.bodyDecayMs ||
+      params.transientClickGain !== aiBaseParams.transientClickGain ||
+      params.transientToneHz !== aiBaseParams.transientToneHz ||
+      params.driveAmount !== aiBaseParams.driveAmount ||
+      params.subHarmonicBoost !== aiBaseParams.subHarmonicBoost ||
+      params.lowpassCutoffHz !== aiBaseParams.lowpassCutoffHz ||
+      params.punchBoostDb !== aiBaseParams.punchBoostDb ||
+      params.tailShape !== aiBaseParams.tailShape
+    );
+  }, [params, aiBaseParams]);
+
+  const currentDropdownOptions =
+    category === "drums" ? DRUM_OPTIONS : MELODIC_OPTIONS;
+
+  return (
+    <div className="min-h-screen bg-[#121417] text-[#E6E9EF] flex flex-col">
+      {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
+      <header className="border-b border-white/[0.08] bg-[#16191E]">
+        <div className="max-w-6xl mx-auto px-6 py-3.5 flex items-center justify-between gap-8">
+          <a
+            href="#plugin-studio"
+            className="font-display text-lg font-bold tracking-tight text-[#E6E9EF] whitespace-nowrap shrink-0"
+          >
+            OneShot Forge
+          </a>
+
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#9AA3B2]">
+            <a
+              href="#plugin-studio"
+              className="hover:text-[#E6E9EF] transition-colors whitespace-nowrap shrink-0"
+            >
+              Générateur
+            </a>
+            <a
+              href="#dsp-rack"
+              className="hover:text-[#E6E9EF] transition-colors whitespace-nowrap shrink-0"
+            >
+              Synthèse DSP
+            </a>
+            <a
+              href="#sample-rack"
+              className="hover:text-[#E6E9EF] transition-colors whitespace-nowrap shrink-0"
+            >
+              Rack Samples
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportMp3}
+              disabled={!audioBuffer}
+              className="px-4 py-2 text-xs font-semibold text-[#111419] bg-[#FF8C24] hover:bg-[#FFA048] disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Exporter MP3
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="plugin-studio" className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 space-y-8">
+        {/* Main DAW Plugin Window Chassis */}
+        <section
+          aria-label="Interface du Plugin VST One-Shot"
+          className="bg-[#181B20] border border-white/10 rounded-xl overflow-hidden shadow-2xl"
+        >
+          {/* Plugin Top Control Bar: Drums/Mélodies Tabs + Sound Type + Genre + Key Lock + Duration */}
+          <div className="px-6 py-4 bg-[#1D2128] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
+            {/* Category Tabs (Drums / Mélodies) */}
+            <div
+              role="tablist"
+              aria-label="Catégorie sonore"
+              className="flex items-center gap-1 p-1 bg-[#111419] border border-white/10 rounded-lg shrink-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={category === "drums"}
+                onClick={() => handleCategorySwitch("drums")}
+                className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  category === "drums"
+                    ? "bg-[#FF8C24] text-[#111419]"
+                    : "text-[#9AA3B2] hover:text-[#E6E9EF]"
+                }`}
+              >
+                Drums
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={category === "melodic"}
+                onClick={() => handleCategorySwitch("melodic")}
+                className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  category === "melodic"
+                    ? "bg-[#FF8C24] text-[#111419]"
+                    : "text-[#9AA3B2] hover:text-[#E6E9EF]"
+                }`}
+              >
+                Mélodies
+              </button>
+            </div>
+
+            {/* Specific Sound Type + Musical Genre + Key Lock + Target Duration */}
+            <div className="flex flex-wrap items-center gap-3 flex-1 justify-end">
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="sound-type-select"
+                  className="text-xs font-medium text-[#9AA3B2] whitespace-nowrap"
+                >
+                  Son
+                </label>
+                <select
+                  id="sound-type-select"
+                  value={soundType}
+                  onChange={(e) => setSoundType(e.target.value as SoundType)}
+                  className="bg-[#111419] border border-white/10 text-[#E6E9EF] text-xs font-medium rounded-lg px-2.5 py-2 focus:outline-none focus:border-[#FF8C24] cursor-pointer"
+                >
+                  {currentDropdownOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="genre-select"
+                  className="text-xs font-medium text-[#9AA3B2] whitespace-nowrap"
+                >
+                  Genre
+                </label>
+                <select
+                  id="genre-select"
+                  value={genre}
+                  onChange={(e) => setGenre(e.target.value)}
+                  className="bg-[#111419] border border-white/10 text-[#E6E9EF] text-xs font-medium rounded-lg px-2.5 py-2 focus:outline-none focus:border-[#FF8C24] cursor-pointer"
+                >
+                  {GENRES.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="key-lock-select"
+                  className="text-xs font-medium text-[#9AA3B2] whitespace-nowrap"
+                >
+                  Tonalité Sub
+                </label>
+                <select
+                  id="key-lock-select"
+                  value={lockedKeyId}
+                  onChange={(e) => handleKeyLockChange(e.target.value)}
+                  className={`bg-[#111419] border text-xs font-mono rounded-lg px-2.5 py-2 focus:outline-none cursor-pointer ${
+                    lockedKeyId !== "free"
+                      ? "border-[#FF8C24]/60 text-[#FFB36B]"
+                      : "border-white/10 text-[#E6E9EF] focus:border-[#FF8C24]"
+                  }`}
+                >
+                  {MUSICAL_KEYS.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2.5 bg-[#111419] border border-white/10 rounded-lg px-3 py-1.5">
+                <label
+                  htmlFor="duration-range"
+                  className="text-xs font-medium text-[#9AA3B2] whitespace-nowrap"
+                >
+                  Durée
+                </label>
+                <input
+                  id="duration-range"
+                  type="range"
+                  min={150}
+                  max={1200}
+                  step={10}
+                  value={durationMs}
+                  onChange={(e) => handleDurationSliderChange(Number(e.target.value))}
+                  className="studio-slider w-20"
+                />
+                <span className="text-xs font-mono text-[#FF8C24] w-14 text-right whitespace-nowrap">
+                  {durationMs} ms
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Plugin Body */}
+          <div className="p-6 space-y-6">
+            {/* V.0 Scope Notice when user previews V.1 categories */}
+            {!isKickMode && (
+              <div className="bg-[#231D15] border border-[#FF8C24]/30 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#FFB36B]">
+                    Prototype V.0 dédié à la génération de Kick One-Shot
+                  </h2>
+                  <p className="text-xs text-[#D6C7B2] mt-1">
+                    Les modules {soundType.toUpperCase()} ({category === "drums" ? "Drums" : "Mélodies"}) sont prévus pour les prochaines itérations avec modèle audio local ONNX/C++.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategory("drums");
+                    setSoundType("kick");
+                  }}
+                  className="px-4 py-2 text-xs font-semibold bg-[#FF8C24] hover:bg-[#FFA048] text-[#111419] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Revenir au Kick V.0
+                </button>
+              </div>
+            )}
+
+            {/* Prompt Input & Quick Preset Triggers */}
+            <form onSubmit={handleGenerate} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="kick-prompt-input"
+                  className="text-sm font-semibold text-[#E6E9EF]"
+                >
+                  Prompt de Sound Design (100 % local, sans API)
+                </label>
+                <span className="text-xs text-[#9AA3B2]">
+                  Mots-clés locaux : sec, gras, 808, distordu, cliquant, chaud, lo-fi, punchy, gated…
+                </span>
+              </div>
+
+              <div className="flex flex-col lg:flex-row gap-3 items-stretch">
+                <textarea
+                  id="kick-prompt-input"
+                  rows={2}
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="Ex : Kick techno industriel très sec avec sub accordé en F1, attaque claquante et saturation analogique..."
+                  className="flex-1 bg-[#111419] border border-white/10 focus:border-[#FF8C24] rounded-lg px-4 py-3 text-sm text-[#E6E9EF] placeholder:text-[#667082] focus:outline-none resize-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!isKickMode || isGenerating || !prompt.trim()}
+                  className="px-6 py-3 bg-[#FF8C24] hover:bg-[#FFA048] disabled:opacity-45 text-[#111419] font-semibold text-sm rounded-lg transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {isGenerating ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Synthèse locale…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Wand2 className="w-4 h-4" />
+                      <span>Générer le One-Shot</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Preset Inspiration Buttons */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-xs text-[#7D8798] mr-1">Exemples rapides :</span>
+                {PROMPT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => handleApplyPresetPrompt(preset)}
+                    className="px-3 py-1.5 text-xs font-medium bg-[#1F242C] hover:bg-[#282E38] text-[#CBD2DE] border border-white/[0.07] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </form>
+
+            {/* Error Display */}
+            {generationError && (
+              <div
+                role="alert"
+                className="bg-[#2B1618] border border-[#EF4444]/40 text-[#FCA5A5] text-xs rounded-lg px-4 py-3"
+              >
+                {generationError}
+              </div>
+            )}
+
+            {/* Export / Drag Feedback */}
+            {exportStatus && (
+              <div
+                role="status"
+                className="bg-[#15251C] border border-[#22C55E]/35 text-[#86EFAC] text-xs rounded-lg px-4 py-2.5"
+              >
+                {exportStatus}
+              </div>
+            )}
+
+            {/* Focal Anchor: OLED Oscilloscope + Transport & Export Strip */}
+            <div className="space-y-3">
+              <WaveformDisplay
+                waveform={waveform}
+                durationMs={params.durationMs}
+                peakDb={peakDb}
+                rmsDb={rmsDb}
+                isPlaying={isPlaying}
+                playProgress={playProgress}
+                filename={params.suggestedFilename}
+                onTriggerPlay={() => triggerSingleAudition()}
+              />
+
+              <div className="flex flex-wrap items-start justify-between gap-4 pt-1">
+                {/* Left Transport Group: One-Shot + 4-Beat Loop with BPM slider directly underneath */}
+                <div className="flex flex-wrap items-start gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => triggerSingleAudition()}
+                    disabled={!audioBuffer}
+                    className="px-4 py-2.5 bg-[#242933] hover:bg-[#2E3542] text-[#E6E9EF] text-xs font-semibold rounded-lg border border-white/10 flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current text-[#FF8C24]" />
+                    <span>Écouter One-Shot</span>
+                  </button>
+
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsLooping((prev) => !prev)}
+                      disabled={!audioBuffer}
+                      className={`px-4 py-2.5 text-xs font-semibold rounded-lg border flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+                        isLooping
+                          ? "bg-[#FF8C24]/15 border-[#FF8C24]/50 text-[#FFB36B]"
+                          : "bg-[#242933] hover:bg-[#2E3542] border-white/10 text-[#E6E9EF]"
+                      }`}
+                    >
+                      {isLooping ? (
+                        <>
+                          <Square className="w-3.5 h-3.5 fill-current" />
+                          <span>Stopper Boucle ({loopBpm} BPM)</span>
+                        </>
+                      ) : (
+                        <>
+                          <Repeat className="w-3.5 h-3.5" />
+                          <span>Boucle 4 Temps ({loopBpm} BPM)</span>
+                        </>
+                      )}
+                    </button>
+
+                    {/* BPM Slider directly under the 4-beat loop button */}
+                    <div className="flex items-center gap-2.5 bg-[#12151A] border border-white/[0.08] rounded-lg px-3 py-1.5">
+                      <label
+                        htmlFor="loop-bpm-slider"
+                        className="text-[11px] font-medium text-[#9AA3B2] whitespace-nowrap"
+                      >
+                        Tempo
+                      </label>
+                      <input
+                        id="loop-bpm-slider"
+                        type="range"
+                        min={60}
+                        max={180}
+                        step={1}
+                        value={loopBpm}
+                        onChange={(e) => setLoopBpm(Number(e.target.value))}
+                        className="studio-slider w-28"
+                      />
+                      <span className="text-[11px] font-mono text-[#FF8C24] w-14 text-right whitespace-nowrap">
+                        {loopBpm} BPM
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Export & FL Studio Drag-Drop Group */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    draggable={Boolean(cachedWavUrl)}
+                    onDragStart={handleDragToFlStart}
+                    onClick={handleDragToFlClick}
+                    disabled={!cachedWavUrl}
+                    title="Glissez ce bouton directement vers le Channel Rack / la Playlist FL Studio (ou votre explorateur) pour exposer le WAV temporaire."
+                    className="px-4 py-2.5 bg-[#202631] hover:bg-[#2A3240] text-[#E6E9EF] text-xs font-semibold rounded-lg border border-[#FF8C24]/35 flex items-center gap-2 transition-colors whitespace-nowrap cursor-grab active:cursor-grabbing"
+                  >
+                    <GripVertical className="w-3.5 h-3.5 text-[#FF8C24]" />
+                    <span>Glisser-Déposer vers FL Studio</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportWav}
+                    disabled={!audioBuffer}
+                    className="px-4 py-2.5 bg-[#242933] hover:bg-[#2E3542] text-[#E6E9EF] text-xs font-semibold rounded-lg border border-white/10 flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Exporter WAV</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportMp3}
+                    disabled={!audioBuffer}
+                    className="px-4 py-2.5 bg-[#FF8C24] hover:bg-[#FFA048] text-[#111419] text-xs font-semibold rounded-lg flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Exporter MP3</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Local AI Interpretation Summary */}
+            <div className="bg-[#13161B] border border-white/[0.07] rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#CBD2DE]">
+                  Compréhension locale du prompt (hors-ligne, sans API)
+                </p>
+                <p className="text-xs text-[#9AA3B2] mt-0.5 leading-relaxed">
+                  {params.soundDesignNotes}
+                </p>
+              </div>
+              <div className="flex items-center gap-4 text-xs font-mono text-[#9AA3B2] shrink-0">
+                <span>
+                  Sub {Number.isInteger(params.endFreqHz) ? params.endFreqHz : params.endFreqHz.toFixed(2)} Hz
+                  {params.lockedKeyId !== "free" ? ` (${params.lockedKeyId})` : ""}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>Drive {Math.round(params.driveAmount * 100)}%</span>
+                <span aria-hidden="true">·</span>
+                <span>Tail {params.tailShape}</span>
+              </div>
+            </div>
+
+            {/* Divider */}
+            <div className="border-t border-white/[0.08]" />
+
+            {/* Live DSP Tuning Section */}
+            <div id="dsp-rack">
+              <ParameterRack
+                params={params}
+                onChange={setParams}
+                onResetToAi={() => setParams(aiBaseParams)}
+                hasAiDiff={hasAiDiff}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Session Sample Rack */}
+        <section id="sample-rack" className="space-y-3">
+          <div className="flex items-baseline justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-[#E6E9EF]">
+                Rack de Samples de la Session
+              </h2>
+              <p className="text-xs text-[#9AA3B2] mt-0.5">
+                Comparez vos générations précédentes, rechargez leurs réglages ou exportez-les vers FL Studio.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-[#9AA3B2]">
+              {samples.length} {samples.length > 1 ? "kicks" : "kick"}
+            </span>
+          </div>
+
+          <SampleHistoryRack
+            samples={samples}
+            activeId={activeSampleId}
+            onSelect={handleLoadSample}
+            onPlaySample={handlePlaySample}
+            onDelete={handleDeleteSample}
+          />
+        </section>
+      </main>
+    </div>
+  );
+}
