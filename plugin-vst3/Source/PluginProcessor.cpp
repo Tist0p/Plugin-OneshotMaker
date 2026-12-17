@@ -227,6 +227,7 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
             {
                 const juce::SpinLock::ScopedLockType lock(stateLock);
                 cachedDspParams = parsed;
+                aiBaselineDspParams = parsed;
             }
             applyDspParamsToApvts(parsed);
             commitRenderedResult(result, true);
@@ -255,6 +256,18 @@ void OneShotForgeAudioProcessor::requestRenderFromCurrentDsp()
             commitRenderedResult(result, false);
         }
     }), true);
+}
+
+void OneShotForgeAudioProcessor::resetDspToAiBaseline()
+{
+    KickDspParams baseline;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        baseline = aiBaselineDspParams;
+        cachedDspParams = baseline;
+    }
+    applyDspParamsToApvts(baseline);
+    requestRenderFromCurrentDsp();
 }
 
 void OneShotForgeAudioProcessor::triggerSingleAudition()
@@ -286,7 +299,7 @@ juce::File OneShotForgeAudioProcessor::exportCurrentTempWav()
     return onnxEngine.writeTempWavForDragDrop(*localBuf, baseName);
 }
 
-bool OneShotForgeAudioProcessor::exportCurrentWavTo(const juce::File& targetFile)
+bool OneShotForgeAudioProcessor::exportCurrentWavTo(const juce::File& targetFile, int bitDepth)
 {
     std::shared_ptr<const juce::AudioBuffer<float>> localBuf;
     {
@@ -295,7 +308,7 @@ bool OneShotForgeAudioProcessor::exportCurrentWavTo(const juce::File& targetFile
     }
     if (!localBuf)
         return false;
-    return onnxEngine.exportWavToFile(*localBuf, targetFile);
+    return onnxEngine.exportWavToFile(*localBuf, targetFile, bitDepth);
 }
 
 std::vector<float> OneShotForgeAudioProcessor::getWaveformBins(int numBins) const
@@ -333,9 +346,9 @@ void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p)
     };
 
     setParam("durationMs", static_cast<float>(p.durationMs));
+    setParam("endFreqHz", static_cast<float>(p.endFreqHz));
     setParam("lockedKeyIndex", static_cast<float>(p.lockedKeyIndex));
     setParam("startFreqHz", static_cast<float>(p.startFreqHz));
-    setParam("endFreqHz", static_cast<float>(p.endFreqHz));
     setParam("pitchDecayMs", static_cast<float>(p.pitchDecayMs));
     setParam("bodyDecayMs", static_cast<float>(p.bodyDecayMs));
     setParam("transientClickGain", static_cast<float>(p.transientClickGain));

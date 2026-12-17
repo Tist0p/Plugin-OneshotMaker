@@ -345,10 +345,14 @@ KickRenderResult OnnxAudioEngine::renderKickOneShot(const KickGenerationRequestP
     return renderFromDspParams(request.prompt, request.genre, dspParams, true);
 }
 
-bool OnnxAudioEngine::exportWavToFile(const juce::AudioBuffer<float>& buffer, const juce::File& targetFile)
+bool OnnxAudioEngine::exportWavToFile(const juce::AudioBuffer<float>& buffer,
+                                      const juce::File& targetFile,
+                                      int bitDepth)
 {
     if (buffer.getNumSamples() <= 0)
         return false;
+
+    const int sanitizedBitDepth = (bitDepth == 16 || bitDepth == 32) ? bitDepth : 24;
 
     targetFile.getParentDirectory().createDirectory();
     targetFile.deleteFile();
@@ -358,7 +362,8 @@ bool OnnxAudioEngine::exportWavToFile(const juce::AudioBuffer<float>& buffer, co
     {
         std::unique_ptr<juce::AudioFormatWriter> writer(
             wavFormat.createWriterFor(
-                stream.get(), kSampleRate, static_cast<unsigned int>(buffer.getNumChannels()), 24, {}, 0));
+                stream.get(), kSampleRate, static_cast<unsigned int>(buffer.getNumChannels()),
+                sanitizedBitDepth, {}, 0));
         if (writer != nullptr)
         {
             stream.release();

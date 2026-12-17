@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(OneShotForge VERSION 0.1.0 LANGUAGES CXX)
+project(OneShotForge VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,9 +53,12 @@ target_compile_definitions(OneShotForge
 
 if(ONNXRUNTIME_ROOT)
     target_compile_definitions(OneShotForge PRIVATE HAS_ONNXRUNTIME=1)
-    target_include_directories(OneShotForge PRIVATE "${ONNXRUNTIME_ROOT}/include")
-    target_link_directories(OneShotForge PRIVATE "${ONNXRUNTIME_ROOT}/lib")
-    target_link_libraries(OneShotForge PRIVATE onnxruntime)
+    target_include_directories(OneShotForge SYSTEM PRIVATE "${ONNXRUNTIME_ROOT}/include")
+    target_link_directories(OneShotForge PUBLIC "${ONNXRUNTIME_ROOT}/lib")
+    target_link_libraries(OneShotForge PUBLIC onnxruntime)
+    if(UNIX AND NOT APPLE)
+        target_link_options(OneShotForge PUBLIC "LINKER:-rpath,${ONNXRUNTIME_ROOT}/lib")
+    endif()
 endif()
 
 target_link_libraries(OneShotForge
@@ -81,11 +84,19 @@ target_sources(OneShotForgeTests
         Source/PromptConditioner.cpp
         Source/PromptConditioner.h
 )
+target_compile_definitions(OneShotForgeTests
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+)
 if(ONNXRUNTIME_ROOT)
     target_compile_definitions(OneShotForgeTests PRIVATE HAS_ONNXRUNTIME=1)
-    target_include_directories(OneShotForgeTests PRIVATE "${ONNXRUNTIME_ROOT}/include")
+    target_include_directories(OneShotForgeTests SYSTEM PRIVATE "${ONNXRUNTIME_ROOT}/include")
     target_link_directories(OneShotForgeTests PRIVATE "${ONNXRUNTIME_ROOT}/lib")
     target_link_libraries(OneShotForgeTests PRIVATE onnxruntime)
+    if(UNIX AND NOT APPLE)
+        target_link_options(OneShotForgeTests PRIVATE "LINKER:-rpath,${ONNXRUNTIME_ROOT}/lib")
+    endif()
 endif()
 target_link_libraries(OneShotForgeTests
     PRIVATE

@@ -58,6 +58,46 @@ int main()
         tempWav.deleteFile();
     }
 
+#ifdef HAS_ONNXRUNTIME
+    // 4. Test inference ONNX Runtime locale (si oneshot_kick_int8.onnx est present)
+    {
+        OnnxAudioEngine onnxEngine;
+        if (onnxEngine.autoDiscoverDefaultModel())
+        {
+            assert(onnxEngine.isModelLoaded());
+            assert(onnxEngine.getLoadedModelName() == "oneshot_kick_int8.onnx");
+
+            KickGenerationRequestParams req;
+            req.prompt = "Kick techno industriel sec";
+            req.genre = "Techno";
+            req.durationMs = 380;
+            req.lockedKeyIndex = 8; // G1 (49.00 Hz)
+
+            const auto res = onnxEngine.renderKickOneShot(req);
+            assert(res.usedOnnxModel);
+            assert(res.statusMessage.contains("oneshot_kick_int8.onnx"));
+            assert(res.buffer != nullptr);
+            assert(res.buffer->getNumSamples() == static_cast<int>(0.380 * 44100.0));
+
+            const float* data = res.buffer->getReadPointer(0);
+            float maxVal = 0.0f;
+            for (int i = 0; i < res.buffer->getNumSamples(); ++i)
+            {
+                assert(std::isfinite(data[i]));
+                maxVal = std::max(maxVal, std::abs(data[i]));
+            }
+            assert(maxVal > 0.85f && maxVal <= 0.97f);
+            assert(std::abs(data[res.buffer->getNumSamples() - 1]) < 0.01f);
+            std::cout << "OneShotForge ONNX Inference C++ Test OK ("
+                      << onnxEngine.getLoadedModelName() << ")\n";
+        }
+        else
+        {
+            std::cout << "OneShotForge ONNX model not found in default paths, skipping ONNX inference check\n";
+        }
+    }
+#endif
+
     std::cout << "OneShotForge C++ EngineTests OK\n";
     return 0;
 }

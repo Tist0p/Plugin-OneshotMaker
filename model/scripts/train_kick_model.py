@@ -67,7 +67,7 @@ class CompactKickGenerator(nn.Module):
         self.proj = nn.Sequential(
             nn.Linear(latent_dim + cond_dim, 512),
             nn.SiLU(),
-            nn.Linear(512, 256 * 132),
+            nn.Linear(512, 256 * 133),
             nn.SiLU(),
         )
         self.decoder = nn.Sequential(
@@ -84,7 +84,7 @@ class CompactKickGenerator(nn.Module):
 
     def forward(self, z: torch.Tensor, cond: torch.Tensor) -> torch.Tensor:
         x = torch.cat([z, cond], dim=-1)
-        h = self.proj(x).view(-1, 256, 132)
+        h = self.proj(x).view(-1, 256, 133)
         wav = self.decoder(h).squeeze(1)
         return wav[:, : self.out_samples]
 

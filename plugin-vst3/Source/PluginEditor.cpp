@@ -319,10 +319,15 @@ void OneShotForgeAudioProcessorEditor::parameterChanged(const juce::String& para
     }
     else if (parameterID == "endFreqHz" && !updatingFromKeyLock)
     {
-        if (auto* keyParam = apvts.getParameter("lockedKeyIndex"))
+        const int idx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
+        const auto& keys = PromptConditioner::getMusicalKeys();
+        if (idx > 0 && idx < static_cast<int>(keys.size()))
         {
-            if (juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load()) != 0)
-                keyParam->setValueNotifyingHost(0.0f);
+            if (std::abs(newValue - static_cast<float>(keys[static_cast<size_t>(idx)].freqHz)) > 0.1f)
+            {
+                if (auto* keyParam = apvts.getParameter("lockedKeyIndex"))
+                    keyParam->setValueNotifyingHost(0.0f);
+            }
         }
     }
 

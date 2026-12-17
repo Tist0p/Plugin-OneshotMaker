@@ -116,7 +116,7 @@ A. RACINE (Configuration workspace Web / Monorepo)
     Metadonnees de l'application AI Studio ("OneShot Forge").
 - .gitignore
     Ignore node_modules/, build/, dist/, __pycache__/, *.pyc, .venv/,
-    plugin-vst3/build/, model/data/, model/checkpoints/, .env*.
+    plugin-vst3/build*/, model/data/, model/checkpoints/, model/exported/, .env*.
 
 B. DOSSIER ui/ (Prototype Web V.0 & Reference Visuelle)
 -------------------------------------------------------
@@ -170,7 +170,7 @@ C. DOSSIER model/ (Pipeline Python Entrainement & Export ONNX)
 --------------------------------------------------------------
 - model/README.md & model/requirements.txt
     Dependances : torch>=2.3.0, torchaudio, librosa, soundfile, numpy, scipy,
-    onnx, onnxruntime, tqdm.
+    onnx, onnxscript, onnxruntime, tqdm.
 - model/scripts/prompt_conditioning.py
     CONTRAT CRITIQUE PARTAGE AVEC C++ (PromptConditioner.cpp) :
     Fonction encode_prompt_conditioning(prompt, genre, duration_ms, locked_sub_hz)
@@ -201,7 +201,7 @@ C. DOSSIER model/ (Pipeline Python Entrainement & Export ONNX)
     - ResidualDilatedBlock : blocs residuels dilates Conv1D (dilatations 1, 3, 5)
       pour affiner les transitoires rapides et la proprete spectrale.
     - CompactKickGenerator : latent_z [B, 64] + conditioning [B, 128] -> Linear
-      512 -> 256*132 -> 4 ConvTranspose1d + ResidualDilatedBlock -> Tanh ->
+      512 -> 256*133 -> 4 ConvTranspose1d + ResidualDilatedBlock -> Tanh ->
       waveform [B, 52920].
     - Entrainement AdamW + CosineAnnealingLR + gradient clipping + perte combinee
       (L1 + 0.65 * MultiResolutionSTFTLoss).
@@ -215,12 +215,12 @@ C. DOSSIER model/ (Pipeline Python Entrainement & Export ONNX)
 D. DOSSIER plugin-vst3/ (Implementation C++17 / JUCE 8 + ONNX Runtime)
 ----------------------------------------------------------------------
 - plugin-vst3/CMakeLists.txt
-    - CMake >= 3.22, C++17, FetchContent JUCE 8.0.4.
+    - CMake >= 3.22, LANGUAGES C CXX, C++17, FetchContent JUCE 8.0.4.
     - Formats : VST3 et Standalone, IS_SYNTH TRUE, NEEDS_MIDI_INPUT TRUE.
-    - Cible CTest : OneShotForgeTests (Tests/EngineTests.cpp).
+    - Cible CTest : OneShotForgeTests (Tests/EngineTests.cpp, JUCE_USE_CURL=0).
     - Variable optionnelle -DONNXRUNTIME_ROOT=/chemin/vers/onnxruntime qui
-      active HAS_ONNXRUNTIME=1 et lie onnxruntime. Sans cette variable, le plugin
-      compile avec le moteur DSP physique de secours.
+      active HAS_ONNXRUNTIME=1, lie onnxruntime (PUBLIC + RPATH Linux). Sans
+      cette variable, le plugin compile avec le moteur DSP physique de secours.
     - JUCE_WEB_BROWSER=0 par defaut pour eviter toute dependance WebView2/WebKit
       lors de la compilation native C++ dans Zed.
 - plugin-vst3/README.md
@@ -282,7 +282,9 @@ D. DOSSIER plugin-vst3/ (Implementation C++17 / JUCE 8 + ONNX Runtime)
       sliders DSP + synchronisation bidirectionnelle entre keyLockBox et endFreqHz.
 - plugin-vst3/Tests/EngineTests.cpp
     Tests unitaires C++ (CTest) verifiant le verrouillage F1/G1, le vecteur
-    conditioning[128], la synthese phase-locked sans NaN et l'export WAV.
+    conditioning[128], la synthese phase-locked sans NaN, l'export WAV et
+    l'inference locale ONNX Runtime (sous #ifdef HAS_ONNXRUNTIME si
+    oneshot_kick_int8.onnx est present dans les chemins par defaut).
 
 ================================================================================
 4. TABLE DE REFERENCE : TONALITES VERROUILLABLES & PARAMETRES DSP
@@ -353,29 +355,23 @@ PHASE 0 — SOCLE & SYNCHRONISATION REPO (PREALABLE OBLIGATOIRE)
 [FAIT] T0.2 — Squelette Monorepo (ui/, model/, plugin-vst3/) + PROJECT_STATE.txt
   - Verification : python3 -m py_compile model/scripts/*.py -> OK.
 
-[A FAIRE] T0.3 — Synchronisation Git & Ouverture dans Zed [TOUS]
+[FAIT] T0.3 — Synchronisation Git & Ouverture dans Zed [TOUS]
   - Prerequis : T0.2 pousse depuis AI Studio Sync -> GitHub (main).
-  - Actions :
-      1. git fetch origin && git checkout feat/vst3-onnx
-      2. git merge origin/main (ou git pull origin main)
-      3. Verifier la presence de ui/, model/, plugin-vst3/, PROJECT_STATE.txt.
-  - Critere d'acceptation : les 3 dossiers sont visibles sur feat/vst3-onnx.
+  - Verification : ./pull.sh execute ; ui/, model/, plugin-vst3/ et
+    PROJECT_STATE.txt presents sur feat/vst3-onnx.
 
 --------------------------------------------------------------------------------
 PHASE 1 — VALIDATION DU SQUELETTE C++ SANS ONNX (MODE DSP SECOURS)
 --------------------------------------------------------------------------------
-[A VALIDER] T1.1 — Premiere compilation CMake + CTest [C++/JUCE]
-  - Prerequis : T0.3 + CMake >= 3.22 + compilateur C++17 (MSVC / Clang / GCC)
-                + dependances systeme JUCE (sur Linux : alsa, freetype, x11,
-                curl/webkit optionnels ; sur Windows : Visual Studio Build Tools).
-  - Actions :
-      1. cd plugin-vst3
-      2. cmake -B build -DCMAKE_BUILD_TYPE=Release
-      3. cmake --build build -j
-      4. ctest --test-dir build --output-on-failure
-  - Fichiers concernes : plugin-vst3/CMakeLists.txt, Source/*, Tests/EngineTests.cpp.
-  - Critere d'acceptation : binaire Standalone + OneShotForge.vst3 compiles sans
-    erreur, et "OneShotForge C++ EngineTests OK" passe a 100 %.
+[FAIT] T1.1 — Premiere compilation CMake + CTest [C++/JUCE]
+  - Corrections effectuees : LANGUAGES C CXX et JUCE_USE_CURL=0 sur
+    OneShotForgeTests dans CMakeLists.txt ; signatures bitDepth alignees dans
+    OnnxAudioEngine.cpp / PluginProcessor.cpp ; implementation de
+    resetDspToAiBaseline() et sauvegarde de aiBaselineDspParams dans
+    PluginProcessor.cpp ; garde tolerance lockedKeyIndex dans PluginEditor.cpp.
+  - Verification : compilation Release Standalone + VST3 reussie (GCC 15.2.0)
+    et ctest --test-dir build --output-on-failure -> 100 % OK
+    ("OneShotForge C++ EngineTests OK").
 
 [A FAIRE] T1.2 — Premier test de l'interface & du son en Standalone + FL Studio [QA/FL]
   - Prerequis : T1.1 valide.
@@ -396,32 +392,27 @@ PHASE 2 — PIPELINE PYTHON D'AMORCAGE & LIAISON ONNX C++ (BOUT-EN-BOUT)
 --------------------------------------------------------------------------------
 *(Peut demarrer en parallele de la Phase 1 par [ML/Python])*
 
-[A FAIRE] T2.1 — Environnement Python & test sur dataset synthetique [ML/Python]
-  - Prerequis : T0.3 + Python 3.10+ (CUDA recommande pour la Phase 3).
-  - Actions :
-      1. cd model && python3 -m venv .venv && source .venv/bin/activate
-      2. pip install -r requirements.txt
-      3. python scripts/generate_synthetic_seed_dataset.py --count 400
-      4. python scripts/train_kick_model.py --epochs 15 --batch-size 16
-      5. python scripts/export_onnx.py
-      6. python scripts/verify_onnx.py
-  - Critere d'acceptation : presence de model/exported/oneshot_kick_int8.onnx,
-    infere sans erreur en CPU < 300 ms, test_preview.wav audible et propre.
+[FAIT] T2.1 — Environnement Python & test sur dataset synthetique [ML/Python]
+  - Environnement : model/.venv (Python 3.12 via uv, torch 2.16.0+cpu,
+    onnxruntime 1.32.0, onnxscript 0.7.2 ajoute a model/requirements.txt).
+  - Correction : projection Linear(512, 256*133) dans train_kick_model.py pour
+    obtenir 53188 >= 52920 samples en sortie de ConvTranspose1d.
+  - Verification : 400 kicks synthetiques generes, entrainement 15 epochs
+    (Loss 8.04190 -> 4.18907), export model/exported/oneshot_kick_int8.onnx
+    (20 Mo) et verify_onnx.py -> inference CPU OK en 33.2 ms (16758 samples).
 
-[A FAIRE] T2.2 — Compilation C++ AVEC ONNX Runtime & Test Inférence [C++/JUCE]
-  - Prerequis : T1.1 + T2.1 + SDK ONNX Runtime (>= 1.18) telecharge localement.
-  - Actions :
-      1. Copier oneshot_kick_int8.onnx dans ~/Documents/OneShotForge/models/
-         (ou le charger via le bouton "Charger .onnx").
-      2. cd plugin-vst3
-      3. cmake -B build-onnx -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=/chemin/onnxruntime
-      4. cmake --build build-onnx -j
-      5. ctest --test-dir build-onnx --output-on-failure
-      6. Verifier dans le plugin que le statut affiche "Inférence ONNX locale
-         (oneshot_kick_int8.onnx)" et que le verrouillage F1/G1 stabilise bien
-         la fondamentale sous 80 Hz.
-  - Critere d'acceptation : generation asynchrone ONNX dans le VST3 sans gel de
-    l'interface ni coupure du flux audio FL Studio.
+[FAIT — CMake/CTest OK ; validation DAW FL Studio a faire avec T1.2] T2.2 — Compilation C++ AVEC ONNX Runtime & Test Inférence [C++/JUCE]
+  - Environnement local teste : ONNX Runtime C++ SDK 1.32.0 dans
+    ~/onnxruntime/onnxruntime-linux-x64-1.32.0 et modele copie dans
+    ~/Documents/OneShotForge/models/oneshot_kick_int8.onnx.
+  - Corrections : propagation PUBLIC des libs ONNX Runtime + RPATH Linux dans
+    plugin-vst3/CMakeLists.txt ; ajout du test #ifdef HAS_ONNXRUNTIME dans
+    plugin-vst3/Tests/EngineTests.cpp.
+  - Verification : build-onnx (Standalone + VST3) compile sans erreur et
+    ctest --test-dir build-onnx --output-on-failure -> 100 % OK
+    ("OneShotForge ONNX Inference C++ Test OK (oneshot_kick_int8.onnx)").
+  - Reste a valider : test interactif GUI et flux audio/MIDI/drag-drop dans
+    FL Studio (avec T1.2).
 
 --------------------------------------------------------------------------------
 PHASE 3 — DATASET REEL & MODELE GENERATIF DE QUALITE STUDIO (V.0 PRO)
@@ -581,4 +572,14 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
 [2026-12-17 - Etape 6] Structuration de la feuille de route sequentielle
   multi-collaborateurs (Phases 0 a 6, taches T0.1 a T6.2) dans PROJECT_STATE.txt
   avec roles, dependances, commandes exactes et criteres d'acceptation.
+[2026-12-17 - Etape 7] Validation bout-en-bout T1.1, T2.1 et T2.2 (build + CTest) :
+  - Corrections C++ (CMakeLists.txt LANGUAGES C CXX, JUCE_USE_CURL=0 sur tests,
+    RPATH/PUBLIC ONNX Runtime ; signatures bitDepth dans OnnxAudioEngine.cpp et
+    PluginProcessor.cpp ; implementation resetDspToAiBaseline() et sauvegarde
+    aiBaselineDspParams ; garde lockedKeyIndex dans PluginEditor.cpp).
+  - Corrections Python (256*133 frames dans train_kick_model.py, ajout
+    onnxscript dans requirements.txt, ignore model/exported/ et build*/).
+  - Tests verifies : CTest sans ONNX (0.01s), pipeline Python seed 400 kicks +
+    export INT8 (20 Mo) + verify_onnx (33.2 ms CPU), et CTest avec ONNX Runtime
+    1.32.0 chargeant oneshot_kick_int8.onnx (0.16s).
 ================================================================================
