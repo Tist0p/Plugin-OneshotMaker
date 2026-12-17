@@ -238,23 +238,59 @@ void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSampl
 
     const size_t n = monoSamples.size();
 
-    // Si issu du modèle ONNX avec tonalité verrouillée : stabilise le sub sous 80 Hz sur endFreqHz
-    if (blendSubOnly && params.lockedKeyIndex > 0)
+    // Si issu du modèle ONNX : stabilise le sub sous 85 Hz sur endFreqHz et applique Tail/SubHarmonic
+    if (blendSubOnly)
     {
+        const bool applySubLock = (params.lockedKeyIndex > 0) || (std::abs(params.endFreqHz - 50.0) > 0.25);
+        const double bodySec = juce::jmax(0.05, params.bodyDecayMs / 1000.0);
+        const double bodyTau = juce::jmax(0.025, bodySec / 2.6);
+        const double subHarmonic = juce::jlimit(0.0, 1.0, params.subHarmonicBoost);
+
         juce::IIRFilter subSplitLpf;
         subSplitLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, 85.0, 0.707));
 
-        const double bodyTau = juce::jmax(0.025, (params.bodyDecayMs / 1000.0) / 2.6);
         double phase = 0.0;
         for (size_t i = 0; i < n; ++i)
         {
             const double t = static_cast<double>(i) / kSampleRate;
-            const float lowPart = subSplitLpf.processSingleSampleRaw(monoSamples[i]);
-            const float highPart = monoSamples[i] - lowPart;
 
-            phase += (2.0 * juce::MathConstants<double>::pi * params.endFreqHz) / kSampleRate;
-            const float lockedSub = static_cast<float>(std::sin(phase) * std::exp(-t / bodyTau));
-            monoSamples[i] = highPart + 0.55f * lowPart + 0.45f * lockedSub;
+            if (applySubLock || subHarmonic > 0.05)
+            {
+                const float lowPart = subSplitLpf.processSingleSampleRaw(monoSamples[i]);
+                const float highPart = monoSamples[i] - lowPart;
+
+                phase += (2.0 * juce::MathConstants<double>::pi * params.endFreqHz) / kSampleRate;
+                const double envSub = std::exp(-t / bodyTau);
+                const float lockedSub = static_cast<float>(
+                    (std::sin(phase) + std::sin(phase * 2.0 + 0.12) * (subHarmonic * 0.24)) * envSub);
+
+                if (applySubLock)
+                    monoSamples[i] = highPart + 0.50f * lowPart + 0.50f * lockedSub;
+                else
+                    monoSamples[i] += static_cast<float>(std::sin(phase * 2.0 + 0.12) * (subHarmonic * 0.18) * envSub);
+            }
+
+            // Enveloppe TailShape (Tight / Round / Boomy / Gated)
+            double tailGain = 1.0;
+            const double progress = t / bodySec;
+            if (params.tailShape == TailShape::Tight)
+            {
+                tailGain = (t < 0.02) ? 1.0 : std::exp(-(t - 0.02) / (bodyTau * 1.15));
+            }
+            else if (params.tailShape == TailShape::Round)
+            {
+                tailGain = progress < 0.25 ? 1.0 : std::exp(-(t - 0.25 * bodySec) / (bodyTau * 1.45));
+            }
+            else if (params.tailShape == TailShape::Boomy)
+            {
+                tailGain = progress < 0.45 ? 1.0 : std::exp(-(t - 0.45 * bodySec) / (bodyTau * 1.8));
+            }
+            else // Gated
+            {
+                const double gateTime = bodySec * 0.92;
+                tailGain = (t < gateTime) ? 1.0 : std::exp(-(t - gateTime) / 0.008);
+            }
+            monoSamples[i] *= static_cast<float>(tailGain);
         }
     }
 

@@ -127,6 +127,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     promptEditor.setMultiLine(true);
     promptEditor.setReturnKeyStartsNewLine(false);
     promptEditor.setText(audioProcessor.getCurrentPrompt(), juce::dontSendNotification);
+    promptEditor.onReturnKey = [this]() { generateButton.triggerClick(); };
     promptEditor.setColour(juce::TextEditor::backgroundColourId, kSurfaceDark);
     promptEditor.setColour(juce::TextEditor::textColourId, kTextPrimary);
     promptEditor.setColour(juce::TextEditor::outlineColourId, juce::Colours::white.withAlpha(0.12f));
@@ -335,7 +336,7 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
 
 void OneShotForgeAudioProcessorEditor::parameterChanged(const juce::String& parameterID, float newValue)
 {
-    if (audioProcessor.isSuppressingDspRerender())
+    if (audioProcessor.isSuppressingDspRerender() || updatingFromKeyLock)
         return;
 
     auto& apvts = audioProcessor.getApvts();

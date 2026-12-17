@@ -256,6 +256,8 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
     generatingFlag.store(true);
 
     workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, varSeed, prompt, genre, durationMs, lockedKeyIndex]() {
+        if (myJobId != jobSequenceId.load())
+            return;
         auto parsed = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex);
         auto result = onnxEngine.renderFromDspParams(prompt, genre, parsed, true, varSeed);
 
@@ -291,6 +293,8 @@ void OneShotForgeAudioProcessor::requestRenderFromCurrentDsp()
     }
 
     workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, promptCopy, genre, dsp, baselineCopy, rawCopy = std::move(rawCopy)]() {
+        if (myJobId != jobSequenceId.load())
+            return;
         auto result = !rawCopy.empty()
             ? onnxEngine.reprocessRawMonoWithDsp(rawCopy, dsp)
             : onnxEngine.renderFromDspParams(promptCopy, genre, dsp, false, 0);
@@ -302,6 +306,7 @@ void OneShotForgeAudioProcessor::requestRenderFromCurrentDsp()
                 cachedDspParams = dsp;
             }
             commitRenderedResult(result, false, false, promptCopy, genre, dsp, baselineCopy);
+            generatingFlag.store(false);
         }
     }), true);
 }
