@@ -464,28 +464,27 @@ PHASE 3 — DATASET REEL & MODELE GENERATIF DE QUALITE STUDIO (V.0 PRO)
 --------------------------------------------------------------------------------
 PHASE 4 — COMPLETION DES FORMATS D'EXPORT & FINITIONS VST3 KICK
 --------------------------------------------------------------------------------
-[A FAIRE] T4.1 — Ajout de l'Export MP3 natif C++ dans le VST3 [C++/JUCE]
-  - Prerequis : T2.2.
-  - Actions :
-      1. Integrer une librairie C/C++ legere (ex: libmp3lame ou shine) dans
-         plugin-vst3/CMakeLists.txt.
-      2. Ajouter exportMp3ToFile() dans OnnxAudioEngine et le bouton "Exporter MP3
-         (320 kbps)" dans PluginEditor (en gardant "Exporter WAV 24-bit" et
-         "Glisser-Deposer vers FL Studio").
-  - Critere d'acceptation : le fichier .mp3 exporte depuis le VST3 est lisible
-    dans FL Studio et VLC sans erreur d'en-tete.
+[FAIT — CMake/CTest OK ; lecture FL Studio/VLC a verifier avec T1.2] T4.1 — Ajout de l'Export MP3 natif C++ dans le VST3 [C++/JUCE]
+  - Integration : encodeur MP3 C pur `shine` via FetchContent (libshine_mp3)
+    dans plugin-vst3/CMakeLists.txt.
+  - Implementation : OnnxAudioEngine::exportMp3ToFile() (320 kbps),
+    OneShotForgeAudioProcessor::exportCurrentMp3To() et bouton
+    "Exporter MP3 320k" dans PluginEditor.
+  - Verification : test unitaire MP3 (en-tete sync 0xFF 0xE0) dans
+    Tests/EngineTests.cpp, build-onnx compile (Standalone + VST3) et
+    ctest --test-dir build-onnx --output-on-failure -> 100 % OK (0.17s).
 
-[A VALIDER] T4.2 — Historique de Samples C++ (A/B Compare) dans le VST3 [C++/JUCE]
+[FAIT — CMake/CTest OK ; validation DAW FL Studio a faire avec T1.2] T4.2 — Historique de Samples C++ (A/B Compare) dans le VST3 [C++/JUCE]
   - Prerequis : T2.2.
-  - Code implemente (a recompiler/tester en local via cmake + ctest) :
+  - Code implemente et verifie (build + build-onnx + CTest) :
       1. Creation de SampleHistory.h/.cpp (FIFO max 10 entrees avec prompt,
          genre, DSP params, buffer et rawOnnxMono).
       2. Integration dans PluginProcessor (recallHistoryEntry, stepHistory,
          getSampleHistorySummaries) + barre "Historique (A/B)" (< Prec. /
          ComboBox / Suiv. >) dans PluginEditor.
-      3. Tests unitaires ajoutes dans Tests/EngineTests.cpp.
-  - Critere d'acceptation : recompilation CMake + CTest OK et rappel instantane
-    d'un kick precedent sans re-inference dans FL Studio.
+      3. Tests unitaires ajoutes dans Tests/EngineTests.cpp :
+         build-onnx CTest 100 % OK (0.17s) et build sans ONNX CTest 100 % OK (0.01s).
+  - Reste a valider : rappel instantane dans FL Studio (avec T1.2).
 
 --------------------------------------------------------------------------------
 PHASE 5 — EXTENSION V.1 : AUTRES PERCUSSIONS & INSTRUMENTS MELODIQUES
@@ -616,4 +615,22 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
     pour garder la justesse Hz exacte si FL Studio tourne a 48 kHz ou 96 kHz.
   - Ajout de 2 tests unitaires dans Tests/EngineTests.cpp (a compiler et
     valider localement via cmake --build et ctest).
+[2026-12-17 - Etape 9] Validation CMake + CTest de T4.2 (SampleHistory + correctifs
+  ONNX/APVTS/resampling) :
+  - build-onnx (ONNX Runtime 1.32.0) compile et ctest 100 % OK (0.17s).
+  - build (DSP secours sans ONNX) compile et ctest 100 % OK (0.01s).
+  - Binaire VST3 ONNX copie dans ~/.vst3/OneShot Forge.vst3.
+[2026-12-17 - Etape 10] Implementation & validation CMake/CTest de T4.1 (Export
+  MP3 natif 320 kbps) :
+  - Ajout de shine (FetchContent C pur, shine_mp3) dans plugin-vst3/CMakeLists.txt.
+  - Ajout de exportMp3ToFile() dans OnnxAudioEngine, exportCurrentMp3To() dans
+    PluginProcessor et bouton "Exporter MP3 320k" dans PluginEditor.
+  - Ajout du test unitaire MP3 dans Tests/EngineTests.cpp (build-onnx + CTest
+    100 % OK en 0.17s).
+[2026-12-17 - Etape 11] Correctif APVTS asynchrone dans PluginEditor :
+  - Passage de la synchronisation bidirectionnelle endFreqHz <-> lockedKeyIndex
+    en juce::MessageManager::callAsync (avec SafePointer) dans
+    PluginEditor::parameterChanged() pour eviter toute re-entrance APVTS lors
+    du reglage du slider Sub Fondamental.
+  - build-onnx + ctest --test-dir build-onnx --output-on-failure -> 100 % OK (0.16s).
 ================================================================================

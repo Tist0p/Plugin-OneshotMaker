@@ -12,6 +12,21 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
+FetchContent_Declare(
+    shine
+    GIT_REPOSITORY https://github.com/toots/shine.git
+    GIT_TAG 1fbbe00843feece1166cc06b6599b91c5401edfa
+)
+FetchContent_GetProperties(shine)
+if(NOT shine_POPULATED)
+    FetchContent_Populate(shine)
+endif()
+
+file(GLOB SHINE_SOURCES "${shine_SOURCE_DIR}/src/lib/*.c")
+add_library(shine_mp3 STATIC ${SHINE_SOURCES})
+target_include_directories(shine_mp3 PUBLIC "${shine_SOURCE_DIR}/src/lib")
+set_target_properties(shine_mp3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 set(ONNXRUNTIME_ROOT "" CACHE PATH "Path to ONNX Runtime root folder")
 
 juce_add_plugin(OneShotForge
@@ -69,6 +84,7 @@ target_link_libraries(OneShotForge
         juce::juce_audio_processors
         juce::juce_dsp
         juce::juce_gui_extra
+        shine_mp3
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
@@ -108,5 +124,6 @@ target_link_libraries(OneShotForgeTests
         juce::juce_audio_basics
         juce::juce_dsp
         juce::juce_core
+        shine_mp3
 )
 add_test(NAME EngineTests COMMAND OneShotForgeTests)

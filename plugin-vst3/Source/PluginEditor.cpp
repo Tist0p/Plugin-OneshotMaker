@@ -204,6 +204,11 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     addAndMakeVisible(exportWavButton);
     exportWavButton.onClick = [this]() { chooseAndExportWav(); };
 
+    exportMp3Button.setColour(juce::TextButton::buttonColourId, kHeaderBg);
+    exportMp3Button.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    addAndMakeVisible(exportMp3Button);
+    exportMp3Button.onClick = [this]() { chooseAndExportMp3(); };
+
     historyLabel.setColour(juce::Label::textColourId, kTextMuted);
     historyLabel.setFont(juce::Font(juce::FontOptions(11.5f)));
     addAndMakeVisible(historyLabel);
@@ -340,10 +345,16 @@ void OneShotForgeAudioProcessorEditor::parameterChanged(const juce::String& para
         const auto& keys = PromptConditioner::getMusicalKeys();
         if (idx > 0 && idx < static_cast<int>(keys.size()))
         {
-            updatingFromKeyLock = true;
-            if (auto* endFreq = apvts.getParameter("endFreqHz"))
-                endFreq->setValueNotifyingHost(endFreq->convertTo0to1(static_cast<float>(keys[static_cast<size_t>(idx)].freqHz)));
-            updatingFromKeyLock = false;
+            const float targetHz = static_cast<float>(keys[static_cast<size_t>(idx)].freqHz);
+            juce::Component::SafePointer<OneShotForgeAudioProcessorEditor> safeThis(this);
+            juce::MessageManager::callAsync([safeThis, targetHz]() {
+                if (safeThis == nullptr)
+                    return;
+                safeThis->updatingFromKeyLock = true;
+                if (auto* endFreq = safeThis->audioProcessor.getApvts().getParameter("endFreqHz"))
+                    endFreq->setValueNotifyingHost(endFreq->convertTo0to1(targetHz));
+                safeThis->updatingFromKeyLock = false;
+            });
         }
     }
     else if (parameterID == "endFreqHz" && !updatingFromKeyLock)
@@ -354,8 +365,13 @@ void OneShotForgeAudioProcessorEditor::parameterChanged(const juce::String& para
         {
             if (std::abs(newValue - static_cast<float>(keys[static_cast<size_t>(idx)].freqHz)) > 0.1f)
             {
-                if (auto* keyParam = apvts.getParameter("lockedKeyIndex"))
-                    keyParam->setValueNotifyingHost(0.0f);
+                juce::Component::SafePointer<OneShotForgeAudioProcessorEditor> safeThis(this);
+                juce::MessageManager::callAsync([safeThis]() {
+                    if (safeThis == nullptr)
+                        return;
+                    if (auto* keyParam = safeThis->audioProcessor.getApvts().getParameter("lockedKeyIndex"))
+                        keyParam->setValueNotifyingHost(0.0f);
+                });
             }
         }
     }
@@ -476,6 +492,27 @@ void OneShotForgeAudioProcessorEditor::chooseAndExportWav()
         });
 }
 
+void OneShotForgeAudioProcessorEditor::chooseAndExportMp3()
+{
+    const auto defaultName = audioProcessor.getActiveDspParams().suggestedFilename + ".mp3";
+    fileChooser = std::make_unique<juce::FileChooser>(
+        "Exporter le One-Shot MP3 (320 kbps)",
+        juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile(defaultName),
+        "*.mp3");
+
+    fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+        [this](const juce::FileChooser& chooser) {
+            const auto target = chooser.getResult();
+            if (target != juce::File())
+            {
+                const bool ok = audioProcessor.exportCurrentMp3To(target, 320);
+                statusLabel.setText(
+                    ok ? ("MP3 exporte : " + target.getFileName()) : "Erreur export MP3",
+                    juce::dontSendNotification);
+            }
+        });
+}
+
 void OneShotForgeAudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(kBgCanvas);
@@ -549,9 +586,11 @@ void OneShotForgeAudioProcessorEditor::resized()
     loopBpmSlider.setBounds(bpmRow);
 
     auto rightGroup = transportRow;
-    exportWavButton.setBounds(rightGroup.removeFromRight(155).removeFromTop(34));
-    rightGroup.removeFromRight(10);
-    dragToFlButton.setBounds(rightGroup.removeFromRight(235).removeFromTop(34));
+    exportMp3Button.setBounds(rightGroup.removeFromRight(140).removeFromTop(34));
+    rightGroup.removeFromRight(8);
+    exportWavButton.setBounds(rightGroup.removeFromRight(145).removeFromTop(34));
+    rightGroup.removeFromRight(8);
+    dragToFlButton.setBounds(rightGroup.removeFromRight(220).removeFromTop(34));
 
     area.removeFromTop(8);
 

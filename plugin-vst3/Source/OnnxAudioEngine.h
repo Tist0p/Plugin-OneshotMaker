@@ -69,6 +69,10 @@ public:
                          const juce::File& targetFile,
                          int bitDepth = 24);
 
+    bool exportMp3ToFile(const juce::AudioBuffer<float>& buffer,
+                         const juce::File& targetFile,
+                         int bitrateKbps = 320);
+
 private:
     struct Impl;
     std::unique_ptr<Impl> pImpl;

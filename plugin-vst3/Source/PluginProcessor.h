@@ -61,6 +61,7 @@ public:
 
     juce::File exportCurrentTempWav();
     bool exportCurrentWavTo(const juce::File& targetFile, int bitDepth = 24);
+    bool exportCurrentMp3To(const juce::File& targetFile, int bitrateKbps = 320);
 
     // Lecture état pour l'oscilloscope & l'éditeur
     std::vector<float> getWaveformBins(int numBins) const;

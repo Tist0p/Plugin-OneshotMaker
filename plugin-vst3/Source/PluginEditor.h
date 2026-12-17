@@ -62,6 +62,7 @@ private:
     void triggerExternalDragToFlStudio();
     void chooseAndLoadOnnxModel();
     void chooseAndExportWav();
+    void chooseAndExportMp3();
 
     OneShotForgeAudioProcessor& audioProcessor;
     StudioLookAndFeel studioLookAndFeel;
@@ -96,6 +97,7 @@ private:
     juce::Label loopBpmLabel { {}, "Tempo (BPM)" };
     DragToFlButton dragToFlButton;
     juce::TextButton exportWavButton { "Exporter WAV 24-bit" };
+    juce::TextButton exportMp3Button { "Exporter MP3 320k" };
 
     // Historique de session & comparateur A/B
     juce::Label historyLabel { {}, "Historique (A/B)" };

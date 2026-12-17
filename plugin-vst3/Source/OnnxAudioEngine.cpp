@@ -4,6 +4,10 @@
 #include <cmath>
 #include <random>
 
+extern "C" {
+#include <layer3.h>
+}
+
 #ifdef HAS_ONNXRUNTIME
 #include <onnxruntime_cxx_api.h>
 #endif
@@ -413,6 +417,83 @@ bool OnnxAudioEngine::exportWavToFile(const juce::AudioBuffer<float>& buffer,
         }
     }
     return false;
+}
+
+bool OnnxAudioEngine::exportMp3ToFile(const juce::AudioBuffer<float>& buffer,
+                                      const juce::File& targetFile,
+                                      int bitrateKbps)
+{
+    const int numSamples = buffer.getNumSamples();
+    if (numSamples <= 0)
+        return false;
+
+    const int numChannels = juce::jlimit(1, 2, buffer.getNumChannels());
+
+    shine_config_t config {};
+    shine_set_config_mpeg_defaults(&config.mpeg);
+    config.wave.samplerate = static_cast<int>(kSampleRate);
+    config.wave.channels = (numChannels == 1) ? PCM_MONO : PCM_STEREO;
+    config.mpeg.bitr = bitrateKbps;
+    config.mpeg.mode = (numChannels == 1) ? MONO : STEREO;
+
+    if (shine_check_config(config.wave.samplerate, config.mpeg.bitr) < 0)
+        return false;
+
+    shine_t encoder = shine_initialise(&config);
+    if (encoder == nullptr)
+        return false;
+
+    targetFile.getParentDirectory().createDirectory();
+    targetFile.deleteFile();
+    auto stream = std::unique_ptr<juce::FileOutputStream>(targetFile.createOutputStream());
+    if (!stream)
+    {
+        shine_close(encoder);
+        return false;
+    }
+
+    const int samplesPerPass = shine_samples_per_pass(encoder);
+    std::vector<int16_t> ch0(static_cast<size_t>(samplesPerPass), 0);
+    std::vector<int16_t> ch1(static_cast<size_t>(samplesPerPass), 0);
+    int16_t* dataPtrs[2] = { ch0.data(), (numChannels > 1) ? ch1.data() : ch0.data() };
+
+    const float* src0 = buffer.getReadPointer(0);
+    const float* src1 = (numChannels > 1) ? buffer.getReadPointer(1) : src0;
+
+    for (int offset = 0; offset < numSamples; offset += samplesPerPass)
+    {
+        const int count = juce::jmin(samplesPerPass, numSamples - offset);
+        for (int i = 0; i < count; ++i)
+        {
+            const float s0 = juce::jlimit(-1.0f, 1.0f, src0[offset + i]);
+            ch0[static_cast<size_t>(i)] = static_cast<int16_t>(std::lrintf(s0 * 32767.0f));
+            if (numChannels > 1)
+            {
+                const float s1 = juce::jlimit(-1.0f, 1.0f, src1[offset + i]);
+                ch1[static_cast<size_t>(i)] = static_cast<int16_t>(std::lrintf(s1 * 32767.0f));
+            }
+        }
+        for (int i = count; i < samplesPerPass; ++i)
+        {
+            ch0[static_cast<size_t>(i)] = 0;
+            if (numChannels > 1)
+                ch1[static_cast<size_t>(i)] = 0;
+        }
+
+        int written = 0;
+        unsigned char* mp3Data = shine_encode_buffer(encoder, dataPtrs, &written);
+        if (written > 0 && mp3Data != nullptr)
+            stream->write(mp3Data, static_cast<size_t>(written));
+    }
+
+    int flushed = 0;
+    unsigned char* tailData = shine_flush(encoder, &flushed);
+    if (flushed > 0 && tailData != nullptr)
+        stream->write(tailData, static_cast<size_t>(flushed));
+
+    shine_close(encoder);
+    stream->flush();
+    return targetFile.existsAsFile() && targetFile.getSize() > 0;
 }
 
 juce::File OnnxAudioEngine::writeTempWavForDragDrop(const juce::AudioBuffer<float>& buffer,

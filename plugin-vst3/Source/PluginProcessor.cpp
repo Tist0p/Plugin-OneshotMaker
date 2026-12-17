@@ -437,6 +437,18 @@ bool OneShotForgeAudioProcessor::exportCurrentWavTo(const juce::File& targetFile
     return onnxEngine.exportWavToFile(*localBuf, targetFile, bitDepth);
 }
 
+bool OneShotForgeAudioProcessor::exportCurrentMp3To(const juce::File& targetFile, int bitrateKbps)
+{
+    std::shared_ptr<const juce::AudioBuffer<float>> localBuf;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        localBuf = activeBuffer;
+    }
+    if (!localBuf)
+        return false;
+    return onnxEngine.exportMp3ToFile(*localBuf, targetFile, bitrateKbps);
+}
+
 std::vector<float> OneShotForgeAudioProcessor::getWaveformBins(int numBins) const
 {
     std::vector<float> bins(static_cast<size_t>(juce::jmax(1, numBins)), 0.0f);

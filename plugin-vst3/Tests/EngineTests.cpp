@@ -57,6 +57,18 @@ int main()
         assert(tempWav.existsAsFile());
         assert(tempWav.getSize() > 1000);
         tempWav.deleteFile();
+
+        const auto tempMp3 = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                 .getChildFile("ctest_kick_g1.mp3");
+        assert(engine.exportMp3ToFile(*res.buffer, tempMp3, 320));
+        assert(tempMp3.existsAsFile());
+        assert(tempMp3.getSize() > 1000);
+        juce::MemoryBlock mp3Bytes;
+        assert(tempMp3.loadFileAsData(mp3Bytes));
+        assert(mp3Bytes.getSize() > 2);
+        const auto* raw = static_cast<const unsigned char*>(mp3Bytes.getData());
+        assert(raw[0] == 0xFF && (raw[1] & 0xE0) == 0xE0);
+        tempMp3.deleteFile();
     }
 
 #ifdef HAS_ONNXRUNTIME
