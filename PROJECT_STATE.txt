@@ -1,0 +1,388 @@
+================================================================================
+ONESHOT FORGE (PLUGIN-ONESHOTMAKER) — DOSSIER TECHNIQUE & ETAT DU PROJET
+================================================================================
+Version actuelle    : V.0 (Prototype Kick One-Shot + Squelette C++ VST3 + Pipeline ONNX)
+Derniere mise a jour: 2026-12-17
+Branche cible Git   : feat/vst3-onnx (a partir de main)
+Regle de maintenance: CE FICHIER DOIT ETRE MIS A JOUR A CHAQUE COMMIT IMPORTANT.
+                      Il sert de source de verite unique pour toute IA (Claude,
+                      Gemini, Copilot, Zed AI, etc.) ou developpeur reprenant
+                      le depot. Ne jamais inventer de fichiers ou de tests non
+                      executes : distinguer strictement FAIT, VERIFIE, et A FAIRE.
+
+================================================================================
+1. VISION PRODUIT & CONTRAINTES NON-NEGOCIABLES
+================================================================================
+Objectif :
+  Concevoir un plugin instrument VST3 (et Standalone) pour FL Studio capable de
+  generer des samples audio ONE-SHOT uniques a partir d'un prompt textuel, d'une
+  categorie, d'un type de son, d'un genre musical, d'une tonalite verrouillee
+  et d'une duree cible.
+
+Contraintes strictes du cahier des charges :
+  1. ONE-SHOT UNIQUEMENT : le plugin ne doit JAMAIS generer de boucles musicales,
+     d'accords longs ou de morceaux entiers. Duree cible bornee a 150..1200 ms.
+  2. 100 % LOCAL & HORS-LIGNE (SANS API) : aucune cle API cloud, aucun appel
+     reseau en production dans le VST3. L'IA (comprehension de prompt + modele
+     audio generatif) tourne localement sur la machine de l'utilisateur.
+  3. APPROCHE CIBLE POUR L'AUDIO : IA audio generative pure (modele neuronal
+     compact entraine sur des milliers de one-shots et exporte en ONNX quantifie
+     INT8, poids cible ~1.5 a 3 Go max avec encodeur texte leger) couplee a un
+     verrouillage harmonique du sub (< 80 Hz) et a du post-traitement DSP C++.
+  4. PRIORITE DE DEVELOPPEMENT : C++17 / JUCE 8 + ONNX Runtime (plugin-vst3/)
+     et Python / PyTorch (model/). L'interface web (ui/) sert de prototype V.0
+     interactif et de reference visuelle (son style reste fige pour plus tard).
+  5. PERIMETRE V.0 : generation de KICK uniquement. Les autres types (Snare,
+     Hi-Hat, Synth, Vocal, Bass) sont exposes dans les menus avec statut V.1.
+
+Pipeline utilisateur cible (5 etapes) :
+  1. Choisir l'onglet en haut : Drums ou Melodies.
+  2. Choisir le type de son (Drums -> Kick/Snare/Hi-Hat ; Melodies -> Synth/Vocal/Bass),
+     le genre musical, la tonalite sub (Libre ou Note exacte), la duree (ms)
+     et saisir un prompt descriptif.
+  3. Generer l'audio localement (comprehension prompt -> modele ONNX / DSP).
+  4. Ecouter en coup simple (One-Shot) ou en Boucle 4 Temps (tempo reglable via
+     slider BPM 60..180), et ajuster en temps reel les 10 curseurs DSP + Tail.
+  5. Exporter vers FL Studio via Glisser-Deposer natif (WAV temporaire expose
+     a l'OS) ou export direct WAV / MP3.
+
+================================================================================
+2. ARCHITECTURE GLOBALE & FLUX DE DONNEES
+================================================================================
+
+  +--------------------------------------------------------------------------+
+  |                   1. ENTRAINEMENT HORS-LIGNE (model/)                    |
+  |  Packs audio bruts -> prepare_oneshots.py (trim, <=1.25s, -0.3dBFS, Hz)  |
+  |  -> manifest.jsonl -> train_kick_model.py (MR-STFT + L1 + cond[128])     |
+  |  -> export_onnx.py (FP32 -> INT8) -> oneshot_kick_int8.onnx              |
+  +------------------------------------+-------------------------------------+
+                                       | Fichier .onnx local charge par le user
+                                       v
+  +--------------------------------------------------------------------------+
+  |                 2. PLUGIN NATIF FL STUDIO (plugin-vst3/)                 |
+  |  FL Studio (MIDI / Audio / Drag-Drop)                                    |
+  |    ^                                                                     |
+  |    |-- PluginEditor (JUCE natif : onglets, prompt, oscilloscope OLED,    |
+  |    |   boucle 4T + slider BPM, Glisser-Deposer OS, 10 sliders DSP)       |
+  |    |-- APVTS (etat atomique + sauvegarde XML dans les .flp FL Studio)    |
+  |    |-- Worker ThreadPool (hors thread audio !) :                         |
+  |    |     PromptConditioner (float[128] + KickDspParams)                  |
+  |    |     -> OnnxAudioEngine (Ort::Session si chargee, sinon DSP secours) |
+  |    |     -> Verrouillage Sub <80Hz + Post-DSP + Normalisation -0.4dBFS   |
+  |    |-- PluginProcessor::processBlock (lock-free, MIDI NoteOn + Loop BPM) |
+  +--------------------------------------------------------------------------+
+
+  +--------------------------------------------------------------------------+
+  |              3. PROTOTYPE WEB / REFERENCE VISUELLE (ui/)                 |
+  |  Application React 19 + Tailwind v4 + Web Audio OfflineAudioContext      |
+  |  100 % autonome cote navigateur (localPromptEngine.ts + kickEngine.ts +  |
+  |  exporters.ts WAV 16-bit & MP3 320 kbps). Maintenue fonctionnelle pour   |
+  |  l'apercu navigateur et comme maquette visuelle de reference.            |
+  +--------------------------------------------------------------------------+
+
+================================================================================
+3. INVENTAIRE EXHAUSTIF DES FICHIERS DU REPO
+================================================================================
+
+A. RACINE (Configuration workspace Web / Monorepo)
+--------------------------------------------------
+- README.md
+    Presentation generale des 3 dossiers (ui/, model/, plugin-vst3/) et demarrage
+    rapide dans Zed.
+- PROJECT_STATE.txt
+    Ce document de reference complet.
+- package.json
+    Scripts :
+      "dev": "tsx server.ts"
+      "start": "node server.ts"
+      "build": "vite build"
+      "preview": "vite preview"
+      "lint": "tsc --noEmit"
+    Dependances notables : react 19, vite 8, tailwindcss 4, lucide-react,
+    express, dotenv, @breezystack/lamejs (encodage MP3 navigateur), @google/genai
+    (dependance initiale du template).
+- index.html
+    Point d'entree Vite (lang="fr", polices Google Fonts Outfit, Plus Jakarta
+    Sans, JetBrains Mono). Charge /ui/src/main.tsx.
+- vite.config.ts / tsconfig.json
+    Config Vite + React + Tailwind v4 + TypeScript strict (noEmit).
+- server.ts
+    Serveur Express + Vite middleware sur port 3000.
+    NOTE TECHNIQUE : contient encore la route historique POST /api/generate-kick
+    (appel Gemini SDK), mais ui/src/App.tsx ne l'appelle plus depuis le passage
+    en mode 100 % local sans API. Ne pas supprimer sans verifier si un mode
+    cloud optionnel est souhaite plus tard, mais le plugin cible reste 100 % local.
+- metadata.json
+    Metadonnees de l'application AI Studio ("OneShot Forge").
+- .gitignore
+    Ignore node_modules/, build/, dist/, __pycache__/, *.pyc, .venv/,
+    plugin-vst3/build/, model/data/, model/checkpoints/, .env*.
+
+B. DOSSIER ui/ (Prototype Web V.0 & Reference Visuelle)
+-------------------------------------------------------
+- ui/README.md
+    Documentation de la partie frontend et de la future passerelle WebView.
+- ui/src/main.tsx
+    Point d'entree React montant App.tsx.
+- ui/src/index.css
+    Import Tailwind v4, variables de polices et styles des sliders hardware
+    (.studio-slider).
+- ui/src/types/plugin.ts
+    Types : PluginCategory ("drums"|"melodic"), DrumSoundType ("kick"|"snare"|"hihat"),
+    MelodicSoundType ("synth"|"vocal"|"bass"), TailShape ("tight"|"round"|"boomy"|"gated"),
+    MusicalKeyOption, KickDspParams, GeneratedSample.
+- ui/src/audio/localPromptEngine.ts
+    - Constante MUSICAL_KEYS (14 entrees : Libre + C1 a C2).
+    - Fonction generateLocalKickParams() : parseur semantique 100 % local FR/EN
+      sans API, profils par genre (9 genres), detection de mots-cles acoustiques,
+      extraction regex de frequences en Hz (ex: "48Hz"), surcharge prioritaire
+      par lockedKeyId.
+- ui/src/audio/kickEngine.ts
+    - renderKickOneShot(params) : synthese phase-locked a 44100 Hz via
+      OfflineAudioContext (oscillateur sinusoidal + 2e harmonique, enveloppe
+      Tight/Round/Boomy/Gated, couche transitoire click passe-bande, peaking EQ
+      105 Hz, WaveShaper tanh asymetrique 4x oversample, HPF 24 Hz, LPF master,
+      normalisation -0.4 dBFS, fade-out 8 ms anti-clic, calcul Peak/RMS dB et
+      160 bins de waveform).
+    - playAudioBuffer(buffer, gain) : lecture AudioContext temps reel.
+- ui/src/audio/exporters.ts
+    - encodeMp3Blob(audioBuffer, 320) : encodage MP3 320 kbps via @breezystack/lamejs.
+    - encodeWavBlob(audioBuffer) : encodage WAV 16-bit PCM stereo 44.1 kHz.
+    - triggerDownload(blob, filename) : telechargement navigateur.
+- ui/src/components/WaveformDisplay.tsx
+    Oscilloscope OLED Canvas haute densite avec grille, tete de lecture animee,
+    clic-pour-ecouter et metriques Peak/RMS/Duree.
+- ui/src/components/ParameterRack.tsx
+    Grille de 10 sliders DSP temps reel + selecteur de courbe TailShape + bouton
+    "Retablir preset IA". Passe automatiquement lockedKeyId a "free" si
+    l'utilisateur modifie manuellement "Sub Fondamental".
+- ui/src/components/SampleHistoryRack.tsx
+    Historique persiste dans localStorage ("oneshot_forge_samples_v0", max 24
+    samples) avec audition, rechargement et suppression.
+- ui/src/App.tsx
+    Interface complete V.0 : onglets Drums/Melodies, Son, Genre, Tonalite Sub,
+    Duree, notice V.0 pour modules V.1, prompt + presets rapides, oscilloscope,
+    bouton Boucle 4 Temps + slider Tempo (60-180 BPM) juste en dessous, bouton
+    draggable "Glisser-Deposer vers FL Studio" (protocole Chromium DownloadURL
+    sur WAV pre-genere en Blob URL), exports WAV et MP3.
+
+C. DOSSIER model/ (Pipeline Python Entrainement & Export ONNX)
+--------------------------------------------------------------
+- model/README.md & model/requirements.txt
+    Dependances : torch>=2.3.0, torchaudio, librosa, soundfile, numpy, scipy,
+    onnx, onnxruntime, tqdm.
+- model/scripts/prompt_conditioning.py
+    CONTRAT CRITIQUE PARTAGE AVEC C++ (PromptConditioner.cpp) :
+    Fonction encode_prompt_conditioning(prompt, genre, duration_ms, locked_sub_hz)
+    retournant exactement float32[128] :
+      vec[0]      : duration_ms / 1200.0  (borne [150, 1200])
+      vec[1]      : clamp((sub_hz - 30.0) / 60.0, 0, 1) (50.0 Hz si libre)
+      vec[2..10]  : one-hot sur les 9 genres exacts (GENRES)
+      vec[11..34] : 24 indicateurs binaires de groupes de mots-cles FR/EN
+      vec[35..127]: zeros (reserves pour V.1 : Snare, HiHat, Synth, Bass, Vocal)
+- model/scripts/losses.py
+    - STFTLoss & MultiResolutionSTFTLoss (FFT 512/1024/2048, hop 128/256/512) :
+      spectral convergence + log-STFT magnitude loss pour preserver l'attaque
+      et le sub.
+- model/scripts/prepare_oneshots.py
+    - Scanne un dossier audio (.wav, .aif, .aiff, .flac, .mp3).
+    - Rejette tout fichier < 0.08 s ou > 1.25 s apres trim(-42 dB) -> GARANTIE ONE-SHOT.
+    - Normalise a -0.3 dBFS @ 44.1 kHz mono, applique fade-out 8 ms, pad/tronque
+      a 52920 samples (1.20 s).
+    - Estime la frequence sub (FFT 16384 entre 30 et 90 Hz), deduit prompt/genre
+      du chemin, ecrit WAV PCM_24 + data/manifest.jsonl.
+- model/scripts/train_kick_model.py
+    - OneShotKickDataset lisant data/manifest.jsonl.
+    - CompactKickGenerator : latent_z [B, 64] + conditioning [B, 128] -> Linear
+      512 -> 256*132 -> 4 ConvTranspose1d (strides 8, 5, 5, 2) -> Tanh ->
+      waveform [B, 52920].
+    - Entrainement AdamW + CosineAnnealingLR + gradient clipping + perte combinee
+      (L1 + 0.65 * MultiResolutionSTFTLoss).
+- model/scripts/export_onnx.py
+    - Exporte checkpoints/kick_gen.pt en exported/oneshot_kick_fp32.onnx (opset 17)
+      puis applique quantize_dynamic INT8 -> exported/oneshot_kick_int8.onnx.
+- model/scripts/verify_onnx.py
+    - Teste exported/oneshot_kick_int8.onnx avec onnxruntime.InferenceSession,
+      mesure la latence CPU en ms et ecrit exported/test_preview.wav.
+
+D. DOSSIER plugin-vst3/ (Implementation C++17 / JUCE 8 + ONNX Runtime)
+----------------------------------------------------------------------
+- plugin-vst3/CMakeLists.txt
+    - CMake >= 3.22, C++17, FetchContent JUCE 8.0.4.
+    - Formats : VST3 et Standalone, IS_SYNTH TRUE, NEEDS_MIDI_INPUT TRUE.
+    - Variable optionnelle -DONNXRUNTIME_ROOT=/chemin/vers/onnxruntime qui
+      active HAS_ONNXRUNTIME=1 et lie onnxruntime. Sans cette variable, le plugin
+      compile avec le moteur DSP physique de secours.
+    - JUCE_WEB_BROWSER=0 par defaut pour eviter toute dependance WebView2/WebKit
+      lors de la compilation native C++ dans Zed.
+- plugin-vst3/README.md
+    Instructions CMake avec et sans ONNX Runtime.
+- plugin-vst3/Source/PromptConditioner.h & .cpp
+    - Table exacte des 14 tonalites (kKeys) et 9 genres (kGenres).
+    - parsePromptToDsp() : miroir C++ de localPromptEngine.ts (regex Hz, mots-cles
+      FR/EN, surcharge par lockedKeyIndex).
+    - encodeConditioningVector() : miroir exact float[128] de prompt_conditioning.py.
+- plugin-vst3/Source/OnnxAudioEngine.h & .cpp
+    - Gestion Ort::Env / Ort::Session (PIMPL) avec support chemin Unicode Windows
+      (toWideCharPointer) et POSIX (toRawUTF8).
+    - runOnnxInference() : genere latent_z[64], conditioning[128], appelle
+      session->Run() sur "waveform" et tronque a durationMs.
+    - synthesizePhysicalKick() : moteur DSP physique de secours phase-locked.
+    - applyHybridSubLockAndPostDsp() : si issu d'ONNX avec tonalite verrouillee,
+      separe le signal sous 85 Hz (passe-bas) et hybride avec un sinus pur verrouille
+      sur endFreqHz ; applique ensuite EQ Punch 105 Hz, saturation tanh asymetrique,
+      HPF 24 Hz, LPF master, normalisation -0.4 dBFS et fade-out 8 ms.
+    - writeTempWavForDragDrop() & exportWavToFile() : ecriture WAV PCM 24-bit.
+- plugin-vst3/Source/PluginProcessor.h & .cpp
+    - APVTS complet ("OneShotForgeState") avec les 18 parametres :
+      category, soundType, genreIndex, lockedKeyIndex, durationMs, loopEnabled,
+      loopBpm, startFreqHz, endFreqHz, pitchDecayMs, bodyDecayMs,
+      transientClickGain, transientToneHz, driveAmount, subHarmonicBoost,
+      lowpassCutoffHz, punchBoostDb, tailShape.
+    - Generation asynchrone via juce::ThreadPool (1 thread worker) + jobSequenceId
+      atomique + echange buffer thread-safe par juce::SpinLock (ScopedTryLockType
+      dans processBlock pour zero blocage temps reel).
+    - processBlock() : declenchement sur MIDI NoteOn (FL Studio Channel Rack /
+      Piano Roll), declenchement manuel UI, et sequenceur interne Boucle 4 Temps
+      cadence sur loopSampleAccumulator >= (sampleRate * 60.0 / loopBpm).
+    - getStateInformation / setStateInformation : persistance XML de l'APVTS +
+      propriete "promptText" dans les projets FL Studio.
+- plugin-vst3/Source/WaveformComponent.h & .cpp
+    Composant oscilloscope JUCE natif (fond #0B0D10, barre orange #FF8C24, curseur
+    blanc, metriques dB/ms, clic pour auditionner).
+- plugin-vst3/Source/PluginEditor.h & .cpp
+    Editeur JUCE 1080x720 :
+    - Barre haute : logo, onglets Drums / Melodies, dropdowns Son / Genre /
+      Tonalite Sub, slider Duree.
+    - Ligne Prompt + boutons "Generer le One-Shot" et "Charger .onnx" (FileChooser).
+    - Oscilloscope WaveformComponent rafraichi par Timer 30 Hz.
+    - Ligne Transport : "Ecouter One-Shot", toggle "Boucle 4 Temps" avec slider
+      "Tempo (BPM)" place directement en dessous, bouton custom DragToFlButton
+      ("Glisser-Deposer vers FL Studio" appelant performExternalDragDropOfFiles
+      avec le WAV temporaire), et "Exporter WAV" (FileChooser saveMode).
+    - Grille 2x5 des 10 sliders DSP + selecteur TailShape + synchronisation
+      bidirectionnelle entre keyLockBox et endFreqHz.
+
+================================================================================
+4. TABLE DE REFERENCE : TONALITES VERROUILLABLES & PARAMETRES DSP
+================================================================================
+Tonalites (index APVTS -> ID -> Frequence exacte) :
+  0  : free  -> Libre (selon prompt)
+  1  : C1    -> 32.70 Hz
+  2  : C#1   -> 34.65 Hz
+  3  : D1    -> 36.71 Hz
+  4  : D#1   -> 38.89 Hz
+  5  : E1    -> 41.20 Hz
+  6  : F1    -> 43.65 Hz
+  7  : F#1   -> 46.25 Hz
+  8  : G1    -> 49.00 Hz
+  9  : G#1   -> 51.91 Hz
+  10 : A1    -> 55.00 Hz
+  11 : A#1   -> 58.27 Hz
+  12 : B1    -> 61.74 Hz
+  13 : C2    -> 65.41 Hz
+
+Parametres DSP post-generation :
+  - startFreqHz        : 110..460 Hz   (defaut 240)
+  - endFreqHz          : 32..78 Hz     (defaut 50, pas 0.05 Hz)
+  - pitchDecayMs       : 14..160 ms    (defaut 38)
+  - bodyDecayMs        : 90..1150 ms   (defaut 255)
+  - transientClickGain : 0.0..1.0      (defaut 0.54)
+  - transientToneHz    : 900..6500 Hz  (defaut 3200)
+  - driveAmount        : 0.0..1.0      (defaut 0.34)
+  - subHarmonicBoost   : 0.0..1.0      (defaut 0.32)
+  - lowpassCutoffHz    : 450..16000 Hz (defaut 7800)
+  - punchBoostDb       : 0.0..9.0 dB   (defaut 3.5)
+  - tailShape          : Tight (0), Round (1), Boomy (2), Gated (3)
+
+================================================================================
+5. IDENTITE VISUELLE ACTUELLE (A CONSERVER / PERSONNALISER PLUS TARD)
+================================================================================
+Palette :
+  - Fond externe   : #121417
+  - Chassis plugin : #181B20
+  - Barre haute    : #1D2128
+  - Surfaces       : #111419 / #14171C
+  - Ecran OLED     : #0B0D10
+  - Accent unique  : #FF8C24 (Tangerine FL Studio)
+  - Texte          : #E6E9EF (principal), #9AA3B2 (secondaire)
+Polices web : Outfit (titres), Plus Jakarta Sans (UI), JetBrains Mono (valeurs).
+
+================================================================================
+6. ETAT D'AVANCEMENT REEL (FAIT vs A FAIRE)
+================================================================================
+[FAIT & VERIFIE DANS SANDBOX]
+  - Prototype web complet (ui/) fonctionnel 100 % hors-ligne : build Vite OK,
+    verification TypeScript (tsc --noEmit) OK.
+  - Scripts Python (model/scripts/*.py) verifies syntaxiquement (py_compile OK).
+  - Squelette complet C++17 / JUCE 8 + ONNX Runtime ecrit dans plugin-vst3/.
+
+[NON TESTE DANS SANDBOX — A EXECUTER EN LOCAL DANS ZED]
+  - Compilation C++ CMake + JUCE 8 + link ONNX Runtime (gcc/clang/MSVC non
+    disponibles avec JUCE/ONNX dans le conteneur web AI Studio).
+  - Test reel du VST3 dans FL Studio (scan plugin, MIDI Piano Roll, drag-drop OS
+    depuis JUCE vers Channel Rack / Playlist).
+  - Entrainement reel du modele PyTorch sur un vrai dataset de kicks one-shots
+    libres de droits + evaluation auditive du .onnx quantifie INT8.
+
+[CHANTIERS SUIVANTS (BACKLOG PRIORITAIRE)]
+  1. Tester la compilation CMake Standalone/VST3 en local dans Zed (sans ONNX
+     d'abord, puis avec ONNX Runtime telecharge).
+  2. Collecter 500+ a 5000+ kicks one-shots libres de droits, lancer
+     prepare_oneshots.py -> train_kick_model.py -> export_onnx.py -> verify_onnx.py.
+  3. Ameliorer l'architecture du reseau Python (passer d'un decodeur simple
+     ConvTranspose1d a un vrai modele type Diffusion Latente / Flow Matching /
+     HiFi-GAN conditionne par encodeur texte T5-small ou CLAP exporte en ONNX).
+  4. Ajouter un export MP3 natif C++ dans plugin-vst3/ (via LAME C++ ou juce_audio_formats)
+     en plus du WAV 24-bit deja fonctionnel.
+  5. Etendre aux modules V.1 : Snare, Hi-Hat (Drums) puis Bass, Synth, Vocal
+     (Melodies) dans model/ et plugin-vst3/.
+  6. Ajouter des presets de themes visuels / LookAndFeel JUCE personnalise.
+
+================================================================================
+7. COMMANDES UTILES POUR DEVELOPPEURS & AGENTS IA (ZED / TERMINAL)
+================================================================================
+Git (branche de travail) :
+  git checkout -b feat/vst3-onnx
+  git pull origin main
+
+Frontend Web (apercu navigateur) :
+  npm install
+  npm run dev          # Lance Vite + Express sur http://localhost:3000
+  npm run lint         # Verification TypeScript (tsc --noEmit)
+  npm run build        # Build production dans dist/
+
+Pipeline Python (model/) :
+  cd model && python3 -m venv .venv && source .venv/bin/activate
+  pip install -r requirements.txt
+  python scripts/prepare_oneshots.py --input-dir /chemin/kicks_bruts
+  python scripts/train_kick_model.py --epochs 40
+  python scripts/export_onnx.py
+  python scripts/verify_onnx.py
+
+Compilation C++ VST3 & Standalone (plugin-vst3/) :
+  cd plugin-vst3
+  # Mode DSP immediat (sans ONNX Runtime) :
+  cmake -B build -DCMAKE_BUILD_TYPE=Release
+  cmake --build build -j
+  # Mode complet avec ONNX Runtime :
+  cmake -B build -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=/chemin/onnxruntime
+  cmake --build build -j
+
+================================================================================
+8. JOURNAL DES EVOLUTIONS (A COMPLETER A CHAQUE COMMIT)
+================================================================================
+[2026-12-17 - Etape 1] Initialisation prototype V.0 Web (OneShot Forge) :
+  onglets Drums/Melodies, prompt IA, synthese Kick Web Audio, oscilloscope,
+  10 sliders DSP, historique localStorage, export MP3 320 kbps & WAV 16-bit.
+[2026-12-17 - Etape 2] Passage V.0 en mode 100 % local sans API :
+  creation de localPromptEngine.ts, verrouillage de tonalite (Key Lock C1..C2),
+  slider BPM (60-180) sous le bouton Boucle 4 Temps, glisser-deposer WAV.
+[2026-12-17 - Etape 3] Structuration monorepo en 3 dossiers (ui/, model/,
+  plugin-vst3/) : migration frontend vers ui/, creation pipeline Python
+  (MR-STFT, conditionnement partage float[128], export INT8) et implementation
+  complete du plugin C++17 / JUCE 8 + ONNX Runtime (APVTS, ThreadPool,
+  oscilloscope natif, sequenceur boucle BPM, drag-and-drop FL Studio).
+[2026-12-17 - Etape 4] Creation de PROJECT_STATE.txt comme document de suivi
+  central pour les commits futurs et les agents IA externes.
+================================================================================
