@@ -1,0 +1,67 @@
+cmake_minimum_required(VERSION 3.22)
+project(OneShotForge VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Option 1 : pointer vers JUCE cloné localement (-DJUCE_DIR=...) ou FetchContent
+include(FetchContent)
+FetchContent_Declare(
+    JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 8.0.4
+)
+FetchContent_MakeAvailable(JUCE)
+
+# Chemin vers le SDK ONNX Runtime (ex: -DONNXRUNTIME_ROOT=/path/to/onnxruntime)
+set(ONNXRUNTIME_ROOT "" CACHE PATH "Path to ONNX Runtime root folder")
+
+juce_add_plugin(OneShotForge
+    COMPANY_NAME "OneShotForge"
+    PLUGIN_MANUFACTURER_CODE OsFg
+    PLUGIN_CODE OsK1
+    FORMATS VST3 Standalone
+    PRODUCT_NAME "OneShot Forge"
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    COPY_PLUGIN_AFTER_BUILD TRUE
+)
+
+target_sources(OneShotForge
+    PRIVATE
+        Source/PluginProcessor.cpp
+        Source/PluginProcessor.h
+        Source/PluginEditor.cpp
+        Source/PluginEditor.h
+        Source/OnnxAudioEngine.cpp
+        Source/OnnxAudioEngine.h
+)
+
+target_compile_definitions(OneShotForge
+    PUBLIC
+        JUCE_WEB_BROWSER=1
+        JUCE_USE_WIN_WEBVIEW2=1
+        JUCE_VST3_CAN_REPLACE_VST2=0
+)
+
+if(ONNXRUNTIME_ROOT)
+    target_compile_definitions(OneShotForge PRIVATE HAS_ONNXRUNTIME=1)
+    target_include_directories(OneShotForge PRIVATE "${ONNXRUNTIME_ROOT}/include")
+    target_link_directories(OneShotForge PRIVATE "${ONNXRUNTIME_ROOT}/lib")
+    target_link_libraries(OneShotForge PRIVATE onnxruntime)
+endif()
+
+target_link_libraries(OneShotForge
+    PRIVATE
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+        juce::juce_dsp
+        juce::juce_gui_extra
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags
+)
