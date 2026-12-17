@@ -578,6 +578,12 @@ integration dans PromptConditioner + OnnxAudioEngine + PluginEditor)*
   - Verification : git diff --check uniquement ; compilation VST3 non executee.
   - A faire : ecoute/ajustement du timbre, parametres UI propres a la Snare et
     conservation du type lors du rerendu DSP et du rappel d'historique.
+
+[FAIT] Etape V1.5 — Conserver le type pendant les reglages DSP
+  - Le rerendu lit maintenant le type selectionne dans l'APVTS et le transmet
+    au moteur ; toucher un parametre pendant une Snare conserve sa synthese.
+    Le chemin de reprocess ONNX brut reste reserve au Kick.
+  - Verification : git diff --check uniquement ; compilation non executee.
   - Actions :
       1. Etendre le verrouillage de tonalite aux octaves C1..C5 pour Bass/Synth/Vocal
          et adapter le pitch-tracking selon la note MIDI jouee dans FL Studio.

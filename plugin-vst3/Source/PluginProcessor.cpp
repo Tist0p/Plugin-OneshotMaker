@@ -252,6 +252,7 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
                                                            int soundType)
 {
     setCurrentPrompt(prompt);
+    activeSoundType.store(soundType);
     const uint64_t myJobId = ++jobSequenceId;
     const uint64_t varSeed = ++generationVariationSeed;
     generatingFlag.store(true);
@@ -280,6 +281,8 @@ void OneShotForgeAudioProcessor::requestRenderFromCurrentDsp()
 {
     const uint64_t myJobId = ++jobSequenceId;
     const auto dsp = readDspParamsFromApvts();
+    const int soundType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
+    activeSoundType.store(soundType);
     const auto promptCopy = getCurrentPrompt();
     const int genreIdx = juce::roundToInt(apvts.getRawParameterValue("genreIndex")->load());
     const auto& genres = PromptConditioner::getGenres();
@@ -293,12 +296,12 @@ void OneShotForgeAudioProcessor::requestRenderFromCurrentDsp()
         baselineCopy = aiBaselineDspParams;
     }
 
-    workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, promptCopy, genre, dsp, baselineCopy, rawCopy = std::move(rawCopy)]() {
+    workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, promptCopy, genre, dsp, soundType, baselineCopy, rawCopy = std::move(rawCopy)]() {
         if (myJobId != jobSequenceId.load())
             return;
-        auto result = !rawCopy.empty()
+        auto result = soundType == 0 && !rawCopy.empty()
             ? onnxEngine.reprocessRawMonoWithDsp(rawCopy, dsp)
-            : onnxEngine.renderFromDspParams(promptCopy, genre, dsp, false, 0);
+            : onnxEngine.renderFromDspParams(promptCopy, genre, dsp, false, 0, soundType);
 
         if (myJobId == jobSequenceId.load())
         {
