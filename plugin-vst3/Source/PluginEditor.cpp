@@ -144,7 +144,8 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         const juce::String genre = gList[static_cast<size_t>(juce::jlimit(0, static_cast<int>(gList.size()) - 1, gIdx))];
         const int dur = juce::roundToInt(apvts.getRawParameterValue("durationMs")->load());
         const int keyIdx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
-        audioProcessor.requestGenerateFromPrompt(promptEditor.getText(), genre, dur, keyIdx);
+        const int soundType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
+        audioProcessor.requestGenerateFromPrompt(promptEditor.getText(), genre, dur, keyIdx, soundType);
     };
 
     loadOnnxButton.setColour(juce::TextButton::buttonColourId, kHeaderBg);
@@ -317,10 +318,10 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
     if (isDrums)
     {
         soundTypeBox.addItem("Kick (Actif V.0)", 1);
-        soundTypeBox.addItem("Snare (V.1, a venir)", 2);
-        soundTypeBox.addItem("Hi-Hat (V.1, a venir)", 3);
-        soundTypeBox.addItem("OpenHat (V.1, a venir)", 7);
-        soundTypeBox.addItem("Tom (V.1, a venir)", 8);
+        soundTypeBox.addItem("Snare", 2);
+        soundTypeBox.addItem("Hi-Hat", 3);
+        soundTypeBox.addItem("OpenHat", 7);
+        soundTypeBox.addItem("Tom", 8);
         soundTypeBox.setSelectedId(1, juce::dontSendNotification);
         v0NoticeLabel.setVisible(false);
         generateButton.setEnabled(true);

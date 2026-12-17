@@ -56,7 +56,8 @@ public:
                                          const juce::String& genre,
                                          const KickDspParams& dspParams,
                                          bool tryOnnxInference,
-                                         uint64_t variationSeed = 0);
+                                         uint64_t variationSeed = 0,
+                                         int soundType = 0);
 
     /**
      * Ré-applique le verrouillage sub (< 85 Hz) et le post-DSP sur une forme d'onde brute ONNX
@@ -94,6 +95,8 @@ private:
                           std::vector<float>& outFullRawMono);
 
     void synthesizePhysicalKick(const KickDspParams& params, std::vector<float>& outMonoSamples) const;
+    void synthesizePhysicalPercussion(int soundType, const KickDspParams& params,
+                                      std::vector<float>& outMonoSamples, uint64_t seed) const;
     void applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
                                       const KickDspParams& params,
                                       bool blendSubOnly) const;

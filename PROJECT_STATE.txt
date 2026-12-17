@@ -1,7 +1,7 @@
 ================================================================================
 ONESHOT FORGE (PLUGIN-ONESHOTMAKER) — DOSSIER TECHNIQUE & ETAT DU PROJET
 ================================================================================
-Version actuelle    : Transition V.0 -> V.1 (prototype local de percussions ajoute au Web)
+Version actuelle    : Transition V.0 -> V.1 (synthese procedurale des percussions dans le plugin JUCE)
 Derniere mise a jour: 2026-12-17
 Branche cible Git   : feat/vst3-onnx (a partir de main)
 Regle de maintenance: CE FICHIER DOIT ETRE MIS A JOUR A CHAQUE COMMIT IMPORTANT.
@@ -561,6 +561,15 @@ integration dans PromptConditioner + OnnxAudioEngine + PluginEditor)*
     aucun rendu percussif natif C++/VST3 n'est encore implemente.
   - A faire ensuite : rendre les timbres parametrables, porter le moteur dans
     C++ et ajouter conditionnement/datasets avant de revendiquer la V1 complete.
+
+[EN COURS] Etape V1.3 — Generation percussive native JUCE/VST3
+  - Fait : le bouton Generer transmet le type selectionne au processeur ; le
+    moteur C++ produit localement Snare, Hi-Hat, OpenHat et Tom, normalise le
+    rendu et le retourne dans le flux normal d'audition/historique/export.
+  - Limite : synthese procedurale initiale, sans ONNX specialise ; les reglages
+    DSP restent principalement concus pour le Kick. Compilation non verifiee.
+  - A faire ensuite : ajuster les controles par instrument, garantir le rappel
+    historique du type, puis ajouter datasets et conditionnement ONNX multi-type.
   - Actions :
       1. Etendre le verrouillage de tonalite aux octaves C1..C5 pour Bass/Synth/Vocal
          et adapter le pitch-tracking selon la note MIDI jouee dans FL Studio.

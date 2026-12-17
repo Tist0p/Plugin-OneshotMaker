@@ -318,6 +318,47 @@ void OnnxAudioEngine::synthesizePhysicalKick(const KickDspParams& params, std::v
     }
 }
 
+void OnnxAudioEngine::synthesizePhysicalPercussion(int soundType, const KickDspParams& params,
+                                                    std::vector<float>& out, uint64_t variationSeed) const
+{
+    const size_t n = static_cast<size_t>(juce::jlimit(0.15, 1.2, params.durationMs / 1000.0) * kSampleRate);
+    out.assign(n, 0.0f);
+    uint32_t seed = static_cast<uint32_t>(variationSeed + soundType * 7919u + params.durationMs * 31u);
+    auto noise = [&seed]() { seed = seed * 1664525u + 1013904223u; return (static_cast<double>(seed) / 2147483648.0) - 1.0; };
+    double phase = 0.0;
+    float previousNoise = 0.0f;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double t = static_cast<double>(i) / kSampleRate;
+        const double hat = soundType == 2 || soundType == 6;
+        const double open = soundType == 6;
+        const double tom = soundType == 7;
+        const double snare = soundType == 1;
+        const double decay = hat ? (open ? 0.30 : 0.065) : (snare ? 0.19 : 0.34);
+        const double env = std::exp(-t / decay) * (t < 0.00035 ? t / 0.00035 : 1.0);
+        const double fundamental = tom ? 115.0 : snare ? 185.0 : 6200.0;
+        const double freq = tom ? fundamental + 105.0 * std::exp(-t / 0.035) : fundamental;
+        phase += 2.0 * juce::MathConstants<double>::pi * freq / kSampleRate;
+        const float white = static_cast<float>(noise());
+        float s = 0.0f;
+        if (hat) s = (white - previousNoise * 0.94f) * 0.9f;
+        else if (snare) s = static_cast<float>(0.62 * std::sin(phase) + 0.82 * white);
+        else s = static_cast<float>(std::sin(phase) + 0.16 * std::sin(phase * 2.31));
+        previousNoise = white;
+        out[i] = static_cast<float>(s * env);
+    }
+    float peak = 0.0f;
+    for (float s : out) peak = std::max(peak, std::abs(s));
+    const float gain = peak > 1e-5f ? 0.955f / peak : 1.0f;
+    const size_t fadeN = std::min(n, static_cast<size_t>(0.008 * kSampleRate));
+    for (size_t i = 0; i < n; ++i)
+    {
+        const size_t remain = n - 1 - i;
+        const float fade = remain < fadeN ? static_cast<float>(remain) / static_cast<float>(fadeN) : 1.0f;
+        out[i] *= gain * fade;
+    }
+}
+
 void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
                                                    const KickDspParams& params,
                                                    bool blendSubOnly) const
@@ -520,7 +561,8 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
                                                       const juce::String& genre,
                                                       const KickDspParams& dspParams,
                                                       bool tryOnnxInference,
-                                                      uint64_t variationSeed)
+                                                      uint64_t variationSeed,
+                                                      int soundType)
 {
     std::vector<float> mono;
     std::vector<float> rawFull;
@@ -529,17 +571,23 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
     if (tryOnnxInference && modelLoaded)
         usedOnnx = runOnnxInference(prompt, genre, dspParams, variationSeed, mono, rawFull);
 
-    if (!usedOnnx)
+    if (!usedOnnx && soundType != 0)
+    {
+        rawFull.clear();
+        synthesizePhysicalPercussion(soundType, dspParams, mono, variationSeed);
+    }
+    else if (!usedOnnx)
     {
         rawFull.clear();
         synthesizePhysicalKick(dspParams, mono);
     }
 
-    applyHybridSubLockAndPostDsp(mono, dspParams, usedOnnx);
+    if (soundType == 0)
+        applyHybridSubLockAndPostDsp(mono, dspParams, usedOnnx);
 
     const juce::String statusMsg = usedOnnx
         ? ("Inférence ONNX locale (" + loadedModelName + (textEncoderLoaded ? " + texte" : "") + ")")
-        : "Synthèse DSP locale (chargez un .onnx pour l'inférence neurale)";
+        : soundType == 0 ? "Synthèse DSP locale Kick" : "Synthèse percussive locale";
 
     return buildStereoResult(mono, usedOnnx, statusMsg, std::move(rawFull));
 }

@@ -248,18 +248,19 @@ void OneShotForgeAudioProcessor::commitRenderedResult(const KickRenderResult& re
 void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& prompt,
                                                            const juce::String& genre,
                                                            int durationMs,
-                                                           int lockedKeyIndex)
+                                                           int lockedKeyIndex,
+                                                           int soundType)
 {
     setCurrentPrompt(prompt);
     const uint64_t myJobId = ++jobSequenceId;
     const uint64_t varSeed = ++generationVariationSeed;
     generatingFlag.store(true);
 
-    workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, varSeed, prompt, genre, durationMs, lockedKeyIndex]() {
+    workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, varSeed, prompt, genre, durationMs, lockedKeyIndex, soundType]() {
         if (myJobId != jobSequenceId.load())
             return;
         auto parsed = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex);
-        auto result = onnxEngine.renderFromDspParams(prompt, genre, parsed, true, varSeed);
+        auto result = onnxEngine.renderFromDspParams(prompt, genre, parsed, soundType == 0, varSeed, soundType);
 
         if (myJobId == jobSequenceId.load())
         {

@@ -42,7 +42,7 @@ public:
 
     // Actions déclenchées depuis l'éditeur (hors thread audio)
     void requestGenerateFromPrompt(const juce::String& prompt, const juce::String& genre,
-                                   int durationMs, int lockedKeyIndex);
+                                   int durationMs, int lockedKeyIndex, int soundType = 0);
     void requestRenderFromCurrentDsp();
     void resetDspToAiBaseline();
     void triggerSingleAudition();
