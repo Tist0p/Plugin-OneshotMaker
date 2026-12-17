@@ -366,24 +366,43 @@ void OnnxAudioEngine::synthesizePhysicalSnare(const KickDspParams& params,
     out.assign(n, 0.0f);
     uint32_t seed = static_cast<uint32_t>(variationSeed + params.durationMs * 313u + 0x51A7u);
     auto noise = [&seed]() { seed = seed * 1664525u + 1013904223u; return (static_cast<float>(seed) / 2147483648.0f) - 1.0f; };
-    juce::IIRFilter shellFilter, wireFilter;
-    shellFilter.setCoefficients(juce::IIRCoefficients::makeBandPass(kSampleRate, 190.0, 0.9));
-    wireFilter.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, 1100.0, 0.707));
+    const double shellHz = juce::jlimit(110.0, 330.0, params.startFreqHz * 0.72);
+    // A snare should sit in the upper spectrum by default. Keep the existing
+    // tone control responsive while shifting its useful range upward.
+    const double wireHz = juce::jlimit(1800.0, 10500.0, 1800.0 + params.transientToneHz * 1.15);
+    juce::IIRFilter shellFilter, wireFilter, toneLpf;
+    shellFilter.setCoefficients(juce::IIRCoefficients::makeBandPass(kSampleRate, shellHz, 0.75));
+    wireFilter.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, wireHz, 0.707));
+    toneLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(
+        kSampleRate, juce::jlimit(1200.0, 18000.0, params.lowpassCutoffHz), 0.707));
+    const double wireMix = juce::jlimit(0.08, 1.4, params.transientClickGain * 1.35);
+    // Sub-harmonic amount is intentionally subtle on snares; the default Kick
+    // setting must not make the snare sound bass-heavy.
+    const double shellMix = 0.035 + juce::jlimit(0.0, 1.0, params.subHarmonicBoost) * 0.24;
+    const double punch = juce::Decibels::decibelsToGain(juce::jlimit(0.0, 9.0, params.punchBoostDb));
+    const double drive = 1.0 + juce::jlimit(0.0, 1.0, params.driveAmount) * 7.0;
+    const double bodySeconds = juce::jlimit(0.06, 1.0, params.bodyDecayMs / 1000.0);
+    const double wireTau = juce::jlimit(0.035, 0.42, bodySeconds * (0.32 + wireMix * 0.48));
     double phase = 0.0;
     float peak = 0.0f;
     for (size_t i = 0; i < n; ++i)
     {
         const double t = static_cast<double>(i) / kSampleRate;
-        const double shellEnv = std::exp(-t / 0.19);
-        const double wireEnv = std::exp(-t / juce::jlimit(0.055, 0.32, params.bodyDecayMs / 1600.0));
-        const double pitch = 185.0 + 65.0 * std::exp(-t / 0.012);
+        const double shellEnv = std::exp(-t / (bodySeconds * 0.52));
+        double wireEnv = std::exp(-t / wireTau);
+        if (params.tailShape == TailShape::Gated && t > bodySeconds * 0.72)
+            wireEnv *= std::exp(-(t - bodySeconds * 0.72) / 0.006);
+        const double pitch = shellHz + 0.30 * shellHz * std::exp(-t / juce::jlimit(0.004, 0.08, params.pitchDecayMs / 1000.0));
         phase += 2.0 * juce::MathConstants<double>::pi * pitch / kSampleRate;
         const float shell = shellFilter.processSingleSampleRaw(static_cast<float>(std::sin(phase)));
         const float wires = wireFilter.processSingleSampleRaw(noise());
-        const double attack = t < 0.00025 ? t / 0.00025 : 1.0;
-        const float s = static_cast<float>((0.68 * shell * shellEnv + 0.9 * wires * wireEnv) * attack);
-        out[i] = s;
-        peak = std::max(peak, std::abs(s));
+        const double attackSec = juce::jmap(juce::jlimit(0.0, 1.0, params.transientClickGain), 0.0015, 0.00008);
+        const double attack = t < attackSec ? t / attackSec : 1.0;
+        double s = (shellMix * shell * shellEnv * punch + wireMix * wires * wireEnv) * attack;
+        s = std::tanh(s * drive) / std::tanh(drive);
+        s = toneLpf.processSingleSampleRaw(static_cast<float>(s));
+        out[i] = static_cast<float>(s);
+        peak = std::max(peak, std::abs(out[i]));
     }
     const float gain = peak > 1e-5f ? 0.955f / peak : 1.0f;
     const size_t fadeN = std::min(n, static_cast<size_t>(0.008 * kSampleRate));
@@ -610,7 +629,8 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
     {
         rawFull.clear();
         if (soundType == 1)
-            synthesizePhysicalSnare(dspParams, mono, variationSeed);
+            synthesizePhysicalSnare(dspParams, mono,
+                variationSeed ^ static_cast<uint32_t>(prompt.hashCode()));
         else
             synthesizePhysicalPercussion(soundType, dspParams, mono, variationSeed);
     }

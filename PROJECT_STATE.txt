@@ -584,6 +584,19 @@ integration dans PromptConditioner + OnnxAudioEngine + PluginEditor)*
     au moteur ; toucher un parametre pendant une Snare conserve sa synthese.
     Le chemin de reprocess ONNX brut reste reserve au Kick.
   - Verification : git diff --check uniquement ; compilation non executee.
+
+[FAIT] Etape V1.6 — Rendre les controles utiles a la Snare
+  - La synthese Snare utilise maintenant Attaque Pitch, Pitch Decay, Body Decay,
+    Click/Timbre, Sub Harmonique (niveau de caisse), Drive, LPF, Punch et Tail
+    Shape sur des couches distinctes caisse/timbre. Le prompt contribue aussi
+    a la graine de bruit ; deux generations peuvent donc avoir des timbres varies.
+  - Les curseurs Kick gardent leur implementation existante et le chemin ONNX
+    Kick reste separe. Verification : git diff --check ; compilation/ecoute non faites.
+
+[FAIT] Etape V1.7 — Snare plus brillante et moins grave par defaut
+  - Reduction forte du niveau de caisse grave pilote par Sub Harmonique et
+    decalage du filtre de timbre vers le haut du spectre ; le curseur reste actif.
+  - Verification : git diff --check ; ecoute non faite.
   - Actions :
       1. Etendre le verrouillage de tonalite aux octaves C1..C5 pour Bass/Synth/Vocal
          et adapter le pitch-tracking selon la note MIDI jouee dans FL Studio.
