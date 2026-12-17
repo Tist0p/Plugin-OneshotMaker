@@ -1,43 +1,446 @@
 #include "PluginEditor.h"
 
+namespace
+{
+const juce::Colour kBgCanvas     { 0xff121417 };
+const juce::Colour kChassisBg    { 0xff181b20 };
+const juce::Colour kHeaderBg     { 0xff1d2128 };
+const juce::Colour kSurfaceDark  { 0xff111419 };
+const juce::Colour kAccentOrange { 0xffff8c24 };
+const juce::Colour kTextPrimary  { 0xffe6e9ef };
+const juce::Colour kTextMuted    { 0xff9aa3b2 };
+
+const std::array<const char*, 10> kDspIds = {
+    "startFreqHz", "endFreqHz", "pitchDecayMs", "bodyDecayMs", "transientClickGain",
+    "transientToneHz", "driveAmount", "subHarmonicBoost", "lowpassCutoffHz", "punchBoostDb"
+};
+
+const std::array<const char*, 10> kDspTitles = {
+    "Attaque Pitch (Hz)", "Sub Fondamental (Hz)", "Pitch Decay (ms)", "Body Decay (ms)",
+    "Click Transitoire", "Timbre Click (Hz)", "Drive Saturation", "Sub Harmonique",
+    "Filtre Passe-Bas (Hz)", "Punch 105 Hz (dB)"
+};
+} // namespace
+
 OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeAudioProcessor& p)
     : AudioProcessorEditor(&p),
       audioProcessor(p),
-      webView(juce::WebBrowserComponent::Options{}
-                  .withBackend(juce::WebBrowserComponent::Options::Backend::webview2))
+      dragToFlButton([this] { triggerExternalDragToFlStudio(); })
 {
-    addAndMakeVisible(webView);
+    auto& apvts = audioProcessor.getApvts();
+
+    brandLabel.setText("OneShot Forge  VST3", juce::dontSendNotification);
+    brandLabel.setFont(juce::Font(juce::FontOptions(18.0f).withStyle("Bold")));
+    brandLabel.setColour(juce::Label::textColourId, kTextPrimary);
+    addAndMakeVisible(brandLabel);
+
+    auto styleTab = [this](juce::TextButton& btn, bool active) {
+        btn.setColour(juce::TextButton::buttonColourId, active ? kAccentOrange : kSurfaceDark);
+        btn.setColour(juce::TextButton::textColourOffId, active ? kSurfaceDark : kTextMuted);
+    };
+
+    addAndMakeVisible(drumsTabButton);
+    addAndMakeVisible(melodicTabButton);
+    styleTab(drumsTabButton, true);
+    styleTab(melodicTabButton, false);
+
+    drumsTabButton.onClick = [this, &apvts, styleTab]() {
+        if (auto* cat = apvts.getParameter("category"))
+            cat->setValueNotifyingHost(0.0f);
+        styleTab(drumsTabButton, true);
+        styleTab(melodicTabButton, false);
+        updateSoundTypeDropdown();
+    };
+
+    melodicTabButton.onClick = [this, &apvts, styleTab]() {
+        if (auto* cat = apvts.getParameter("category"))
+            cat->setValueNotifyingHost(1.0f);
+        styleTab(drumsTabButton, false);
+        styleTab(melodicTabButton, true);
+        updateSoundTypeDropdown();
+    };
+
+    addAndMakeVisible(soundTypeBox);
+    updateSoundTypeDropdown();
+    soundTypeBox.onChange = [this, &apvts]() {
+        const int id = soundTypeBox.getSelectedId();
+        if (id > 0)
+        {
+            if (auto* param = apvts.getParameter("soundType"))
+                param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(id - 1)));
+        }
+        const bool isKick = (id == 1);
+        v0NoticeLabel.setVisible(!isKick);
+        generateButton.setEnabled(isKick);
+    };
+
+    const auto& genres = PromptConditioner::getGenres();
+    for (int i = 0; i < static_cast<int>(genres.size()); ++i)
+        genreBox.addItem(genres[static_cast<size_t>(i)], i + 1);
+    addAndMakeVisible(genreBox);
+    genreAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        apvts, "genreIndex", genreBox);
+
+    const auto& keys = PromptConditioner::getMusicalKeys();
+    for (int i = 0; i < static_cast<int>(keys.size()); ++i)
+        keyLockBox.addItem(keys[static_cast<size_t>(i)].label, i + 1);
+    addAndMakeVisible(keyLockBox);
+    keyLockAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        apvts, "lockedKeyIndex", keyLockBox);
+
+    durationLabel.setColour(juce::Label::textColourId, kTextMuted);
+    durationLabel.setFont(juce::Font(juce::FontOptions(12.0f)));
+    addAndMakeVisible(durationLabel);
+
+    durationSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    durationSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 22);
+    durationSlider.setColour(juce::Slider::thumbColourId, kAccentOrange);
+    durationSlider.setColour(juce::Slider::trackColourId, kAccentOrange.withAlpha(0.45f));
+    addAndMakeVisible(durationSlider);
+    durationAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        apvts, "durationMs", durationSlider);
+
+    v0NoticeLabel.setText(
+        "Prototype V.0 dedie au Kick One-Shot. Selectionnez Kick sous Drums pour generer.",
+        juce::dontSendNotification);
+    v0NoticeLabel.setColour(juce::Label::textColourId, kAccentOrange);
+    v0NoticeLabel.setFont(juce::Font(juce::FontOptions(12.5f)));
+    v0NoticeLabel.setVisible(false);
+    addChildComponent(v0NoticeLabel);
+
+    promptEditor.setMultiLine(true);
+    promptEditor.setReturnKeyStartsNewLine(false);
+    promptEditor.setText(audioProcessor.getCurrentPrompt(), juce::dontSendNotification);
+    promptEditor.setColour(juce::TextEditor::backgroundColourId, kSurfaceDark);
+    promptEditor.setColour(juce::TextEditor::textColourId, kTextPrimary);
+    promptEditor.setColour(juce::TextEditor::outlineColourId, juce::Colours::white.withAlpha(0.12f));
+    promptEditor.setColour(juce::TextEditor::focusedOutlineColourId, kAccentOrange);
+    addAndMakeVisible(promptEditor);
+
+    generateButton.setColour(juce::TextButton::buttonColourId, kAccentOrange);
+    generateButton.setColour(juce::TextButton::textColourOffId, kSurfaceDark);
+    addAndMakeVisible(generateButton);
+    generateButton.onClick = [this, &apvts]() {
+        const int gIdx = juce::roundToInt(apvts.getRawParameterValue("genreIndex")->load());
+        const auto& gList = PromptConditioner::getGenres();
+        const juce::String genre = gList[static_cast<size_t>(juce::jlimit(0, static_cast<int>(gList.size()) - 1, gIdx))];
+        const int dur = juce::roundToInt(apvts.getRawParameterValue("durationMs")->load());
+        const int keyIdx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
+        audioProcessor.requestGenerateFromPrompt(promptEditor.getText(), genre, dur, keyIdx);
+    };
+
+    loadOnnxButton.setColour(juce::TextButton::buttonColourId, kHeaderBg);
+    loadOnnxButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    addAndMakeVisible(loadOnnxButton);
+    loadOnnxButton.onClick = [this]() { chooseAndLoadOnnxModel(); };
+
+    statusLabel.setText(audioProcessor.getLastEngineStatus(), juce::dontSendNotification);
+    statusLabel.setColour(juce::Label::textColourId, kTextMuted);
+    statusLabel.setFont(juce::Font(juce::FontOptions(12.0f)));
+    addAndMakeVisible(statusLabel);
+
+    waveformView.setOnClickAudition([this]() { audioProcessor.triggerSingleAudition(); });
+    addAndMakeVisible(waveformView);
+
+    playButton.setColour(juce::TextButton::buttonColourId, kHeaderBg);
+    playButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    addAndMakeVisible(playButton);
+    playButton.onClick = [this]() { audioProcessor.triggerSingleAudition(); };
+
+    loopButton.setClickingTogglesState(true);
+    loopButton.setColour(juce::TextButton::buttonColourId, kHeaderBg);
+    loopButton.setColour(juce::TextButton::buttonOnColourId, kAccentOrange.withAlpha(0.28f));
+    loopButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    loopButton.setColour(juce::TextButton::textColourOnId, kAccentOrange);
+    addAndMakeVisible(loopButton);
+    loopButton.onClick = [this, &apvts]() {
+        if (auto* param = apvts.getParameter("loopEnabled"))
+            param->setValueNotifyingHost(loopButton.getToggleState() ? 1.0f : 0.0f);
+    };
+
+    loopBpmLabel.setColour(juce::Label::textColourId, kTextMuted);
+    loopBpmLabel.setFont(juce::Font(juce::FontOptions(11.5f)));
+    addAndMakeVisible(loopBpmLabel);
+
+    loopBpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    loopBpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
+    loopBpmSlider.setColour(juce::Slider::thumbColourId, kAccentOrange);
+    loopBpmSlider.setColour(juce::Slider::trackColourId, kAccentOrange.withAlpha(0.45f));
+    addAndMakeVisible(loopBpmSlider);
+    loopBpmAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        apvts, "loopBpm", loopBpmSlider);
+
+    dragToFlButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff202631));
+    dragToFlButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     addAndMakeVisible(dragToFlButton);
 
-    // En développement local dans Zed : pointe vers le serveur Vite de ui/ (ou ressources embarquées en Release)
-    webView.goToURL("http://localhost:3000");
+    exportWavButton.setColour(juce::TextButton::buttonColourId, kAccentOrange);
+    exportWavButton.setColour(juce::TextButton::textColourOffId, kSurfaceDark);
+    addAndMakeVisible(exportWavButton);
+    exportWavButton.onClick = [this]() { chooseAndExportWav(); };
 
-    dragToFlButton.onClick = [this] { startExternalDragToFlStudio(); };
+    for (size_t i = 0; i < dspControls.size(); ++i)
+    {
+        auto& ctrl = dspControls[i];
+        ctrl.paramId = kDspIds[i];
+        ctrl.title = kDspTitles[i];
 
-    setSize(1120, 760);
+        ctrl.label.setText(ctrl.title, juce::dontSendNotification);
+        ctrl.label.setColour(juce::Label::textColourId, kTextMuted);
+        ctrl.label.setFont(juce::Font(juce::FontOptions(11.5f)));
+        addAndMakeVisible(ctrl.label);
+
+        ctrl.slider.setSliderStyle(juce::Slider::LinearHorizontal);
+        ctrl.slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 20);
+        ctrl.slider.setColour(juce::Slider::thumbColourId, kAccentOrange);
+        ctrl.slider.setColour(juce::Slider::trackColourId, kAccentOrange.withAlpha(0.40f));
+        addAndMakeVisible(ctrl.slider);
+
+        ctrl.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+            apvts, ctrl.paramId, ctrl.slider);
+    }
+
+    tailShapeLabel.setColour(juce::Label::textColourId, kTextMuted);
+    tailShapeLabel.setFont(juce::Font(juce::FontOptions(12.0f)));
+    addAndMakeVisible(tailShapeLabel);
+
+    tailShapeBox.addItemList({ "Tight", "Round", "Boomy", "Gated" }, 1);
+    addAndMakeVisible(tailShapeBox);
+    tailShapeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        apvts, "tailShape", tailShapeBox);
+
+    for (const char* id : kDspIds)
+        apvts.addParameterListener(id, this);
+    apvts.addParameterListener("durationMs", this);
+    apvts.addParameterListener("tailShape", this);
+    apvts.addParameterListener("lockedKeyIndex", this);
+
+    refreshOscilloscope();
+    startTimerHz(30);
+    setSize(1080, 720);
+}
+
+OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
+{
+    stopTimer();
+    auto& apvts = audioProcessor.getApvts();
+    for (const char* id : kDspIds)
+        apvts.removeParameterListener(id, this);
+    apvts.removeParameterListener("durationMs", this);
+    apvts.removeParameterListener("tailShape", this);
+    apvts.removeParameterListener("lockedKeyIndex", this);
+}
+
+void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
+{
+    soundTypeBox.clear(juce::dontSendNotification);
+    const bool isDrums = juce::roundToInt(audioProcessor.getApvts().getRawParameterValue("category")->load()) == 0;
+    if (isDrums)
+    {
+        soundTypeBox.addItem("Kick (Actif V.0)", 1);
+        soundTypeBox.addItem("Snare (Bientot V.1)", 2);
+        soundTypeBox.addItem("Hi-Hat (Bientot V.1)", 3);
+        soundTypeBox.setSelectedId(1, juce::dontSendNotification);
+        v0NoticeLabel.setVisible(false);
+        generateButton.setEnabled(true);
+    }
+    else
+    {
+        soundTypeBox.addItem("Synth (Bientot V.1)", 4);
+        soundTypeBox.addItem("Vocal (Bientot V.1)", 5);
+        soundTypeBox.addItem("Bass (Bientot V.1)", 6);
+        soundTypeBox.setSelectedId(4, juce::dontSendNotification);
+        v0NoticeLabel.setVisible(true);
+        generateButton.setEnabled(false);
+    }
+}
+
+void OneShotForgeAudioProcessorEditor::parameterChanged(const juce::String& parameterID, float newValue)
+{
+    auto& apvts = audioProcessor.getApvts();
+    if (parameterID == "lockedKeyIndex")
+    {
+        const int idx = juce::roundToInt(newValue);
+        const auto& keys = PromptConditioner::getMusicalKeys();
+        if (idx > 0 && idx < static_cast<int>(keys.size()))
+        {
+            updatingFromKeyLock = true;
+            if (auto* endFreq = apvts.getParameter("endFreqHz"))
+                endFreq->setValueNotifyingHost(endFreq->convertTo0to1(static_cast<float>(keys[static_cast<size_t>(idx)].freqHz)));
+            updatingFromKeyLock = false;
+        }
+    }
+    else if (parameterID == "endFreqHz" && !updatingFromKeyLock)
+    {
+        if (auto* keyParam = apvts.getParameter("lockedKeyIndex"))
+        {
+            if (juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load()) != 0)
+                keyParam->setValueNotifyingHost(0.0f);
+        }
+    }
+
+    audioProcessor.requestRenderFromCurrentDsp();
+}
+
+void OneShotForgeAudioProcessorEditor::timerCallback()
+{
+    waveformView.setPlayhead(audioProcessor.isCurrentlyPlaying(), audioProcessor.getPlayheadProgress());
+    refreshOscilloscope();
+    statusLabel.setText(
+        audioProcessor.isGeneratingAsync()
+            ? "Generation locale en cours..."
+            : audioProcessor.getLastEngineStatus(),
+        juce::dontSendNotification);
+}
+
+void OneShotForgeAudioProcessorEditor::refreshOscilloscope()
+{
+    const int dur = juce::roundToInt(audioProcessor.getApvts().getRawParameterValue("durationMs")->load());
+    waveformView.setWaveformData(
+        audioProcessor.getWaveformBins(160),
+        dur,
+        audioProcessor.getLastPeakDb(),
+        audioProcessor.getLastRmsDb());
+}
+
+void OneShotForgeAudioProcessorEditor::triggerExternalDragToFlStudio()
+{
+    const auto wavFile = audioProcessor.exportCurrentTempWav();
+    if (wavFile.existsAsFile())
+    {
+        statusLabel.setText("Glisser-deposer actif : " + wavFile.getFileName(), juce::dontSendNotification);
+        performExternalDragDropOfFiles(juce::StringArray(wavFile.getFullPathName()), false, &dragToFlButton);
+    }
+}
+
+void OneShotForgeAudioProcessorEditor::chooseAndLoadOnnxModel()
+{
+    fileChooser = std::make_unique<juce::FileChooser>(
+        "Selectionner un modele audio local (.onnx)",
+        juce::File::getSpecialLocation(juce::File::userHomeDirectory),
+        "*.onnx");
+
+    fileChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this](const juce::FileChooser& chooser) {
+            const auto file = chooser.getResult();
+            if (file.existsAsFile())
+            {
+                audioProcessor.loadOnnxModelFile(file);
+                statusLabel.setText(audioProcessor.getLastEngineStatus(), juce::dontSendNotification);
+            }
+        });
+}
+
+void OneShotForgeAudioProcessorEditor::chooseAndExportWav()
+{
+    const auto defaultName = audioProcessor.getActiveDspParams().suggestedFilename + ".wav";
+    fileChooser = std::make_unique<juce::FileChooser>(
+        "Exporter le One-Shot WAV (24-bit)",
+        juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile(defaultName),
+        "*.wav");
+
+    fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+        [this](const juce::FileChooser& chooser) {
+            const auto target = chooser.getResult();
+            if (target != juce::File())
+            {
+                if (audioProcessor.exportCurrentWavTo(target))
+                    statusLabel.setText("Exporte : " + target.getFileName(), juce::dontSendNotification);
+            }
+        });
 }
 
 void OneShotForgeAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(juce::Colour(0xff121417));
+    g.fillAll(kBgCanvas);
+
+    auto chassis = getLocalBounds().reduced(14).toFloat();
+    g.setColour(kChassisBg);
+    g.fillRoundedRectangle(chassis, 10.0f);
+    g.setColour(juce::Colours::white.withAlpha(0.10f));
+    g.drawRoundedRectangle(chassis.reduced(0.5f), 10.0f, 1.0f);
+
+    auto header = chassis.removeFromTop(54.0f);
+    g.setColour(kHeaderBg);
+    g.fillRoundedRectangle(header, 10.0f);
 }
 
 void OneShotForgeAudioProcessorEditor::resized()
 {
-    auto area = getLocalBounds();
-    dragToFlButton.setBounds(area.removeFromBottom(42).reduced(12, 6));
-    webView.setBounds(area);
-}
+    auto area = getLocalBounds().reduced(24);
 
-void OneShotForgeAudioProcessorEditor::startExternalDragToFlStudio()
-{
-    const auto wavFile = audioProcessor.exportCurrentTempWav("oneshot_kick_fl");
-    if (wavFile.existsAsFile())
+    // Top bar
+    auto topBar = area.removeFromTop(38);
+    brandLabel.setBounds(topBar.removeFromLeft(185));
+    drumsTabButton.setBounds(topBar.removeFromLeft(84).reduced(2, 3));
+    melodicTabButton.setBounds(topBar.removeFromLeft(90).reduced(2, 3));
+    topBar.removeFromLeft(10);
+    soundTypeBox.setBounds(topBar.removeFromLeft(155).reduced(2, 3));
+    genreBox.setBounds(topBar.removeFromLeft(140).reduced(2, 3));
+    keyLockBox.setBounds(topBar.removeFromLeft(150).reduced(2, 3));
+    durationLabel.setBounds(topBar.removeFromLeft(70));
+    durationSlider.setBounds(topBar.reduced(2, 4));
+
+    area.removeFromTop(14);
+
+    if (v0NoticeLabel.isVisible())
+        v0NoticeLabel.setBounds(area.removeFromTop(24));
+
+    // Prompt row
+    auto promptRow = area.removeFromTop(56);
+    loadOnnxButton.setBounds(promptRow.removeFromRight(120).reduced(4, 6));
+    generateButton.setBounds(promptRow.removeFromRight(175).reduced(4, 6));
+    promptEditor.setBounds(promptRow.reduced(0, 2));
+
+    area.removeFromTop(6);
+    statusLabel.setBounds(area.removeFromTop(20));
+    area.removeFromTop(8);
+
+    // Oscilloscope
+    waveformView.setBounds(area.removeFromTop(186));
+    area.removeFromTop(12);
+
+    // Transport + BPM slider directly underneath Boucle 4 Temps + FL Drag & WAV Export
+    auto transportRow = area.removeFromTop(68);
+    auto leftGroup = transportRow.removeFromLeft(420);
+    playButton.setBounds(leftGroup.removeFromLeft(165).removeFromTop(34));
+    leftGroup.removeFromLeft(10);
+    auto loopCol = leftGroup.removeFromLeft(220);
+    loopButton.setBounds(loopCol.removeFromTop(34));
+    loopCol.removeFromTop(6);
+    auto bpmRow = loopCol.removeFromTop(24);
+    loopBpmLabel.setBounds(bpmRow.removeFromLeft(76));
+    loopBpmSlider.setBounds(bpmRow);
+
+    auto rightGroup = transportRow;
+    exportWavButton.setBounds(rightGroup.removeFromRight(135).removeFromTop(34));
+    rightGroup.removeFromRight(10);
+    dragToFlButton.setBounds(rightGroup.removeFromRight(235).removeFromTop(34));
+
+    area.removeFromTop(12);
+
+    // Tail Shape + 10 DSP sliders in a clean 2x5 grid
+    auto tailRow = area.removeFromTop(28);
+    tailShapeLabel.setBounds(tailRow.removeFromLeft(88));
+    tailShapeBox.setBounds(tailRow.removeFromLeft(130));
+
+    area.removeFromTop(8);
+    const int cols = 5;
+    const int rows = 2;
+    const int cellW = area.getWidth() / cols;
+    const int cellH = area.getHeight() / rows;
+
+    for (size_t i = 0; i < dspControls.size(); ++i)
     {
-        // Déclenche le vrai glisser-déposer OS natif vers le Channel Rack / la Playlist de FL Studio
-        juce::DragAndDropContainer::performExternalDragDropOfFiles(
-            juce::StringArray(wavFile.getFullPathName()),
-            false,
-            this);
+        const int r = static_cast<int>(i) / cols;
+        const int c = static_cast<int>(i) % cols;
+        auto cell = juce::Rectangle<int>(
+            area.getX() + c * cellW,
+            area.getY() + r * cellH,
+            cellW,
+            cellH).reduced(6, 4);
+
+        dspControls[i].label.setBounds(cell.removeFromTop(20));
+        dspControls[i].slider.setBounds(cell.removeFromTop(28));
     }
 }

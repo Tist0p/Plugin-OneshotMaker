@@ -4,7 +4,6 @@ project(OneShotForge VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Option 1 : pointer vers JUCE cloné localement (-DJUCE_DIR=...) ou FetchContent
 include(FetchContent)
 FetchContent_Declare(
     JUCE
@@ -13,7 +12,6 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
-# Chemin vers le SDK ONNX Runtime (ex: -DONNXRUNTIME_ROOT=/path/to/onnxruntime)
 set(ONNXRUNTIME_ROOT "" CACHE PATH "Path to ONNX Runtime root folder")
 
 juce_add_plugin(OneShotForge
@@ -36,14 +34,18 @@ target_sources(OneShotForge
         Source/PluginProcessor.h
         Source/PluginEditor.cpp
         Source/PluginEditor.h
+        Source/WaveformComponent.cpp
+        Source/WaveformComponent.h
         Source/OnnxAudioEngine.cpp
         Source/OnnxAudioEngine.h
+        Source/PromptConditioner.cpp
+        Source/PromptConditioner.h
 )
 
 target_compile_definitions(OneShotForge
     PUBLIC
-        JUCE_WEB_BROWSER=1
-        JUCE_USE_WIN_WEBVIEW2=1
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
 )
 

@@ -1,16 +1,26 @@
 #pragma once
 
+#include "PromptConditioner.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
-#include <juce_core/juce_core.h>
-#include <string>
+#include <juce_dsp/juce_dsp.h>
+#include <memory>
 
-struct KickGenerationRequest
+struct KickGenerationRequestParams
 {
-    std::string prompt;
-    std::string genre;
-    int durationMs = 380;
-    double lockedSubHz = 0.0; // 0.0 = libre, sinon ex: 43.65 (F1) ou 49.0 (G1)
+    juce::String prompt;
+    juce::String genre;
+    int durationMs = 360;
+    int lockedKeyIndex = 0;
+};
+
+struct KickRenderResult
+{
+    std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+    float peakDb = -0.4f;
+    float rmsDb = -10.0f;
+    bool usedOnnxModel = false;
+    juce::String statusMessage;
 };
 
 class OnnxAudioEngine
@@ -20,20 +30,46 @@ public:
     ~OnnxAudioEngine();
 
     bool loadModel(const juce::File& onnxModelFile);
+    void unloadModel();
     bool isModelLoaded() const noexcept { return modelLoaded; }
+    juce::String getLoadedModelName() const { return loadedModelName; }
 
     /**
-     * Génère un AudioBuffer one-shot (44.1 kHz stéréo) localement via ONNX Runtime,
-     * puis exporte un WAV temporaire prêt pour le glisser-déposer vers FL Studio.
+     * Génère un kick one-shot stéréo 44.1 kHz :
+     * - Si un modèle .onnx est chargé et HAS_ONNXRUNTIME est activé : inférence locale ONNX Runtime
+     *   suivie d'un verrouillage sub sous 80 Hz si lockedKeyIndex > 0, puis post-DSP.
+     * - Sinon : synthèse physique haute précision pilotée par KickDspParams.
      */
-    juce::AudioBuffer<float> generateKickOneShot(const KickGenerationRequest& req);
+    KickRenderResult renderKickOneShot(const KickGenerationRequestParams& request);
 
     /**
-     * Écrit le buffer courant dans un fichier .wav temporaire sur disque et retourne son chemin.
+     * Variante directe depuis des paramètres DSP déjà calculés/ajustés par l'utilisateur.
      */
-    juce::File writeTempWavForDragDrop(const juce::AudioBuffer<float>& buffer, const juce::String& baseName);
+    KickRenderResult renderFromDspParams(const juce::String& prompt,
+                                         const juce::String& genre,
+                                         const KickDspParams& dspParams,
+                                         bool tryOnnxInference);
+
+    juce::File writeTempWavForDragDrop(const juce::AudioBuffer<float>& buffer,
+                                       const juce::String& baseName);
+
+    bool exportWavToFile(const juce::AudioBuffer<float>& buffer, const juce::File& targetFile);
 
 private:
+    struct Impl;
+    std::unique_ptr<Impl> pImpl;
+
     bool modelLoaded = false;
+    juce::String loadedModelName;
     static constexpr double kSampleRate = 44100.0;
+
+    bool runOnnxInference(const juce::String& prompt,
+                          const juce::String& genre,
+                          const KickDspParams& dspParams,
+                          std::vector<float>& outMonoSamples);
+
+    void synthesizePhysicalKick(const KickDspParams& params, std::vector<float>& outMonoSamples);
+    void applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
+                                      const KickDspParams& params,
+                                      bool blendSubOnly);
 };

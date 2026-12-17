@@ -1,13 +1,16 @@
 #pragma once
 
-#include <juce_audio_processors/juce_audio_processors.h>
 #include "OnnxAudioEngine.h"
+#include "PromptConditioner.h"
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <atomic>
+#include <memory>
 
 class OneShotForgeAudioProcessor : public juce::AudioProcessor
 {
 public:
     OneShotForgeAudioProcessor();
-    ~OneShotForgeAudioProcessor() override = default;
+    ~OneShotForgeAudioProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -32,16 +35,66 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
-    void triggerNewGeneration(const KickGenerationRequest& req);
-    juce::File exportCurrentTempWav(const juce::String& name);
+    juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+    // Actions déclenchées depuis l'éditeur (hors thread audio)
+    void requestGenerateFromPrompt(const juce::String& prompt, const juce::String& genre,
+                                   int durationMs, int lockedKeyIndex);
+    void requestRenderFromCurrentDsp();
+    void triggerSingleAudition();
+
+    bool loadOnnxModelFile(const juce::File& file);
+    bool isOnnxModelLoaded() const noexcept { return onnxEngine.isModelLoaded(); }
+    juce::String getLoadedOnnxModelName() const { return onnxEngine.getLoadedModelName(); }
+
+    juce::File exportCurrentTempWav();
+    bool exportCurrentWavTo(const juce::File& targetFile);
+
+    // Lecture état pour l'oscilloscope & l'éditeur
+    std::vector<float> getWaveformBins(int numBins) const;
+    float getPlayheadProgress() const noexcept { return playheadProgress.load(); }
+    bool isCurrentlyPlaying() const noexcept { return playingFlag.load(); }
+    bool isGeneratingAsync() const noexcept { return generatingFlag.load(); }
+    float getLastPeakDb() const noexcept { return lastPeakDb.load(); }
+    float getLastRmsDb() const noexcept { return lastRmsDb.load(); }
+
+    KickDspParams getActiveDspParams() const;
+    juce::String getCurrentPrompt() const;
+    void setCurrentPrompt(const juce::String& p);
+    juce::String getLastEngineStatus() const;
 
 private:
-    OnnxAudioEngine onnxEngine;
-    juce::AudioBuffer<float> activeSampleBuffer;
-    juce::CriticalSection sampleLock;
+    void applyDspParamsToApvts(const KickDspParams& params);
+    KickDspParams readDspParamsFromApvts() const;
+    void commitRenderedResult(const KickRenderResult& result, bool autoPlay);
 
+    juce::AudioProcessorValueTreeState apvts;
+    OnnxAudioEngine onnxEngine;
+    juce::ThreadPool workerPool { 1 };
+
+    mutable juce::SpinLock stateLock;
+    std::shared_ptr<const juce::AudioBuffer<float>> activeBuffer;
+    juce::String currentPrompt {
+        "Kick techno industriel tres sec et percutant, sub propre a 50Hz, attaque claquante et saturation analogique."
+    };
+    juce::String lastEngineStatus { "Synthèse DSP locale prête" };
+    KickDspParams cachedDspParams;
+
+    // État thread audio (strictement atomique / sans allocation)
+    double currentSampleRate = 44100.0;
     bool isPlayingSample = false;
-    int playheadPosition = 0;
+    int playheadSample = 0;
+    double loopSampleAccumulator = 0.0;
+    bool prevLoopEnabled = false;
+
+    std::atomic<bool> manualTriggerRequested { false };
+    std::atomic<bool> playingFlag { false };
+    std::atomic<bool> generatingFlag { false };
+    std::atomic<float> playheadProgress { 0.0f };
+    std::atomic<float> lastPeakDb { -0.4f };
+    std::atomic<float> lastRmsDb { -9.5f };
+    std::atomic<uint64_t> jobSequenceId { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OneShotForgeAudioProcessor)
 };

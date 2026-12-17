@@ -1,4 +1,6 @@
 #include "OnnxAudioEngine.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <random>
 
@@ -6,7 +8,16 @@
 #include <onnxruntime_cxx_api.h>
 #endif
 
-OnnxAudioEngine::OnnxAudioEngine() = default;
+struct OnnxAudioEngine::Impl
+{
+#ifdef HAS_ONNXRUNTIME
+    Ort::Env env { ORT_LOGGING_LEVEL_WARNING, "OneShotForge" };
+    std::unique_ptr<Ort::Session> session;
+    Ort::MemoryInfo memInfo = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+#endif
+};
+
+OnnxAudioEngine::OnnxAudioEngine() : pImpl(std::make_unique<Impl>()) {}
 OnnxAudioEngine::~OnnxAudioEngine() = default;
 
 bool OnnxAudioEngine::loadModel(const juce::File& onnxModelFile)
@@ -15,46 +26,325 @@ bool OnnxAudioEngine::loadModel(const juce::File& onnxModelFile)
         return false;
 
 #ifdef HAS_ONNXRUNTIME
-    // Initialisation Ort::Env + Ort::Session avec le modèle quantifié INT8
-    // Ort::SessionOptions opts; opts.SetIntraOpNumThreads(2);
-    modelLoaded = true;
-    return true;
+    try
+    {
+        Ort::SessionOptions opts;
+        opts.SetIntraOpNumThreads(2);
+        opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+
+       #if JUCE_WINDOWS
+        pImpl->session = std::make_unique<Ort::Session>(
+            pImpl->env, onnxModelFile.getFullPathName().toWideCharPointer(), opts);
+       #else
+        pImpl->session = std::make_unique<Ort::Session>(
+            pImpl->env, onnxModelFile.getFullPathName().toRawUTF8(), opts);
+       #endif
+
+        modelLoaded = true;
+        loadedModelName = onnxModelFile.getFileName();
+        return true;
+    }
+    catch (const std::exception&)
+    {
+        modelLoaded = false;
+        loadedModelName.clear();
+        return false;
+    }
 #else
+    juce::ignoreUnused(onnxModelFile);
     modelLoaded = false;
+    loadedModelName.clear();
     return false;
 #endif
 }
 
-juce::AudioBuffer<float> OnnxAudioEngine::generateKickOneShot(const KickGenerationRequest& req)
+void OnnxAudioEngine::unloadModel()
 {
-    const double durationSec = juce::jlimit(0.15, 1.25, req.durationMs / 1000.0);
-    const int numSamples = static_cast<int>(durationSec * kSampleRate);
+#ifdef HAS_ONNXRUNTIME
+    pImpl->session.reset();
+#endif
+    modelLoaded = false;
+    loadedModelName.clear();
+}
 
-    juce::AudioBuffer<float> outBuffer(2, numSamples);
-    outBuffer.clear();
+bool OnnxAudioEngine::runOnnxInference(const juce::String& prompt,
+                                       const juce::String& genre,
+                                       const KickDspParams& dspParams,
+                                       std::vector<float>& outMonoSamples)
+{
+#ifdef HAS_ONNXRUNTIME
+    if (!modelLoaded || !pImpl->session)
+        return false;
 
-    // TODO (étape ONNX) : exécuter session->Run(...) avec latent_z [1, 64] + conditioning [1, 128]
-    // Fallback DSP de secours si le fichier .onnx n'est pas encore chargé :
-    const double endHz = req.lockedSubHz > 20.0 ? req.lockedSubHz : 50.0;
-    const double startHz = 230.0;
-    const double pitchTau = 0.038 / 3.2;
-    const double bodyTau = (durationSec * 0.72) / 2.6;
+    try
+    {
+        std::array<float, 64> latentZ {};
+        std::mt19937 rng(static_cast<unsigned int>(
+            std::abs(prompt.hashCode() + dspParams.durationMs * 31)));
+        std::normal_distribution<float> dist(0.0f, 1.0f);
+        for (float& v : latentZ) v = dist(rng);
+
+        const double subHz = dspParams.lockedKeyIndex > 0 ? dspParams.endFreqHz : 0.0;
+        auto cond = PromptConditioner::encodeConditioningVector(
+            prompt, genre, dspParams.durationMs, subHz);
+
+        const std::array<int64_t, 2> zShape { 1, 64 };
+        const std::array<int64_t, 2> cShape { 1, 128 };
+
+        std::array<Ort::Value, 2> inputs {
+            Ort::Value::CreateTensor<float>(pImpl->memInfo, latentZ.data(), latentZ.size(), zShape.data(), zShape.size()),
+            Ort::Value::CreateTensor<float>(pImpl->memInfo, cond.data(), cond.size(), cShape.data(), cShape.size())
+        };
+
+        const char* inputNames[] = { "latent_z", "conditioning" };
+        const char* outputNames[] = { "waveform" };
+
+        auto outputs = pImpl->session->Run(
+            Ort::RunOptions { nullptr }, inputNames, inputs.data(), 2, outputNames, 1);
+
+        const float* rawOut = outputs[0].GetTensorData<float>();
+        const auto info = outputs[0].GetTensorTypeAndShapeInfo();
+        const size_t totalOut = static_cast<size_t>(info.GetElementCount());
+
+        const size_t targetSamples = static_cast<size_t>(
+            juce::jlimit(0.15, 1.25, dspParams.durationMs / 1000.0) * kSampleRate);
+        const size_t copyCount = std::min(targetSamples, totalOut);
+
+        outMonoSamples.assign(targetSamples, 0.0f);
+        std::copy_n(rawOut, copyCount, outMonoSamples.data());
+        return true;
+    }
+    catch (const std::exception&)
+    {
+        return false;
+    }
+#else
+    juce::ignoreUnused(prompt, genre, dspParams, outMonoSamples);
+    return false;
+#endif
+}
+
+void OnnxAudioEngine::synthesizePhysicalKick(const KickDspParams& params, std::vector<float>& outMonoSamples)
+{
+    const double durationSec = juce::jlimit(0.15, 1.25, params.durationMs / 1000.0);
+    const size_t totalSamples = static_cast<size_t>(durationSec * kSampleRate);
+    outMonoSamples.assign(totalSamples, 0.0f);
+
+    const double startHz = juce::jlimit(90.0, 500.0, params.startFreqHz);
+    const double endHz = juce::jlimit(28.0, 85.0, params.endFreqHz);
+    const double pitchTau = juce::jmax(0.004, (params.pitchDecayMs / 1000.0) / 3.2);
+    const double bodyTau = juce::jmax(0.025, (params.bodyDecayMs / 1000.0) / 2.6);
+    const double subHarmonic = juce::jlimit(0.0, 1.0, params.subHarmonicBoost);
+
+    uint32_t seed = static_cast<uint32_t>(params.transientToneHz * 13.0 + params.startFreqHz * 7.0 + 101.0);
+    auto nextRand = [&seed]() -> double {
+        seed = seed * 1664525u + 1013904223u;
+        return (static_cast<double>(seed) / 4294967295.0) * 2.0 - 1.0;
+    };
+
+    // Bandpass simple pour la couche transitoire click
+    juce::IIRFilter clickFilter;
+    clickFilter.setCoefficients(juce::IIRCoefficients::makeBandPass(
+        kSampleRate, juce::jlimit(800.0, 7000.0, params.transientToneHz), 1.1));
 
     double phase = 0.0;
-    for (int i = 0; i < numSamples; ++i)
+    for (size_t i = 0; i < totalSamples; ++i)
     {
         const double t = static_cast<double>(i) / kSampleRate;
         const double instHz = endHz + (startHz - endHz) * std::exp(-t / pitchTau);
         phase += (2.0 * juce::MathConstants<double>::pi * instHz) / kSampleRate;
 
-        const double env = std::exp(-t / bodyTau);
-        const float sample = static_cast<float>(std::sin(phase) * env * 0.92);
+        const double fundamental = std::sin(phase);
+        const double harmonic2 = std::sin(phase * 2.0 + 0.12) * (subHarmonic * 0.26);
+        const double bodyOsc = fundamental + harmonic2;
 
-        outBuffer.setSample(0, i, sample);
-        outBuffer.setSample(1, i, sample);
+        double ampEnv = 1.0;
+        const double bodySec = params.bodyDecayMs / 1000.0;
+        const double progress = t / juce::jmax(0.05, bodySec);
+
+        if (params.tailShape == TailShape::Tight)
+        {
+            ampEnv = std::exp(-t / (bodyTau * 0.78));
+        }
+        else if (params.tailShape == TailShape::Round)
+        {
+            ampEnv = progress < 0.18 ? 1.0 : std::exp(-(t - 0.18 * bodySec) / bodyTau);
+        }
+        else if (params.tailShape == TailShape::Boomy)
+        {
+            ampEnv = progress < 0.32 ? 1.0 : std::exp(-(t - 0.32 * bodySec) / (bodyTau * 1.25));
+        }
+        else
+        {
+            const double gateTime = bodySec * 0.92;
+            ampEnv = (t < gateTime)
+                ? (1.0 - 0.22 * (t / juce::jmax(0.01, gateTime)))
+                : (0.78 * std::exp(-(t - gateTime) / 0.008));
+        }
+
+        const double attackEnv = (t < 0.0004) ? (t / 0.0004) : 1.0;
+        double clickSample = 0.0;
+        if (t < 0.016)
+        {
+            const double clickEnv = std::exp(-t / 0.0028);
+            const double impulse = (t < 0.0018) ? std::sin((t / 0.0018) * juce::MathConstants<double>::pi) * 0.85 : 0.0;
+            const double rawNoise = (impulse + nextRand() * 0.65) * clickEnv;
+            clickSample = clickFilter.processSingleSampleRaw(static_cast<float>(rawNoise))
+                        * juce::jlimit(0.0, 1.0, params.transientClickGain) * 0.75;
+        }
+
+        outMonoSamples[i] = static_cast<float>(bodyOsc * ampEnv * attackEnv + clickSample);
+    }
+}
+
+void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
+                                                   const KickDspParams& params,
+                                                   bool blendSubOnly)
+{
+    if (monoSamples.empty())
+        return;
+
+    const size_t n = monoSamples.size();
+
+    // Si issu du modèle ONNX avec tonalité verrouillée : stabilise le sub sous 80 Hz sur endFreqHz
+    if (blendSubOnly && params.lockedKeyIndex > 0)
+    {
+        juce::IIRFilter subSplitLpf;
+        subSplitLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, 85.0, 0.707));
+
+        const double bodyTau = juce::jmax(0.025, (params.bodyDecayMs / 1000.0) / 2.6);
+        double phase = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const float lowPart = subSplitLpf.processSingleSampleRaw(monoSamples[i]);
+            const float highPart = monoSamples[i] - lowPart;
+
+            phase += (2.0 * juce::MathConstants<double>::pi * params.endFreqHz) / kSampleRate;
+            const float lockedSub = static_cast<float>(std::sin(phase) * std::exp(-t / bodyTau));
+            monoSamples[i] = highPart + 0.55f * lowPart + 0.45f * lockedSub;
+        }
     }
 
-    return outBuffer;
+    // Punch peaking EQ @ 105 Hz + DC highpass @ 24 Hz + Lowpass master
+    juce::IIRFilter punchEq;
+    punchEq.setCoefficients(juce::IIRCoefficients::makePeakFilter(
+        kSampleRate, 105.0, 1.35, juce::Decibels::decibelsToGain(static_cast<float>(params.punchBoostDb))));
+
+    juce::IIRFilter dcHpf;
+    dcHpf.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, 24.0, 0.707));
+
+    juce::IIRFilter masterLpf;
+    masterLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(
+        kSampleRate, juce::jlimit(400.0, 18000.0, params.lowpassCutoffHz), 0.85));
+
+    const double drive = 1.0 + juce::jlimit(0.0, 1.0, params.driveAmount) * 6.5;
+    const double asymBias = juce::jlimit(0.0, 1.0, params.driveAmount) * 0.08;
+    const double normDrive = std::max(0.1, std::tanh(drive));
+
+    float maxAbs = 0.0f;
+    for (size_t i = 0; i < n; ++i)
+    {
+        float s = punchEq.processSingleSampleRaw(monoSamples[i]);
+        if (params.driveAmount > 0.02)
+        {
+            const double shaped = std::tanh((static_cast<double>(s) + asymBias) * drive)
+                                - std::tanh(asymBias * drive);
+            s = static_cast<float>(shaped / normDrive);
+        }
+        s = dcHpf.processSingleSampleRaw(s);
+        s = masterLpf.processSingleSampleRaw(s);
+        monoSamples[i] = s;
+        maxAbs = std::max(maxAbs, std::abs(s));
+    }
+
+    // Normalisation à -0.4 dBFS + fade-out propre 8 ms anti-clic
+    const float targetPeak = 0.955f;
+    const float normGain = maxAbs > 0.0001f ? (targetPeak / maxAbs) : 1.0f;
+    const size_t fadeSamples = std::min(static_cast<size_t>(0.008 * kSampleRate), n);
+
+    for (size_t i = 0; i < n; ++i)
+    {
+        const size_t distFromEnd = n - 1 - i;
+        const float tailScale = (distFromEnd < fadeSamples)
+            ? static_cast<float>(distFromEnd) / static_cast<float>(fadeSamples)
+            : 1.0f;
+        monoSamples[i] *= normGain * tailScale;
+    }
+}
+
+KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt,
+                                                      const juce::String& genre,
+                                                      const KickDspParams& dspParams,
+                                                      bool tryOnnxInference)
+{
+    std::vector<float> mono;
+    bool usedOnnx = false;
+
+    if (tryOnnxInference && modelLoaded)
+        usedOnnx = runOnnxInference(prompt, genre, dspParams, mono);
+
+    if (!usedOnnx)
+        synthesizePhysicalKick(dspParams, mono);
+
+    applyHybridSubLockAndPostDsp(mono, dspParams, usedOnnx);
+
+    auto outBuf = std::make_shared<juce::AudioBuffer<float>>(2, static_cast<int>(mono.size()));
+    float* left = outBuf->getWritePointer(0);
+    float* right = outBuf->getWritePointer(1);
+
+    double sumSq = 0.0;
+    float peak = 0.0f;
+    for (size_t i = 0; i < mono.size(); ++i)
+    {
+        const float v = mono[i];
+        left[i] = v;
+        right[i] = v;
+        peak = std::max(peak, std::abs(v));
+        sumSq += static_cast<double>(v) * static_cast<double>(v);
+    }
+
+    const float rms = static_cast<float>(std::sqrt(sumSq / std::max<size_t>(1, mono.size())));
+
+    KickRenderResult res;
+    res.buffer = outBuf;
+    res.peakDb = peak > 1e-5f ? juce::Decibels::gainToDecibels(peak) : -60.0f;
+    res.rmsDb = rms > 1e-5f ? juce::Decibels::gainToDecibels(rms) : -60.0f;
+    res.usedOnnxModel = usedOnnx;
+    res.statusMessage = usedOnnx
+        ? ("Inférence ONNX locale (" + loadedModelName + ")")
+        : "Synthèse DSP locale (chargez un .onnx pour l'inférence neurale)";
+    return res;
+}
+
+KickRenderResult OnnxAudioEngine::renderKickOneShot(const KickGenerationRequestParams& request)
+{
+    const auto dspParams = PromptConditioner::parsePromptToDsp(
+        request.prompt, request.genre, request.durationMs, request.lockedKeyIndex);
+    return renderFromDspParams(request.prompt, request.genre, dspParams, true);
+}
+
+bool OnnxAudioEngine::exportWavToFile(const juce::AudioBuffer<float>& buffer, const juce::File& targetFile)
+{
+    if (buffer.getNumSamples() <= 0)
+        return false;
+
+    targetFile.getParentDirectory().createDirectory();
+    targetFile.deleteFile();
+
+    juce::WavAudioFormat wavFormat;
+    if (auto stream = std::unique_ptr<juce::FileOutputStream>(targetFile.createOutputStream()))
+    {
+        std::unique_ptr<juce::AudioFormatWriter> writer(
+            wavFormat.createWriterFor(
+                stream.get(), kSampleRate, static_cast<unsigned int>(buffer.getNumChannels()), 24, {}, 0));
+        if (writer != nullptr)
+        {
+            stream.release();
+            return writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
+        }
+    }
+    return false;
 }
 
 juce::File OnnxAudioEngine::writeTempWavForDragDrop(const juce::AudioBuffer<float>& buffer,
@@ -66,19 +356,6 @@ juce::File OnnxAudioEngine::writeTempWavForDragDrop(const juce::AudioBuffer<floa
 
     const juce::String safeName = baseName.isNotEmpty() ? baseName : "oneshot_kick";
     auto wavFile = tempDir.getChildFile(safeName + ".wav");
-    wavFile.deleteFile();
-
-    juce::WavAudioFormat wavFormat;
-    if (auto stream = std::unique_ptr<juce::FileOutputStream>(wavFile.createOutputStream()))
-    {
-        std::unique_ptr<juce::AudioFormatWriter> writer(
-            wavFormat.createWriterFor(stream.get(), kSampleRate, static_cast<unsigned int>(buffer.getNumChannels()), 24, {}, 0));
-        if (writer != nullptr)
-        {
-            stream.release(); // writer prend possession du stream
-            writer->writeFromAudioSampleBuffer(buffer, 0, buffer.getNumSamples());
-        }
-    }
-
+    exportWavToFile(buffer, wavFile);
     return wavFile;
 }

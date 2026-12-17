@@ -1,6 +1,6 @@
 """
-Squelette d'entraînement PyTorch pour le générateur audio one-shot conditionné
-(latent diffusion / flow-matching compact sur spectre complexe ou forme d'onde).
+Entraînement PyTorch du générateur audio one-shot conditionné avec
+Multi-Resolution STFT Loss + encodage local partagé avec le plugin C++.
 """
 
 from __future__ import annotations
@@ -12,6 +12,8 @@ import soundfile as sf
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
+from losses import MultiResolutionSTFTLoss
+from prompt_conditioning import encode_prompt_conditioning
 
 
 class OneShotKickDataset(Dataset):
@@ -29,18 +31,20 @@ class OneShotKickDataset(Dataset):
         item = self.items[idx]
         audio, _ = sf.read(item["file"], dtype="float32")
         waveform = torch.from_numpy(audio)
-        # Vecteur de conditionnement minimal : [duration_norm, sub_hz_norm, ...text_embed_placeholder]
-        cond = torch.zeros(128, dtype=torch.float32)
-        cond[0] = float(item["duration_ms"]) / 1200.0
-        cond[1] = (float(item["sub_hz"]) - 30.0) / 60.0
-        return waveform, cond
+        cond_np = encode_prompt_conditioning(
+            prompt=item.get("prompt", "kick"),
+            genre=item.get("genre", "Techno"),
+            duration_ms=int(item.get("duration_ms", 380)),
+            locked_sub_hz=float(item.get("sub_hz", 50.0)),
+        )
+        return waveform, torch.from_numpy(cond_np)
 
 
 class CompactKickGenerator(nn.Module):
     """
-    Architecture compacte destinée à l'inférence temps réel / quasi-instantanée en ONNX C++.
-    Entrées : bruit latent z [B, 64] + vecteur conditionnement [B, 128]
-    Sortie  : forme d'onde one-shot 44.1 kHz [B, 52920] (1.20 s max)
+    Générateur compact destiné à l'inférence locale C++ ONNX Runtime.
+    Entrées : latent_z [B, 64] + conditioning [B, 128]
+    Sortie  : waveform [B, 52920] (1.20 s @ 44.1 kHz)
     """
 
     def __init__(self, latent_dim: int = 64, cond_dim: int = 128, out_samples: int = 52920) -> None:
@@ -51,7 +55,6 @@ class CompactKickGenerator(nn.Module):
             nn.Linear(512, 256 * 132),
             nn.SiLU(),
         )
-        # Upsampling conv1d progressif vers 52920 samples (facteur ~400x)
         self.decoder = nn.Sequential(
             nn.ConvTranspose1d(256, 128, kernel_size=16, stride=8, padding=4),
             nn.SiLU(),
@@ -74,32 +77,38 @@ class CompactKickGenerator(nn.Module):
 def main() -> None:
     parser = argparse.ArgumentParser(description="Entraînement local générateur One-Shot")
     parser.add_argument("--manifest", type=Path, default=Path("data/manifest.jsonl"))
-    parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--out-ckpt", type=Path, default=Path("checkpoints/kick_gen.pt"))
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     dataset = OneShotKickDataset(args.manifest)
-    loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True)
+    loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=False)
 
     model = CompactKickGenerator().to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=1e-4)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, args.epochs))
+
     l1_loss = nn.L1Loss()
+    stft_loss = MultiResolutionSTFTLoss().to(device)
 
     for epoch in range(1, args.epochs + 1):
+        model.train()
         total_loss = 0.0
         for wav, cond in loader:
             wav, cond = wav.to(device), cond.to(device)
             z = torch.randn(wav.size(0), 64, device=device)
             pred = model(z, cond)
-            # En production, remplacer par une perte multi-résolution STFT + adversariale (HiFi-GAN / Diffusion)
-            loss = l1_loss(pred, wav)
+
+            loss = l1_loss(pred, wav) + 0.65 * stft_loss(pred, wav)
             optimizer.zero_grad()
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
             total_loss += float(loss.item())
 
+        scheduler.step()
         print(f"Epoch {epoch}/{args.epochs} - Loss: {total_loss / max(1, len(loader)):.5f}")
 
     args.out_ckpt.parent.mkdir(parents=True, exist_ok=True)

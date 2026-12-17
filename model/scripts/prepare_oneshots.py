@@ -1,7 +1,8 @@
 """
 Préparation et nettoyage strict de samples ONE-SHOT pour l'entraînement audio local.
 Exclut automatiquement les boucles (> max_duration_sec), aligne l'attaque transitoire,
-normalise à -0.3 dBFS en 44.1 kHz et génère un manifest JSONL avec fréquence sub estimée.
+normalise à -0.3 dBFS en 44.1 kHz et génère un manifest JSONL avec fréquence sub
+et tags textuels dérivés des noms de fichiers.
 """
 
 from __future__ import annotations
@@ -18,6 +19,11 @@ TARGET_SR = 44100
 MAX_DURATION_SEC = 1.25
 MIN_DURATION_SEC = 0.08
 TARGET_PEAK_LINEAR = 10 ** (-0.3 / 20.0)
+
+TAG_HINTS = [
+    "techno", "trap", "house", "hardstyle", "raw", "dnb", "lofi", "boombap",
+    "808", "sub", "punchy", "tight", "dry", "distorted", "warm", "analog", "click",
+]
 
 
 def estimate_sub_frequency(y: np.ndarray, sr: int) -> float:
@@ -37,32 +43,44 @@ def estimate_sub_frequency(y: np.ndarray, sr: int) -> float:
     return round(float(freqs[mask][peak_idx]), 2)
 
 
+def infer_prompt_from_path(src_path: Path) -> tuple[str, str]:
+    lower = " ".join(src_path.parts).lower()
+    matched = [t for t in TAG_HINTS if t in lower]
+    genre = "Techno"
+    if any(t in lower for t in ("trap", "808")):
+        genre = "Trap / Hip-Hop"
+    elif "house" in lower:
+        genre = "House"
+    elif any(t in lower for t in ("hardstyle", "raw")):
+        genre = "Hardstyle / Raw"
+    elif any(t in lower for t in ("lofi", "boombap")):
+        genre = "Boom Bap / Lo-Fi"
+
+    prompt = " ".join(matched) if matched else "kick one-shot punchy"
+    return prompt, genre
+
+
 def process_file(src_path: Path, out_dir: Path) -> dict | None:
     try:
-        y, sr = librosa.load(src_path, sr=TARGET_SR, mono=True)
+        y, _ = librosa.load(src_path, sr=TARGET_SR, mono=True)
     except Exception:
         return None
 
-    # Trim silence au début et en fin de fichier
     y_trimmed, _ = librosa.effects.trim(y, top_db=42)
     duration_sec = len(y_trimmed) / TARGET_SR
 
-    # Garantie stricte ONE-SHOT : rejeter les boucles musicales ou sons trop courts
     if duration_sec < MIN_DURATION_SEC or duration_sec > MAX_DURATION_SEC:
         return None
 
-    # Fade-out anti-clic 8 ms
     fade_len = min(int(0.008 * TARGET_SR), len(y_trimmed))
     if fade_len > 0:
         y_trimmed[-fade_len:] *= np.linspace(1.0, 0.0, fade_len)
 
-    # Normalisation peak à -0.3 dBFS
     peak = float(np.max(np.abs(y_trimmed)))
     if peak < 1e-4:
         return None
     y_norm = (y_trimmed / peak) * TARGET_PEAK_LINEAR
 
-    # Pad ou tronquage à la fenêtre fixe 52920 samples (1.20 s) pour tenseurs uniformes
     target_samples = int(1.20 * TARGET_SR)
     if len(y_norm) < target_samples:
         y_fixed = np.pad(y_norm, (0, target_samples - len(y_norm)))
@@ -73,11 +91,14 @@ def process_file(src_path: Path, out_dir: Path) -> dict | None:
     sf.write(out_path, y_fixed.astype(np.float32), TARGET_SR, subtype="PCM_24")
 
     sub_hz = estimate_sub_frequency(y_trimmed, TARGET_SR)
+    prompt, genre = infer_prompt_from_path(src_path)
     return {
         "file": str(out_path),
         "source_name": src_path.name,
         "duration_ms": int(round(duration_sec * 1000)),
         "sub_hz": sub_hz,
+        "genre": genre,
+        "prompt": prompt,
         "category": "drums",
         "sound_type": "kick",
     }
