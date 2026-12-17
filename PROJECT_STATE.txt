@@ -191,10 +191,17 @@ C. DOSSIER model/ (Pipeline Python Entrainement & Export ONNX)
       a 52920 samples (1.20 s).
     - Estime la frequence sub (FFT 16384 entre 30 et 90 Hz), deduit prompt/genre
       du chemin, ecrit WAV PCM_24 + data/manifest.jsonl.
+- model/scripts/generate_synthetic_seed_dataset.py
+    Genere un dataset d'amorcage de kicks one-shots synthetises et etiquetes
+    (ex: --count 400) sur les 9 genres et les 13 tonalites C1..C2 pour tester
+    l'entrainement, l'export ONNX INT8 et l'inference C++ avant meme d'avoir
+    collecte des packs externes.
 - model/scripts/train_kick_model.py
     - OneShotKickDataset lisant data/manifest.jsonl.
+    - ResidualDilatedBlock : blocs residuels dilates Conv1D (dilatations 1, 3, 5)
+      pour affiner les transitoires rapides et la proprete spectrale.
     - CompactKickGenerator : latent_z [B, 64] + conditioning [B, 128] -> Linear
-      512 -> 256*132 -> 4 ConvTranspose1d (strides 8, 5, 5, 2) -> Tanh ->
+      512 -> 256*132 -> 4 ConvTranspose1d + ResidualDilatedBlock -> Tanh ->
       waveform [B, 52920].
     - Entrainement AdamW + CosineAnnealingLR + gradient clipping + perte combinee
       (L1 + 0.65 * MultiResolutionSTFTLoss).
@@ -210,6 +217,7 @@ D. DOSSIER plugin-vst3/ (Implementation C++17 / JUCE 8 + ONNX Runtime)
 - plugin-vst3/CMakeLists.txt
     - CMake >= 3.22, C++17, FetchContent JUCE 8.0.4.
     - Formats : VST3 et Standalone, IS_SYNTH TRUE, NEEDS_MIDI_INPUT TRUE.
+    - Cible CTest : OneShotForgeTests (Tests/EngineTests.cpp).
     - Variable optionnelle -DONNXRUNTIME_ROOT=/chemin/vers/onnxruntime qui
       active HAS_ONNXRUNTIME=1 et lie onnxruntime. Sans cette variable, le plugin
       compile avec le moteur DSP physique de secours.
@@ -217,6 +225,9 @@ D. DOSSIER plugin-vst3/ (Implementation C++17 / JUCE 8 + ONNX Runtime)
       lors de la compilation native C++ dans Zed.
 - plugin-vst3/README.md
     Instructions CMake avec et sans ONNX Runtime.
+- plugin-vst3/Source/StudioLookAndFeel.h & .cpp
+    LookAndFeel_V4 personnalise reproduisant l'identite visuelle sombre
+    (#121417, #181B20, #FF8C24) sur les boutons, ComboBox et faders horizontaux.
 - plugin-vst3/Source/PromptConditioner.h & .cpp
     - Table exacte des 14 tonalites (kKeys) et 9 genres (kGenres).
     - parsePromptToDsp() : miroir C++ de localPromptEngine.ts (regex Hz, mots-cles
@@ -225,6 +236,8 @@ D. DOSSIER plugin-vst3/ (Implementation C++17 / JUCE 8 + ONNX Runtime)
 - plugin-vst3/Source/OnnxAudioEngine.h & .cpp
     - Gestion Ort::Env / Ort::Session (PIMPL) avec support chemin Unicode Windows
       (toWideCharPointer) et POSIX (toRawUTF8).
+    - autoDiscoverDefaultModel() : recherche automatique de oneshot_kick_int8.onnx
+      dans le dossier executable, Resources/ ou Documents/OneShotForge/models/.
     - runOnnxInference() : genere latent_z[64], conditioning[128], appelle
       session->Run() sur "waveform" et tronque a durationMs.
     - synthesizePhysicalKick() : moteur DSP physique de secours phase-locked.
@@ -232,13 +245,16 @@ D. DOSSIER plugin-vst3/ (Implementation C++17 / JUCE 8 + ONNX Runtime)
       separe le signal sous 85 Hz (passe-bas) et hybride avec un sinus pur verrouille
       sur endFreqHz ; applique ensuite EQ Punch 105 Hz, saturation tanh asymetrique,
       HPF 24 Hz, LPF master, normalisation -0.4 dBFS et fade-out 8 ms.
-    - writeTempWavForDragDrop() & exportWavToFile() : ecriture WAV PCM 24-bit.
+    - writeTempWavForDragDrop() & exportWavToFile(buffer, file, bitDepth=24) :
+      ecriture WAV PCM 16/24/32-bit.
 - plugin-vst3/Source/PluginProcessor.h & .cpp
     - APVTS complet ("OneShotForgeState") avec les 18 parametres :
       category, soundType, genreIndex, lockedKeyIndex, durationMs, loopEnabled,
       loopBpm, startFreqHz, endFreqHz, pitchDecayMs, bodyDecayMs,
       transientClickGain, transientToneHz, driveAmount, subHarmonicBoost,
       lowpassCutoffHz, punchBoostDb, tailShape.
+    - Auto-decouverte du modele .onnx au demarrage du processeur + suivi
+      aiBaselineDspParams pour le bouton "Retablir preset IA" (resetDspToAiBaseline).
     - Generation asynchrone via juce::ThreadPool (1 thread worker) + jobSequenceId
       atomique + echange buffer thread-safe par juce::SpinLock (ScopedTryLockType
       dans processBlock pour zero blocage temps reel).
@@ -251,17 +267,22 @@ D. DOSSIER plugin-vst3/ (Implementation C++17 / JUCE 8 + ONNX Runtime)
     Composant oscilloscope JUCE natif (fond #0B0D10, barre orange #FF8C24, curseur
     blanc, metriques dB/ms, clic pour auditionner).
 - plugin-vst3/Source/PluginEditor.h & .cpp
-    Editeur JUCE 1080x720 :
+    Editeur JUCE 1100x760 utilisant StudioLookAndFeel :
     - Barre haute : logo, onglets Drums / Melodies, dropdowns Son / Genre /
       Tonalite Sub, slider Duree.
-    - Ligne Prompt + boutons "Generer le One-Shot" et "Charger .onnx" (FileChooser).
+    - Ligne Prompt + boutons "Generer le One-Shot", "Charger .onnx" (FileChooser)
+      et 5 boutons de presets rapides (Techno Indus, Trap 808 F1, House G1,
+      Hardstyle Raw, Boom Bap LoFi).
     - Oscilloscope WaveformComponent rafraichi par Timer 30 Hz.
     - Ligne Transport : "Ecouter One-Shot", toggle "Boucle 4 Temps" avec slider
       "Tempo (BPM)" place directement en dessous, bouton custom DragToFlButton
       ("Glisser-Deposer vers FL Studio" appelant performExternalDragDropOfFiles
-      avec le WAV temporaire), et "Exporter WAV" (FileChooser saveMode).
-    - Grille 2x5 des 10 sliders DSP + selecteur TailShape + synchronisation
-      bidirectionnelle entre keyLockBox et endFreqHz.
+      avec le WAV temporaire), et "Exporter WAV 24-bit" (FileChooser saveMode).
+    - Selecteur TailShape + bouton "Retablir preset IA" + grille 2x5 des 10
+      sliders DSP + synchronisation bidirectionnelle entre keyLockBox et endFreqHz.
+- plugin-vst3/Tests/EngineTests.cpp
+    Tests unitaires C++ (CTest) verifiant le verrouillage F1/G1, le vecteur
+    conditioning[128], la synthese phase-locked sans NaN et l'export WAV.
 
 ================================================================================
 4. TABLE DE REFERENCE : TONALITES VERROUILLABLES & PARAMETRES DSP
@@ -355,19 +376,25 @@ Frontend Web (apercu navigateur) :
 Pipeline Python (model/) :
   cd model && python3 -m venv .venv && source .venv/bin/activate
   pip install -r requirements.txt
+  # Option A : dataset d'amorcage synthetique pour test rapide bout-en-bout :
+  python scripts/generate_synthetic_seed_dataset.py --count 400
+  # Option B : dataset reel a partir de packs de kicks :
   python scripts/prepare_oneshots.py --input-dir /chemin/kicks_bruts
+  # Entrainement, export ONNX INT8 et verification :
   python scripts/train_kick_model.py --epochs 40
   python scripts/export_onnx.py
   python scripts/verify_onnx.py
 
-Compilation C++ VST3 & Standalone (plugin-vst3/) :
+Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
   cd plugin-vst3
   # Mode DSP immediat (sans ONNX Runtime) :
   cmake -B build -DCMAKE_BUILD_TYPE=Release
   cmake --build build -j
+  ctest --test-dir build --output-on-failure
   # Mode complet avec ONNX Runtime :
   cmake -B build -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT=/chemin/onnxruntime
   cmake --build build -j
+  ctest --test-dir build --output-on-failure
 
 ================================================================================
 8. JOURNAL DES EVOLUTIONS (A COMPLETER A CHAQUE COMMIT)
@@ -385,4 +412,9 @@ Compilation C++ VST3 & Standalone (plugin-vst3/) :
   oscilloscope natif, sequenceur boucle BPM, drag-and-drop FL Studio).
 [2026-12-17 - Etape 4] Creation de PROJECT_STATE.txt comme document de suivi
   central pour les commits futurs et les agents IA externes.
+[2026-12-17 - Etape 5] Finalisation LookAndFeel JUCE + tests C++ & Seed Dataset :
+  ajout de StudioLookAndFeel.h/.cpp, 5 presets rapides et reset preset IA dans
+  PluginEditor, autoDiscoverDefaultModel() dans OnnxAudioEngine, cible CTest
+  Tests/EngineTests.cpp, generate_synthetic_seed_dataset.py et blocs residuels
+  dilates Conv1D dans train_kick_model.py. Mise a jour de PROJECT_STATE.txt.
 ================================================================================

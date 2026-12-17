@@ -67,6 +67,27 @@ void OnnxAudioEngine::unloadModel()
     loadedModelName.clear();
 }
 
+bool OnnxAudioEngine::autoDiscoverDefaultModel()
+{
+    const std::array<juce::File, 4> candidates = {
+        juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+            .getParentDirectory().getChildFile("oneshot_kick_int8.onnx"),
+        juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+            .getParentDirectory().getChildFile("Resources/oneshot_kick_int8.onnx"),
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+            .getChildFile("OneShotForge/models/oneshot_kick_int8.onnx"),
+        juce::File::getSpecialLocation(juce::File::userHomeDirectory)
+            .getChildFile("OneShotForge/oneshot_kick_int8.onnx")
+    };
+
+    for (const auto& candidate : candidates)
+    {
+        if (candidate.existsAsFile() && loadModel(candidate))
+            return true;
+    }
+    return false;
+}
+
 bool OnnxAudioEngine::runOnnxInference(const juce::String& prompt,
                                        const juce::String& genre,
                                        const KickDspParams& dspParams,

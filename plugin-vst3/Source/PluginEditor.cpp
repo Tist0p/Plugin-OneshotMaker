@@ -20,6 +20,23 @@ const std::array<const char*, 10> kDspTitles = {
     "Click Transitoire", "Timbre Click (Hz)", "Drive Saturation", "Sub Harmonique",
     "Filtre Passe-Bas (Hz)", "Punch 105 Hz (dB)"
 };
+
+struct PromptPresetDef
+{
+    const char* label;
+    int genreIndex;
+    int keyIndex;
+    int durationMs;
+    const char* prompt;
+};
+
+const std::array<PromptPresetDef, 5> kPresets = {{
+    { "Techno Indus",  0, 0, 360, "Kick techno industriel tres sec et percutant, sub propre a 50Hz, attaque claquante et saturation analogique." },
+    { "Trap 808 F1",   1, 6, 780, "Gros kick trap lourd avec sub profond accorde en F1, longue tenue ronde et attaque douce." },
+    { "House G1",      2, 8, 320, "Kick house club tres punchy accorde en G1, court et propre, click precis dans le medium-aigu." },
+    { "Hardstyle Raw", 3, 0, 520, "Kick hardstyle raw agressif et distordu avec attaque laser tres haute, corps sature et queue gated." },
+    { "Boom Bap LoFi", 6, 0, 280, "Kick boom bap lo-fi chaud et feutre style sampler 12-bit, basse ronde, aigus filtres sans click agressif." }
+}};
 } // namespace
 
 OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeAudioProcessor& p)
@@ -27,6 +44,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
       audioProcessor(p),
       dragToFlButton([this] { triggerExternalDragToFlStudio(); })
 {
+    setLookAndFeel(&studioLookAndFeel);
     auto& apvts = audioProcessor.getApvts();
 
     brandLabel.setText("OneShot Forge  VST3", juce::dontSendNotification);
@@ -94,8 +112,6 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     durationSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     durationSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 22);
-    durationSlider.setColour(juce::Slider::thumbColourId, kAccentOrange);
-    durationSlider.setColour(juce::Slider::trackColourId, kAccentOrange.withAlpha(0.45f));
     addAndMakeVisible(durationSlider);
     durationAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         apvts, "durationMs", durationSlider);
@@ -134,6 +150,15 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     addAndMakeVisible(loadOnnxButton);
     loadOnnxButton.onClick = [this]() { chooseAndLoadOnnxModel(); };
 
+    for (size_t i = 0; i < presetButtons.size(); ++i)
+    {
+        presetButtons[i].setButtonText(kPresets[i].label);
+        presetButtons[i].setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1f242c));
+        presetButtons[i].setColour(juce::TextButton::textColourOffId, juce::Colour(0xffcbd2de));
+        presetButtons[i].onClick = [this, i]() { applyPreset(static_cast<int>(i)); };
+        addAndMakeVisible(presetButtons[i]);
+    }
+
     statusLabel.setText(audioProcessor.getLastEngineStatus(), juce::dontSendNotification);
     statusLabel.setColour(juce::Label::textColourId, kTextMuted);
     statusLabel.setFont(juce::Font(juce::FontOptions(12.0f)));
@@ -148,6 +173,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     playButton.onClick = [this]() { audioProcessor.triggerSingleAudition(); };
 
     loopButton.setClickingTogglesState(true);
+    loopButton.setToggleState(apvts.getRawParameterValue("loopEnabled")->load() >= 0.5f, juce::dontSendNotification);
     loopButton.setColour(juce::TextButton::buttonColourId, kHeaderBg);
     loopButton.setColour(juce::TextButton::buttonOnColourId, kAccentOrange.withAlpha(0.28f));
     loopButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
@@ -164,8 +190,6 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     loopBpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     loopBpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
-    loopBpmSlider.setColour(juce::Slider::thumbColourId, kAccentOrange);
-    loopBpmSlider.setColour(juce::Slider::trackColourId, kAccentOrange.withAlpha(0.45f));
     addAndMakeVisible(loopBpmSlider);
     loopBpmAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         apvts, "loopBpm", loopBpmSlider);
@@ -192,8 +216,6 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
         ctrl.slider.setSliderStyle(juce::Slider::LinearHorizontal);
         ctrl.slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 20);
-        ctrl.slider.setColour(juce::Slider::thumbColourId, kAccentOrange);
-        ctrl.slider.setColour(juce::Slider::trackColourId, kAccentOrange.withAlpha(0.40f));
         addAndMakeVisible(ctrl.slider);
 
         ctrl.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
@@ -209,6 +231,11 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     tailShapeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, "tailShape", tailShapeBox);
 
+    resetAiButton.setColour(juce::TextButton::buttonColourId, kHeaderBg);
+    resetAiButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    addAndMakeVisible(resetAiButton);
+    resetAiButton.onClick = [this]() { audioProcessor.resetDspToAiBaseline(); };
+
     for (const char* id : kDspIds)
         apvts.addParameterListener(id, this);
     apvts.addParameterListener("durationMs", this);
@@ -217,7 +244,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     refreshOscilloscope();
     startTimerHz(30);
-    setSize(1080, 720);
+    setSize(1100, 760);
 }
 
 OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
@@ -229,6 +256,26 @@ OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
     apvts.removeParameterListener("durationMs", this);
     apvts.removeParameterListener("tailShape", this);
     apvts.removeParameterListener("lockedKeyIndex", this);
+    setLookAndFeel(nullptr);
+}
+
+void OneShotForgeAudioProcessorEditor::applyPreset(int presetIndex)
+{
+    const auto& preset = kPresets[static_cast<size_t>(juce::jlimit(0, 4, presetIndex))];
+    auto& apvts = audioProcessor.getApvts();
+
+    drumsTabButton.triggerClick();
+    if (auto* gp = apvts.getParameter("genreIndex"))
+        gp->setValueNotifyingHost(gp->convertTo0to1(static_cast<float>(preset.genreIndex)));
+    if (auto* kp = apvts.getParameter("lockedKeyIndex"))
+        kp->setValueNotifyingHost(kp->convertTo0to1(static_cast<float>(preset.keyIndex)));
+    if (auto* dp = apvts.getParameter("durationMs"))
+        dp->setValueNotifyingHost(dp->convertTo0to1(static_cast<float>(preset.durationMs)));
+
+    promptEditor.setText(preset.prompt, juce::dontSendNotification);
+    const auto& gList = PromptConditioner::getGenres();
+    audioProcessor.requestGenerateFromPrompt(
+        preset.prompt, gList[static_cast<size_t>(preset.genreIndex)], preset.durationMs, preset.keyIndex);
 }
 
 void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
@@ -344,7 +391,7 @@ void OneShotForgeAudioProcessorEditor::chooseAndExportWav()
             const auto target = chooser.getResult();
             if (target != juce::File())
             {
-                if (audioProcessor.exportCurrentWavTo(target))
+                if (audioProcessor.exportCurrentWavTo(target, 24))
                     statusLabel.setText("Exporte : " + target.getFileName(), juce::dontSendNotification);
             }
         });
@@ -387,17 +434,27 @@ void OneShotForgeAudioProcessorEditor::resized()
         v0NoticeLabel.setBounds(area.removeFromTop(24));
 
     // Prompt row
-    auto promptRow = area.removeFromTop(56);
+    auto promptRow = area.removeFromTop(52);
     loadOnnxButton.setBounds(promptRow.removeFromRight(120).reduced(4, 6));
     generateButton.setBounds(promptRow.removeFromRight(175).reduced(4, 6));
     promptEditor.setBounds(promptRow.reduced(0, 2));
 
     area.removeFromTop(6);
+
+    // Quick preset buttons
+    auto presetRow = area.removeFromTop(26);
+    const int pWidth = 118;
+    for (auto& btn : presetButtons)
+    {
+        btn.setBounds(presetRow.removeFromLeft(pWidth).reduced(2, 0));
+    }
+
+    area.removeFromTop(6);
     statusLabel.setBounds(area.removeFromTop(20));
-    area.removeFromTop(8);
+    area.removeFromTop(6);
 
     // Oscilloscope
-    waveformView.setBounds(area.removeFromTop(186));
+    waveformView.setBounds(area.removeFromTop(182));
     area.removeFromTop(12);
 
     // Transport + BPM slider directly underneath Boucle 4 Temps + FL Drag & WAV Export
@@ -413,16 +470,17 @@ void OneShotForgeAudioProcessorEditor::resized()
     loopBpmSlider.setBounds(bpmRow);
 
     auto rightGroup = transportRow;
-    exportWavButton.setBounds(rightGroup.removeFromRight(135).removeFromTop(34));
+    exportWavButton.setBounds(rightGroup.removeFromRight(155).removeFromTop(34));
     rightGroup.removeFromRight(10);
     dragToFlButton.setBounds(rightGroup.removeFromRight(235).removeFromTop(34));
 
-    area.removeFromTop(12);
+    area.removeFromTop(10);
 
-    // Tail Shape + 10 DSP sliders in a clean 2x5 grid
+    // Tail Shape + Reset AI button
     auto tailRow = area.removeFromTop(28);
     tailShapeLabel.setBounds(tailRow.removeFromLeft(88));
     tailShapeBox.setBounds(tailRow.removeFromLeft(130));
+    resetAiButton.setBounds(tailRow.removeFromRight(145));
 
     area.removeFromTop(8);
     const int cols = 5;

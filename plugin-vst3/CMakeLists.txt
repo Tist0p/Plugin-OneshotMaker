@@ -34,6 +34,8 @@ target_sources(OneShotForge
         Source/PluginProcessor.h
         Source/PluginEditor.cpp
         Source/PluginEditor.h
+        Source/StudioLookAndFeel.cpp
+        Source/StudioLookAndFeel.h
         Source/WaveformComponent.cpp
         Source/WaveformComponent.h
         Source/OnnxAudioEngine.cpp
@@ -67,3 +69,29 @@ target_link_libraries(OneShotForge
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+# CTest : tests unitaires du moteur C++ (PromptConditioner + OnnxAudioEngine)
+enable_testing()
+juce_add_console_app(OneShotForgeTests PRODUCT_NAME "OneShotForgeTests")
+target_sources(OneShotForgeTests
+    PRIVATE
+        Tests/EngineTests.cpp
+        Source/OnnxAudioEngine.cpp
+        Source/OnnxAudioEngine.h
+        Source/PromptConditioner.cpp
+        Source/PromptConditioner.h
+)
+if(ONNXRUNTIME_ROOT)
+    target_compile_definitions(OneShotForgeTests PRIVATE HAS_ONNXRUNTIME=1)
+    target_include_directories(OneShotForgeTests PRIVATE "${ONNXRUNTIME_ROOT}/include")
+    target_link_directories(OneShotForgeTests PRIVATE "${ONNXRUNTIME_ROOT}/lib")
+    target_link_libraries(OneShotForgeTests PRIVATE onnxruntime)
+endif()
+target_link_libraries(OneShotForgeTests
+    PRIVATE
+        juce::juce_audio_formats
+        juce::juce_audio_basics
+        juce::juce_dsp
+        juce::juce_core
+)
+add_test(NAME EngineTests COMMAND OneShotForgeTests)

@@ -72,6 +72,8 @@ OneShotForgeAudioProcessor::OneShotForgeAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "OneShotForgeState", createParameterLayout())
 {
+    onnxEngine.autoDiscoverDefaultModel();
+
     KickGenerationRequestParams initReq;
     initReq.prompt = currentPrompt;
     initReq.genre = "Techno";
@@ -80,7 +82,8 @@ OneShotForgeAudioProcessor::OneShotForgeAudioProcessor()
 
     cachedDspParams = PromptConditioner::parsePromptToDsp(
         initReq.prompt, initReq.genre, initReq.durationMs, initReq.lockedKeyIndex);
-    auto initialResult = onnxEngine.renderFromDspParams(initReq.prompt, initReq.genre, cachedDspParams, false);
+    aiBaselineDspParams = cachedDspParams;
+    auto initialResult = onnxEngine.renderFromDspParams(initReq.prompt, initReq.genre, cachedDspParams, onnxEngine.isModelLoaded());
     commitRenderedResult(initialResult, false);
 }
 

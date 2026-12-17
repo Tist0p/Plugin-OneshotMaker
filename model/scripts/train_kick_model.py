@@ -1,6 +1,7 @@
 """
 Entraînement PyTorch du générateur audio one-shot conditionné avec
-Multi-Resolution STFT Loss + encodage local partagé avec le plugin C++.
+Multi-Resolution STFT Loss + blocs résiduels dilatés Conv1D + encodage
+local partagé avec le plugin C++.
 """
 
 from __future__ import annotations
@@ -40,9 +41,23 @@ class OneShotKickDataset(Dataset):
         return waveform, torch.from_numpy(cond_np)
 
 
+class ResidualDilatedBlock(nn.Module):
+    def __init__(self, channels: int, dilation: int) -> None:
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.LeakyReLU(0.2),
+            nn.Conv1d(channels, channels, kernel_size=5, padding=2 * dilation, dilation=dilation),
+            nn.LeakyReLU(0.2),
+            nn.Conv1d(channels, channels, kernel_size=3, padding=1),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + self.net(x)
+
+
 class CompactKickGenerator(nn.Module):
     """
-    Générateur compact destiné à l'inférence locale C++ ONNX Runtime.
+    Générateur compact avec raffinement résiduel multi-échelle pour l'inférence C++ ONNX.
     Entrées : latent_z [B, 64] + conditioning [B, 128]
     Sortie  : waveform [B, 52920] (1.20 s @ 44.1 kHz)
     """
@@ -57,11 +72,11 @@ class CompactKickGenerator(nn.Module):
         )
         self.decoder = nn.Sequential(
             nn.ConvTranspose1d(256, 128, kernel_size=16, stride=8, padding=4),
-            nn.SiLU(),
+            ResidualDilatedBlock(128, dilation=1),
             nn.ConvTranspose1d(128, 64, kernel_size=16, stride=5, padding=6),
-            nn.SiLU(),
+            ResidualDilatedBlock(64, dilation=3),
             nn.ConvTranspose1d(64, 32, kernel_size=10, stride=5, padding=3),
-            nn.SiLU(),
+            ResidualDilatedBlock(32, dilation=5),
             nn.ConvTranspose1d(32, 1, kernel_size=6, stride=2, padding=2),
             nn.Tanh(),
         )

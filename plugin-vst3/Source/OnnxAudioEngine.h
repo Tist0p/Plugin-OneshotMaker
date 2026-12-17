@@ -30,6 +30,7 @@ public:
     ~OnnxAudioEngine();
 
     bool loadModel(const juce::File& onnxModelFile);
+    bool autoDiscoverDefaultModel();
     void unloadModel();
     bool isModelLoaded() const noexcept { return modelLoaded; }
     juce::String getLoadedModelName() const { return loadedModelName; }
@@ -53,7 +54,9 @@ public:
     juce::File writeTempWavForDragDrop(const juce::AudioBuffer<float>& buffer,
                                        const juce::String& baseName);
 
-    bool exportWavToFile(const juce::AudioBuffer<float>& buffer, const juce::File& targetFile);
+    bool exportWavToFile(const juce::AudioBuffer<float>& buffer,
+                         const juce::File& targetFile,
+                         int bitDepth = 24);
 
 private:
     struct Impl;

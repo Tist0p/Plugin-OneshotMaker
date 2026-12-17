@@ -42,6 +42,7 @@ public:
     void requestGenerateFromPrompt(const juce::String& prompt, const juce::String& genre,
                                    int durationMs, int lockedKeyIndex);
     void requestRenderFromCurrentDsp();
+    void resetDspToAiBaseline();
     void triggerSingleAudition();
 
     bool loadOnnxModelFile(const juce::File& file);
@@ -49,7 +50,7 @@ public:
     juce::String getLoadedOnnxModelName() const { return onnxEngine.getLoadedModelName(); }
 
     juce::File exportCurrentTempWav();
-    bool exportCurrentWavTo(const juce::File& targetFile);
+    bool exportCurrentWavTo(const juce::File& targetFile, int bitDepth = 24);
 
     // Lecture état pour l'oscilloscope & l'éditeur
     std::vector<float> getWaveformBins(int numBins) const;
@@ -80,6 +81,7 @@ private:
     };
     juce::String lastEngineStatus { "Synthèse DSP locale prête" };
     KickDspParams cachedDspParams;
+    KickDspParams aiBaselineDspParams;
 
     // État thread audio (strictement atomique / sans allocation)
     double currentSampleRate = 44100.0;

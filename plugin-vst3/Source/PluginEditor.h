@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "StudioLookAndFeel.h"
 #include "WaveformComponent.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -55,12 +56,14 @@ private:
     void timerCallback() override;
 
     void updateSoundTypeDropdown();
+    void applyPreset(int presetIndex);
     void refreshOscilloscope();
     void triggerExternalDragToFlStudio();
     void chooseAndLoadOnnxModel();
     void chooseAndExportWav();
 
     OneShotForgeAudioProcessor& audioProcessor;
+    StudioLookAndFeel studioLookAndFeel;
 
     // Top bar
     juce::Label brandLabel;
@@ -75,10 +78,11 @@ private:
     // V.0 Scope Notice
     juce::Label v0NoticeLabel;
 
-    // Prompt & ONNX Controls
+    // Prompt, Presets & ONNX Controls
     juce::TextEditor promptEditor;
     juce::TextButton generateButton { "Generer le One-Shot" };
     juce::TextButton loadOnnxButton { "Charger .onnx" };
+    std::array<juce::TextButton, 5> presetButtons;
     juce::Label statusLabel;
 
     // Oscilloscope
@@ -90,9 +94,9 @@ private:
     juce::Slider loopBpmSlider;
     juce::Label loopBpmLabel { {}, "Tempo (BPM)" };
     DragToFlButton dragToFlButton;
-    juce::TextButton exportWavButton { "Exporter WAV" };
+    juce::TextButton exportWavButton { "Exporter WAV 24-bit" };
 
-    // 10 DSP Sliders + Tail Shape
+    // 10 DSP Sliders + Tail Shape + Reset
     struct DspControl
     {
         juce::String paramId;
@@ -104,6 +108,7 @@ private:
     std::array<DspControl, 10> dspControls;
     juce::ComboBox tailShapeBox;
     juce::Label tailShapeLabel { {}, "Courbe Tail" };
+    juce::TextButton resetAiButton { "Retablir preset IA" };
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> genreAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> keyLockAttachment;
