@@ -87,9 +87,9 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
             if (auto* param = apvts.getParameter("soundType"))
                 param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(id - 1)));
         }
-        const bool isKick = (id == 1);
-        v0NoticeLabel.setVisible(!isKick);
-        generateButton.setEnabled(isKick);
+        const bool supported = id == 1 || id == 2 || id == 3 || id == 7 || id == 8;
+        v0NoticeLabel.setVisible(!supported);
+        generateButton.setEnabled(supported);
     };
 
     const auto& genres = PromptConditioner::getGenres();

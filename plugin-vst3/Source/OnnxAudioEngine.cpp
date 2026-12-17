@@ -359,6 +359,41 @@ void OnnxAudioEngine::synthesizePhysicalPercussion(int soundType, const KickDspP
     }
 }
 
+void OnnxAudioEngine::synthesizePhysicalSnare(const KickDspParams& params,
+                                              std::vector<float>& out, uint64_t variationSeed) const
+{
+    const size_t n = static_cast<size_t>(juce::jlimit(0.15, 1.2, params.durationMs / 1000.0) * kSampleRate);
+    out.assign(n, 0.0f);
+    uint32_t seed = static_cast<uint32_t>(variationSeed + params.durationMs * 313u + 0x51A7u);
+    auto noise = [&seed]() { seed = seed * 1664525u + 1013904223u; return (static_cast<float>(seed) / 2147483648.0f) - 1.0f; };
+    juce::IIRFilter shellFilter, wireFilter;
+    shellFilter.setCoefficients(juce::IIRCoefficients::makeBandPass(kSampleRate, 190.0, 0.9));
+    wireFilter.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, 1100.0, 0.707));
+    double phase = 0.0;
+    float peak = 0.0f;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double t = static_cast<double>(i) / kSampleRate;
+        const double shellEnv = std::exp(-t / 0.19);
+        const double wireEnv = std::exp(-t / juce::jlimit(0.055, 0.32, params.bodyDecayMs / 1600.0));
+        const double pitch = 185.0 + 65.0 * std::exp(-t / 0.012);
+        phase += 2.0 * juce::MathConstants<double>::pi * pitch / kSampleRate;
+        const float shell = shellFilter.processSingleSampleRaw(static_cast<float>(std::sin(phase)));
+        const float wires = wireFilter.processSingleSampleRaw(noise());
+        const double attack = t < 0.00025 ? t / 0.00025 : 1.0;
+        const float s = static_cast<float>((0.68 * shell * shellEnv + 0.9 * wires * wireEnv) * attack);
+        out[i] = s;
+        peak = std::max(peak, std::abs(s));
+    }
+    const float gain = peak > 1e-5f ? 0.955f / peak : 1.0f;
+    const size_t fadeN = std::min(n, static_cast<size_t>(0.008 * kSampleRate));
+    for (size_t i = 0; i < n; ++i)
+    {
+        const size_t remain = n - 1 - i;
+        out[i] *= gain * (remain < fadeN ? static_cast<float>(remain) / static_cast<float>(fadeN) : 1.0f);
+    }
+}
+
 void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
                                                    const KickDspParams& params,
                                                    bool blendSubOnly) const
@@ -574,7 +609,10 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
     if (!usedOnnx && soundType != 0)
     {
         rawFull.clear();
-        synthesizePhysicalPercussion(soundType, dspParams, mono, variationSeed);
+        if (soundType == 1)
+            synthesizePhysicalSnare(dspParams, mono, variationSeed);
+        else
+            synthesizePhysicalPercussion(soundType, dspParams, mono, variationSeed);
     }
     else if (!usedOnnx)
     {

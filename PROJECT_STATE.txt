@@ -570,6 +570,14 @@ integration dans PromptConditioner + OnnxAudioEngine + PluginEditor)*
     DSP restent principalement concus pour le Kick. Compilation non verifiee.
   - A faire ensuite : ajuster les controles par instrument, garantir le rappel
     historique du type, puis ajouter datasets et conditionnement ONNX multi-type.
+
+[EN COURS] Etape V1.4 — Synthese Snare dediee dans le plugin
+  - Fait : ajout de synthesizePhysicalSnare() avec resonateur de caisse accorde,
+    bruit de timbre passe-haut, enveloppes separees, attaque et fade anti-clic.
+    Le choix Snare active maintenant le bouton Generer et passe a ce moteur.
+  - Verification : git diff --check uniquement ; compilation VST3 non executee.
+  - A faire : ecoute/ajustement du timbre, parametres UI propres a la Snare et
+    conservation du type lors du rerendu DSP et du rappel d'historique.
   - Actions :
       1. Etendre le verrouillage de tonalite aux octaves C1..C5 pour Bass/Synth/Vocal
          et adapter le pitch-tracking selon la note MIDI jouee dans FL Studio.

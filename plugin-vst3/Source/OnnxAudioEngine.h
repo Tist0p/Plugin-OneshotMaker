@@ -97,6 +97,8 @@ private:
     void synthesizePhysicalKick(const KickDspParams& params, std::vector<float>& outMonoSamples) const;
     void synthesizePhysicalPercussion(int soundType, const KickDspParams& params,
                                       std::vector<float>& outMonoSamples, uint64_t seed) const;
+    void synthesizePhysicalSnare(const KickDspParams& params, std::vector<float>& outMonoSamples,
+                                 uint64_t seed) const;
     void applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
                                       const KickDspParams& params,
                                       bool blendSubOnly) const;
