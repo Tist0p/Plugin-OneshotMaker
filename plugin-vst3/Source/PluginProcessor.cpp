@@ -29,7 +29,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneShotForgeAudioProcessor::
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         "category", "Categorie", juce::StringArray { "Drums", "Melodies" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
-        "soundType", "Type de son", juce::StringArray { "Kick", "Snare", "Hi-Hat", "Synth", "Vocal", "Bass" }, 0));
+        "soundType", "Type de son", juce::StringArray { "Kick", "Snare", "Hi-Hat", "Synth", "Vocal", "Bass", "OpenHat", "Tom" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         "genreIndex", "Genre", 0, static_cast<int>(PromptConditioner::getGenres().size()) - 1, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(

@@ -1,6 +1,6 @@
 # Modèle Audio Génératif Local (`model/`)
 
-Pipeline Python dédié à la préparation de one-shots, à l'entraînement d'un modèle génératif compact (spécialisé Kick en V.0/V.1) et à l'export **ONNX** quantifié pour l'inférence C++ sans API dans `plugin-vst3/`.
+Pipeline Python dédié à la préparation de one-shots, à l'entraînement du modèle génératif et à l'export **ONNX** quantifié pour l'inférence C++ sans API dans `plugin-vst3/`. Périmètre produit : Kick en V.0 ; Kick, Snare, Hi-Hat, OpenHat et Tom en V.1 ; Synth, Vocal et Bass en V.2.
 
 ## Étapes du pipeline
 

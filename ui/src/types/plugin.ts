@@ -1,6 +1,6 @@
 export type PluginCategory = "drums" | "melodic";
 
-export type DrumSoundType = "kick" | "snare" | "hihat";
+export type DrumSoundType = "kick" | "snare" | "hihat" | "openhat" | "tom";
 export type MelodicSoundType = "synth" | "vocal" | "bass";
 export type SoundType = DrumSoundType | MelodicSoundType;
 

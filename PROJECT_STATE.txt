@@ -1,7 +1,7 @@
 ================================================================================
 ONESHOT FORGE (PLUGIN-ONESHOTMAKER) — DOSSIER TECHNIQUE & ETAT DU PROJET
 ================================================================================
-Version actuelle    : V.0 (Prototype Kick One-Shot + Squelette C++ VST3 + Pipeline ONNX)
+Version actuelle    : Transition V.0 -> V.1 (prototype local de percussions ajoute au Web)
 Derniere mise a jour: 2026-12-17
 Branche cible Git   : feat/vst3-onnx (a partir de main)
 Regle de maintenance: CE FICHIER DOIT ETRE MIS A JOUR A CHAQUE COMMIT IMPORTANT.
@@ -32,12 +32,13 @@ Contraintes strictes du cahier des charges :
   4. PRIORITE DE DEVELOPPEMENT : C++17 / JUCE 8 + ONNX Runtime (plugin-vst3/)
      et Python / PyTorch (model/). L'interface web (ui/) sert de prototype V.0
      interactif et de reference visuelle (son style reste fige pour plus tard).
-  5. PERIMETRE V.0 : generation de KICK uniquement. Les autres types (Snare,
-     Hi-Hat, Synth, Vocal, Bass) sont exposes dans les menus avec statut V.1.
+  5. PERIMETRE : V.0 couvre le Kick. La V.1 ajoute Snare, Hi-Hat, OpenHat et
+     Tom. Synth, Vocal et Bass sont reportes en V.2.
 
 Pipeline utilisateur cible (5 etapes) :
   1. Choisir l'onglet en haut : Drums ou Melodies.
-  2. Choisir le type de son (Drums -> Kick/Snare/Hi-Hat ; Melodies -> Synth/Vocal/Bass),
+  2. Choisir le type de son (V.1 Drums -> Kick/Snare/Hi-Hat/OpenHat/Tom ;
+     V.2 Melodies -> Synth/Vocal/Bass),
      le genre musical, la tonalite sub (Libre ou Note exacte), la duree (ms)
      et saisir un prompt descriptif.
   3. Generer l'audio localement (comprehension prompt -> modele ONNX / DSP).
@@ -137,8 +138,8 @@ B. DOSSIER ui/ (Prototype Web V.0 & Reference Visuelle)
     Import Tailwind v4, variables de polices et styles des sliders hardware
     (.studio-slider).
 - ui/src/types/plugin.ts
-    Types : PluginCategory ("drums"|"melodic"), DrumSoundType ("kick"|"snare"|"hihat"),
-    MelodicSoundType ("synth"|"vocal"|"bass"), TailShape ("tight"|"round"|"boomy"|"gated"),
+    Types : PluginCategory ("drums"|"melodic"), DrumSoundType ("kick"|"snare"|"hihat"|"openhat"|"tom"),
+    MelodicSoundType ("synth"|"vocal"|"bass", V.2), TailShape ("tight"|"round"|"boomy"|"gated"),
     MusicalKeyOption, KickDspParams, GeneratedSample.
 - ui/src/audio/localPromptEngine.ts
     - Constante MUSICAL_KEYS (14 entrees : Libre + C1 a C2).
@@ -188,7 +189,8 @@ C. DOSSIER model/ (Pipeline Python Entrainement & Export ONNX)
       vec[1]      : clamp((sub_hz - 30.0) / 60.0, 0, 1) (50.0 Hz si libre)
       vec[2..10]  : one-hot sur les 9 genres exacts (GENRES)
       vec[11..34] : 24 indicateurs binaires historiques de mots-cles FR/EN
-      vec[35..40] : zeros (reserves pour V.1 : Snare, HiHat, Synth, Bass, Vocal)
+      vec[35..40] : zeros (reserves pour les types de sons supplementaires ;
+                    V.1 : Snare, Hi-Hat, OpenHat, Tom ; V.2 : Synth, Bass, Vocal)
       vec[41..63] : 23 indicateurs binaires FR/EN enrichis (909, rumble, gabber,
                     bois, creux, compresse, filtre, brillant, vinyl, acid, etc.)
       vec[64..127]: embedding texte semantique 64-D normalise L2 (encodeur texte
@@ -522,23 +524,43 @@ PHASE 4 — COMPLETION DES FORMATS D'EXPORT & FINITIONS VST3 KICK
   - Reste a valider : rappel instantane dans FL Studio (avec T1.2).
 
 --------------------------------------------------------------------------------
-PHASE 5 — EXTENSION V.1 : AUTRES PERCUSSIONS & INSTRUMENTS MELODIQUES
+PHASE 5 — EXTENSION V.1 : PERCUSSIONS (SNARE, HI-HAT, OPENHAT, TOM)
 --------------------------------------------------------------------------------
 *(Chaque sous-tache necessite d'abord son dataset nettoye dans model/ puis son
 integration dans PromptConditioner + OnnxAudioEngine + PluginEditor)*
 
-[A FAIRE] T5.1 — Support Snare & Hi-Hat (Onglet Drums) [ML/Python + C++/JUCE]
+[A FAIRE] T5.1 — Support Snare, Hi-Hat, OpenHat & Tom (Onglet Drums) [ML/Python + C++/JUCE]
   - Prerequis : Phase 3 + Phase 4 terminees.
   - Actions :
-      1. Adapter prepare_oneshots.py (plage spectrale haute pour Hi-Hat/Snare,
-         suppression du verrouillage sub < 80 Hz pour ces types).
+      1. Adapter prepare_oneshots.py aux transitoires/bruit des cymbales (Hi-Hat,
+         OpenHat), au corps/accordage des toms et aux snare ; retirer le verrouillage
+         sub pour les types qui n'en ont pas besoin.
       2. Utiliser les dimensions reservees vec[35..40] de conditioning[128] pour
-         encoder soundType (Kick, Snare, Hi-Hat, Synth, Vocal, Bass).
-      3. Activer Snare et Hi-Hat dans PluginEditor::updateSoundTypeDropdown().
-  - Critere d'acceptation : generation one-shot Snare et Hi-Hat propre en VST3.
+         encoder soundType (Kick, Snare, Hi-Hat, OpenHat, Tom ; Melodies en V.2).
+      3. Activer Snare, Hi-Hat, OpenHat et Tom dans PluginEditor::updateSoundTypeDropdown().
+  - Critere d'acceptation : generation one-shot propre de ces quatre percussions en VST3.
 
-[A FAIRE] T5.2 — Support Bass, Synth & Vocal One-Shots (Onglet Melodies) [ML/Python + C++/JUCE]
-  - Prerequis : T5.1.
+[A FAIRE] T5.2 — Support Bass, Synth & Vocal One-Shots (Onglet Melodies) [V.2]
+  - Cette fonctionnalite est reportee a la V.2 et ne fait pas partie du perimetre V.1.
+
+[EN COURS] Etape V1.1 — Catalogue de sons aligne [UI Web + C++/JUCE]
+  - Fait : types OpenHat/Tom ajoutes au type TypeScript ; menus Web et JUCE
+    affichent Snare, Hi-Hat, OpenHat, Tom en V.1 et Synth/Vocal/Bass en V.2.
+  - Fait : IDs APVTS existants conserves (OpenHat=7, Tom=8) pour eviter de
+    deplacer les valeurs historiques de Synth/Vocal/Bass.
+  - Limite : seule la generation Kick fonctionne encore ; les nouvelles options
+    restent signalees comme a venir et ne sont pas exposees comme fonctionnelles.
+  - A faire ensuite : moteur one-shot percussif, conditionnement par type,
+    integration des datasets et validation dans le plugin.
+
+[EN COURS] Etape V1.2 — Synthese procedurale des percussions Web
+  - Fait : le prototype Web peut generer localement Snare, Hi-Hat, OpenHat et
+    Tom par synthese bruit/oscillateur avec enveloppe et normalisation, puis
+    ecouter et exporter le rendu via les controles existants.
+  - Limite : synthese algorithmique initiale, sans modele ONNX specialise ;
+    aucun rendu percussif natif C++/VST3 n'est encore implemente.
+  - A faire ensuite : rendre les timbres parametrables, porter le moteur dans
+    C++ et ajouter conditionnement/datasets avant de revendiquer la V1 complete.
   - Actions :
       1. Etendre le verrouillage de tonalite aux octaves C1..C5 pour Bass/Synth/Vocal
          et adapter le pitch-tracking selon la note MIDI jouee dans FL Studio.

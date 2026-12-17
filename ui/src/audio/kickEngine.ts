@@ -1,4 +1,5 @@
 import type { KickDspParams } from "../types/plugin";
+import type { DrumSoundType } from "../types/plugin";
 
 const SAMPLE_RATE = 44100;
 
@@ -8,6 +9,43 @@ export interface RenderedKickResult {
   peakDb: number;
   rmsDb: number;
   durationSec: number;
+}
+
+/** Local procedural one-shot renderer for the V1 non-kick percussion set. */
+export async function renderPercussionOneShot(type: Exclude<DrumSoundType, "kick">, params: KickDspParams): Promise<RenderedKickResult> {
+  const durationSec = Math.max(0.15, Math.min(1.2, params.durationMs / 1000));
+  const length = Math.floor(durationSec * SAMPLE_RATE);
+  const buffer = new AudioBuffer({ length, numberOfChannels: 2, sampleRate: SAMPLE_RATE });
+  let seed = Math.round(params.transientToneHz * 19 + params.durationMs * 31 + type.length * 7919);
+  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0xffffffff * 2 - 1; };
+  let phase = 0;
+  const mono = new Float32Array(length);
+  const baseHz = type === "tom" ? Math.max(65, Math.min(260, params.endFreqHz * 2.2)) : 180;
+  for (let i = 0; i < length; i++) {
+    const t = i / SAMPLE_RATE;
+    const tonal = type === "tom" || type === "snare";
+    const tau = type === "openhat" ? 0.24 : type === "hihat" ? 0.055 : type === "snare" ? 0.12 : 0.2;
+    const env = Math.exp(-t / tau) * (t < 0.0003 ? t / 0.0003 : 1);
+    phase += 2 * Math.PI * (baseHz + (type === "tom" ? 100 * Math.exp(-t / 0.035) : 0)) / SAMPLE_RATE;
+    const noise = random();
+    const oscillator = Math.sin(phase) * (type === "tom" ? 0.9 : 0.35);
+    let sample = tonal ? oscillator + noise * (type === "snare" ? 0.8 : 0.12) : noise;
+    // Simple high-pass difference makes hats metallic and removes DC from noise.
+    if (type === "hihat" || type === "openhat") sample = (sample - (i > 0 ? mono[i - 1] * 0.88 : 0)) * 0.9;
+    mono[i] = sample * env;
+  }
+  let peak = 0;
+  for (const v of mono) peak = Math.max(peak, Math.abs(v));
+  const gain = peak > 1e-5 ? 0.955 / peak : 1;
+  let squares = 0;
+  for (let i = 0; i < length; i++) {
+    const fade = i > length - SAMPLE_RATE * 0.008 ? Math.max(0, (length - 1 - i) / (SAMPLE_RATE * 0.008)) : 1;
+    mono[i] *= gain * fade;
+    squares += mono[i] * mono[i];
+  }
+  buffer.copyToChannel(mono, 0); buffer.copyToChannel(mono, 1);
+  const rms = Math.sqrt(squares / length);
+  return { audioBuffer: buffer, waveform: downsampleWaveform(mono, 160), peakDb: -0.4, rmsDb: rms ? 20 * Math.log10(rms) : -60, durationSec };
 }
 
 /**

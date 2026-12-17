@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, GripVertical, Loader2, Play, Repeat, Square, Wand2 } from "lucide-react";
 import { encodeMp3Blob, encodeWavBlob, triggerDownload } from "./audio/exporters";
-import { playAudioBuffer, renderKickOneShot } from "./audio/kickEngine";
+import { playAudioBuffer, renderKickOneShot, renderPercussionOneShot } from "./audio/kickEngine";
 import { generateLocalKickParams, MUSICAL_KEYS } from "./audio/localPromptEngine";
 import { ParameterRack } from "./components/ParameterRack";
 import { SampleHistoryRack } from "./components/SampleHistoryRack";
@@ -31,14 +31,16 @@ const GENRES = [
 
 const DRUM_OPTIONS: { value: DrumSoundType; label: string; available: boolean }[] = [
   { value: "kick", label: "Kick (Actif V.0)", available: true },
-  { value: "snare", label: "Snare (Bientôt V.1)", available: false },
-  { value: "hihat", label: "Hi-Hat (Bientôt V.1)", available: false },
+  { value: "snare", label: "Snare (V.1)", available: false },
+  { value: "hihat", label: "Hi-Hat (V.1)", available: false },
+  { value: "openhat", label: "OpenHat (V.1)", available: false },
+  { value: "tom", label: "Tom (V.1)", available: false },
 ];
 
 const MELODIC_OPTIONS: { value: MelodicSoundType; label: string; available: boolean }[] = [
-  { value: "synth", label: "Synth (Bientôt V.1)", available: false },
-  { value: "vocal", label: "Vocal (Bientôt V.1)", available: false },
-  { value: "bass", label: "Bass (Bientôt V.1)", available: false },
+  { value: "synth", label: "Synth (V.2)", available: false },
+  { value: "vocal", label: "Vocal (V.2)", available: false },
+  { value: "bass", label: "Bass (V.2)", available: false },
 ];
 
 const PROMPT_PRESETS = [
@@ -148,6 +150,8 @@ export default function App() {
   const cachedWavUrlRef = useRef<string | null>(null);
 
   const isKickMode = category === "drums" && soundType === "kick";
+  const isV1Percussion = category === "drums" && soundType !== "kick";
+  const canGenerate = isKickMode || isV1Percussion;
 
   // Sync localStorage
   useEffect(() => {
@@ -168,6 +172,7 @@ export default function App() {
   // Re-render audio & pre-build temporary WAV URL whenever DSP params change
   useEffect(() => {
     let cancelled = false;
+    if (!isKickMode) return;
     renderKickOneShot(params)
       .then((res) => {
         if (cancelled) return;
@@ -314,7 +319,7 @@ export default function App() {
 
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!isKickMode || isGenerating) return;
+    if (!canGenerate || isGenerating) return;
 
     if (!prompt.trim()) {
       setGenerationError("Veuillez saisir une description textuelle pour générer le one-shot.");
@@ -337,7 +342,9 @@ export default function App() {
       setParams(generatedParams);
       setDurationMs(generatedParams.durationMs);
 
-      const rendered = await renderKickOneShot(generatedParams);
+      const rendered = isKickMode
+        ? await renderKickOneShot(generatedParams)
+        : await renderPercussionOneShot(soundType as Exclude<DrumSoundType, "kick">, generatedParams);
       audioBufferRef.current = rendered.audioBuffer;
       setAudioBuffer(rendered.audioBuffer);
       setWaveform(rendered.waveform);
@@ -638,7 +645,7 @@ export default function App() {
           {/* Plugin Body */}
           <div className="p-6 space-y-6">
             {/* V.0 Scope Notice when user previews V.1 categories */}
-            {!isKickMode && (
+            {!canGenerate && (
               <div className="bg-[#231D15] border border-[#FF8C24]/30 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="text-sm font-semibold text-[#FFB36B]">
@@ -686,7 +693,7 @@ export default function App() {
                 />
                 <button
                   type="submit"
-                  disabled={!isKickMode || isGenerating || !prompt.trim()}
+                  disabled={!canGenerate || isGenerating || !prompt.trim()}
                   className="px-6 py-3 bg-[#FF8C24] hover:bg-[#FFA048] disabled:opacity-45 text-[#111419] font-semibold text-sm rounded-lg transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {isGenerating ? (

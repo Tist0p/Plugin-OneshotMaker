@@ -1,6 +1,6 @@
 {
   "name": "OneShot Forge",
-  "description": "Générateur de one-shots audio assisté par IA pour FL Studio — Prototype V.0 Kick Synth & Export MP3/WAV.",
+  "description": "Générateur de one-shots audio assisté par IA pour FL Studio — V.0 Kick, V.1 percussions (Snare, Hi-Hat, OpenHat, Tom), V.2 Synth/Vocal/Bass.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

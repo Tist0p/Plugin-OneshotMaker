@@ -317,17 +317,19 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
     if (isDrums)
     {
         soundTypeBox.addItem("Kick (Actif V.0)", 1);
-        soundTypeBox.addItem("Snare (Bientot V.1)", 2);
-        soundTypeBox.addItem("Hi-Hat (Bientot V.1)", 3);
+        soundTypeBox.addItem("Snare (V.1, a venir)", 2);
+        soundTypeBox.addItem("Hi-Hat (V.1, a venir)", 3);
+        soundTypeBox.addItem("OpenHat (V.1, a venir)", 7);
+        soundTypeBox.addItem("Tom (V.1, a venir)", 8);
         soundTypeBox.setSelectedId(1, juce::dontSendNotification);
         v0NoticeLabel.setVisible(false);
         generateButton.setEnabled(true);
     }
     else
     {
-        soundTypeBox.addItem("Synth (Bientot V.1)", 4);
-        soundTypeBox.addItem("Vocal (Bientot V.1)", 5);
-        soundTypeBox.addItem("Bass (Bientot V.1)", 6);
+        soundTypeBox.addItem("Synth (V.2)", 4);
+        soundTypeBox.addItem("Vocal (V.2)", 5);
+        soundTypeBox.addItem("Bass (V.2)", 6);
         soundTypeBox.setSelectedId(4, juce::dontSendNotification);
         v0NoticeLabel.setVisible(true);
         generateButton.setEnabled(false);
