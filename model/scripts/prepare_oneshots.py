@@ -173,6 +173,9 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, default=Path("data/manifest.jsonl"))
     args = parser.parse_args()
 
+    if not args.input_dir.exists():
+        raise SystemExit(f"Erreur : dossier introuvable : {args.input_dir}")
+
     args.output_dir.mkdir(parents=True, exist_ok=True)
     args.manifest.parent.mkdir(parents=True, exist_ok=True)
 
@@ -184,6 +187,11 @@ def main() -> None:
         rec = process_file(path, args.output_dir, idx)
         if rec is not None:
             records.append(rec)
+
+    if not records:
+        raise SystemExit(
+            f"Aucun one-shot valide trouvé dans {args.input_dir} ; {args.manifest} conservé intact."
+        )
 
     with args.manifest.open("w", encoding="utf-8") as f:
         for rec in records:

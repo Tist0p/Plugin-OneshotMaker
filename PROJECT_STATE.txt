@@ -677,6 +677,16 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       dans PromptConditioner, support textSession ONNX (oneshot_text_encoder_int8.onnx)
       dans OnnxAudioEngine, et nouveaux tests unitaires dans EngineTests.cpp.
   - Verifications sandbox : python3 -m py_compile OK, npm run lint & npm run build OK.
-  - Reste a executer en local (Zed) : entrainement GAN + export dual INT8 +
-    cmake --build build-onnx && ctest.
+  - Verification locale Zed (Etape 13) :
+      * Encodeur texte entraine (Loss 2.7174 -> 1.0820) et exporte :
+        oneshot_text_encoder_int8.onnx OK en 1.17 ms CPU (Norme L2=1.0000).
+      * build-onnx (ONNX Runtime 1.32.0) compile avec Standalone + VST3
+        (~/.vst3/OneShot Forge.vst3) et ctest -> 100 % OK (0.17s).
+      * Correctifs ajoutes : protection contre l'ecrasement de manifest.jsonl
+        dans prepare_oneshots.py, opset_version=18 dans export_onnx.py et
+        suppression des warnings -Wsign-conversion dans PromptConditioner.cpp.
+  - Reste a executer en local (Zed) : relancer generate_synthetic_seed_dataset.py
+    (ou prepare_oneshots.py sur un vrai dossier), puis train_kick_model.py
+    --arch gan et export_onnx.py pour remplacer l'ancien modele compact par le
+    generateur GAN.
 ================================================================================

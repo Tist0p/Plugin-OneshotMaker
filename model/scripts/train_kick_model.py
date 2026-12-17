@@ -317,6 +317,10 @@ def main() -> None:
         device=device,
         augment=not args.no_augment,
     )
+    if len(dataset) == 0:
+        raise SystemExit(
+            f"Erreur : {args.manifest} est vide. Lancez d'abord generate_synthetic_seed_dataset.py ou prepare_oneshots.py."
+        )
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=False)
 
     if args.arch == "compact":

@@ -54,7 +54,7 @@ def export_audio_generator(ckpt_path: Path, out_dir: Path, arch_override: str = 
             "conditioning": {0: "batch"},
             "waveform": {0: "batch"},
         },
-        opset_version=17,
+        opset_version=18,
     )
 
     quantize_dynamic(
@@ -89,7 +89,7 @@ def export_text_encoder(text_ckpt_path: Path, out_dir: Path) -> Path:
             "attention_mask": {0: "batch"},
             "text_embedding": {0: "batch"},
         },
-        opset_version=17,
+        opset_version=18,
     )
 
     quantize_dynamic(

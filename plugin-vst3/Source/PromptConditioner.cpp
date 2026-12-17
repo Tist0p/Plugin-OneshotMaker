@@ -103,9 +103,9 @@ bool containsAny(const std::string& text, std::initializer_list<const char*> wor
 uint32_t fnv1a32(const std::string& text)
 {
     uint32_t h = 2166136261u;
-    for (unsigned char b : text)
+    for (char ch : text)
     {
-        h ^= static_cast<uint32_t>(b);
+        h ^= static_cast<uint32_t>(static_cast<unsigned char>(ch));
         h *= 16777619u;
     }
     return h;
@@ -115,11 +115,12 @@ std::vector<std::string> extractAlnumWords(const std::string& norm)
 {
     std::vector<std::string> words;
     std::string cur;
-    for (unsigned char c : norm)
+    for (char ch : norm)
     {
+        const auto c = static_cast<unsigned char>(ch);
         if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
         {
-            cur.push_back(static_cast<char>(c));
+            cur.push_back(ch);
         }
         else if (!cur.empty())
         {
