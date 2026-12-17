@@ -33,10 +33,13 @@ public:
     ~OnnxAudioEngine();
 
     bool loadModel(const juce::File& onnxModelFile);
+    bool loadTextEncoderModel(const juce::File& onnxTextEncoderFile);
     bool autoDiscoverDefaultModel();
     void unloadModel();
     bool isModelLoaded() const noexcept { return modelLoaded; }
+    bool isTextEncoderLoaded() const noexcept { return textEncoderLoaded; }
     juce::String getLoadedModelName() const { return loadedModelName; }
+    juce::String getLoadedTextEncoderName() const { return loadedTextEncoderName; }
 
     /**
      * Génère un kick one-shot stéréo 44.1 kHz :
@@ -78,7 +81,9 @@ private:
     std::unique_ptr<Impl> pImpl;
 
     bool modelLoaded = false;
+    bool textEncoderLoaded = false;
     juce::String loadedModelName;
+    juce::String loadedTextEncoderName;
     static constexpr double kSampleRate = 44100.0;
 
     bool runOnnxInference(const juce::String& prompt,

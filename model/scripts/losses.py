@@ -1,7 +1,9 @@
 """
-Pertes audio perceptuelles pour la synthèse de one-shots percutants :
-- Multi-Resolution STFT Loss (préserve les transitoires rapides et la définition spectrale)
-- Sub-Bass Energy Loss (assure la tenue et la propreté du corps sous 100 Hz)
+Pertes audio perceptuelles et adversariales pour la synthèse GAN de one-shots :
+- Multi-Resolution STFT Loss (transitoires rapides + définition spectrale)
+- Sub-Bass Energy Loss (stabilité et précision harmonique 30–120 Hz)
+- Multi-Window Envelope Loss (tenue temporelle / tail decay)
+- Pertes LSGAN + Feature Matching + Régularisation de diversité latente
 """
 
 from __future__ import annotations
@@ -50,6 +52,7 @@ class MultiResolutionSTFTLoss(nn.Module):
     def __init__(self) -> None:
         super().__init__()
         configs = [
+            (256, 64, 256),
             (512, 128, 512),
             (1024, 256, 1024),
             (2048, 512, 2048),
@@ -63,3 +66,80 @@ class MultiResolutionSTFTLoss(nn.Module):
         for loss_fn in self.losses:
             total = total + loss_fn(pred, target)
         return total / len(self.losses)
+
+
+class SubBassEnergyLoss(nn.Module):
+    """Compare le spectre basse fréquence (25–140 Hz) pour stabiliser le corps du kick."""
+
+    def __init__(self, sample_rate: int = 44100, n_fft: int = 8192) -> None:
+        super().__init__()
+        self.n_fft = n_fft
+        freqs = torch.fft.rfftfreq(n_fft, d=1.0 / sample_rate)
+        self.register_buffer("sub_mask", (freqs >= 25.0) & (freqs <= 140.0), persistent=False)
+
+    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        seg_len = min(pred.shape[-1], self.n_fft)
+        p_fft = torch.abs(torch.fft.rfft(pred[:, :seg_len], n=self.n_fft))[:, self.sub_mask]
+        t_fft = torch.abs(torch.fft.rfft(target[:, :seg_len], n=self.n_fft))[:, self.sub_mask]
+        return F.l1_loss(torch.log1p(p_fft), torch.log1p(t_fft))
+
+
+class EnvelopeLoss(nn.Module):
+    """Préserve l'attaque initiale et la courbe de relâchement (tight vs boomy)."""
+
+    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        loss = torch.tensor(0.0, device=pred.device)
+        for k_size in (220, 1100):  # ~5 ms et ~25 ms @ 44.1 kHz
+            p_env = F.avg_pool1d(pred.abs().unsqueeze(1), kernel_size=k_size, stride=k_size // 2)
+            t_env = F.avg_pool1d(target.abs().unsqueeze(1), kernel_size=k_size, stride=k_size // 2)
+            loss = loss + F.l1_loss(p_env, t_env)
+        return 0.5 * loss
+
+
+def discriminator_adversarial_loss(
+    disc_real_outputs: list[torch.Tensor],
+    disc_generated_outputs: list[torch.Tensor],
+) -> torch.Tensor:
+    loss = torch.tensor(0.0, device=disc_real_outputs[0].device)
+    for dr, dg in zip(disc_real_outputs, disc_generated_outputs):
+        r_loss = torch.mean((1.0 - dr) ** 2)
+        g_loss = torch.mean(dg ** 2)
+        loss = loss + (r_loss + g_loss)
+    return loss / max(1, len(disc_real_outputs))
+
+
+def generator_adversarial_loss(disc_outputs: list[torch.Tensor]) -> torch.Tensor:
+    loss = torch.tensor(0.0, device=disc_outputs[0].device)
+    for dg in disc_outputs:
+        loss = loss + torch.mean((1.0 - dg) ** 2)
+    return loss / max(1, len(disc_outputs))
+
+
+def feature_matching_loss(
+    fmap_real: list[list[torch.Tensor]],
+    fmap_gen: list[list[torch.Tensor]],
+) -> torch.Tensor:
+    loss = torch.tensor(0.0, device=fmap_gen[0][0].device)
+    count = 0
+    for dr_feats, dg_feats in zip(fmap_real, fmap_gen):
+        for r_f, g_f in zip(dr_feats, dg_feats):
+            loss = loss + F.l1_loss(g_f, r_f.detach())
+            count += 1
+    return loss / max(1, count)
+
+
+def latent_diversity_loss(
+    wav_a: torch.Tensor,
+    wav_b: torch.Tensor,
+    z_a: torch.Tensor,
+    z_b: torch.Tensor,
+    target_ratio: float = 0.08,
+) -> torch.Tensor:
+    """
+    Empêche l'effondrement modal sur latent_z : pénalise si deux graines distinctes
+    produisent exactement le même signal pour un même prompt.
+    """
+    wav_diff = torch.mean(torch.abs(wav_a - wav_b), dim=-1)
+    z_dist = torch.mean(torch.abs(z_a - z_b), dim=-1).clamp_min(1e-4)
+    ratio = wav_diff / z_dist
+    return torch.mean(F.relu(target_ratio - ratio))

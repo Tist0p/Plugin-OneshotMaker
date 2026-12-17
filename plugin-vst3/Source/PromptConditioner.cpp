@@ -1,6 +1,7 @@
 #include "PromptConditioner.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <regex>
 
 namespace
@@ -34,6 +35,7 @@ const std::vector<juce::String> kGenres = {
     "Rock / Acoustique"
 };
 
+// Slots [11..34] : 24 groupes historiques préservés
 const std::array<std::vector<const char*>, 24> kKeywordGroups = {{
     { "sec", "tight", "dry" },
     { "court", "short", "snappy" },
@@ -61,6 +63,33 @@ const std::array<std::vector<const char*>, 24> kKeywordGroups = {{
     { "chaud", "warm" }
 }};
 
+// Slots [41..63] : 23 groupes FR/EN enrichis (alignés avec prompt_conditioning.py)
+const std::array<std::vector<const char*>, 23> kExtendedKeywordGroups = {{
+    { "909", "tr909", "tr-909" },
+    { "707", "606", "linn", "drum machine", "boite a rythme" },
+    { "rumble", "warehouse", "berlin", "berliner", "reverb tail" },
+    { "gabber", "uptempo", "piep", "terror", "hardcore" },
+    { "acoustique", "acoustic", "live", "batterie", "real", "naturel" },
+    { "creux", "hollow", "tubular", "tube" },
+    { "bois", "woody", "wood", "boise" },
+    { "metallique", "metallic", "metal", "clank" },
+    { "vinyl", "vinyle", "dusty", "poussiere", "crackle" },
+    { "compresse", "compressed", "squash", "limite", "brickwall", "slam" },
+    { "snap", "claquant", "transient", "transitoire", "percussif" },
+    { "acid", "acide", "303", "reso", "resonant" },
+    { "glide", "pitch bend", "glissando", "slide" },
+    { "octave", "sub-octave", "harmonie", "harmonique" },
+    { "filtre", "filtered", "lowpass", "etouffe", "sombre", "dark" },
+    { "brillant", "bright", "airy", "aere", "ouvert", "open" },
+    { "psytrance", "rolling", "gallop", "trippy" },
+    { "ukg", "garage", "2-step", "2step" },
+    { "jungle", "breakbeat", "amen", "break" },
+    { "minimal", "micro", "hypnotic", "hypnotique" },
+    { "layered", "layer", "empile", "stack", "epais", "thick" },
+    { "modern", "moderne", "edm", "festival", "stadium" },
+    { "club ready", "studio", "mastered", "mix ready", "pro" }
+}};
+
 bool containsAny(const std::string& text, std::initializer_list<const char*> words)
 {
     for (const auto* w : words)
@@ -69,6 +98,38 @@ bool containsAny(const std::string& text, std::initializer_list<const char*> wor
             return true;
     }
     return false;
+}
+
+uint32_t fnv1a32(const std::string& text)
+{
+    uint32_t h = 2166136261u;
+    for (unsigned char b : text)
+    {
+        h ^= static_cast<uint32_t>(b);
+        h *= 16777619u;
+    }
+    return h;
+}
+
+std::vector<std::string> extractAlnumWords(const std::string& norm)
+{
+    std::vector<std::string> words;
+    std::string cur;
+    for (unsigned char c : norm)
+    {
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+        {
+            cur.push_back(static_cast<char>(c));
+        }
+        else if (!cur.empty())
+        {
+            words.push_back(std::move(cur));
+            cur.clear();
+        }
+    }
+    if (!cur.empty())
+        words.push_back(std::move(cur));
+    return words;
 }
 } // namespace
 
@@ -201,12 +262,59 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
         p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 9500.0);
         cues.add("saturation forte");
     }
-    if (containsAny(text, { "lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape" }))
+    if (containsAny(text, { "lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty" }))
     {
         p.driveAmount = juce::jlimit(0.0, 0.55, juce::jmax(p.driveAmount, 0.26));
         p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 2400.0);
         p.transientToneHz = juce::jmin(p.transientToneHz, 1900.0);
         cues.add("chaleur analogique");
+    }
+    if (containsAny(text, { "909", "tr909", "tr-909" }))
+    {
+        p.startFreqHz = juce::jlimit(110.0, 460.0, juce::jmax(p.startFreqHz, 250.0));
+        p.pitchDecayMs = juce::jlimit(14, 160, juce::jmin(p.pitchDecayMs, 42));
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.5);
+        cues.add("caractere 909");
+    }
+    if (containsAny(text, { "rumble", "warehouse", "berlin", "berliner" }))
+    {
+        p.bodyDecayMs = juce::jmax(p.bodyDecayMs, static_cast<int>(p.durationMs * 0.85));
+        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.22);
+        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.16);
+        p.tailShape = TailShape::Boomy;
+        cues.add("rumble warehouse");
+    }
+    if (containsAny(text, { "gabber", "uptempo", "piep", "terror", "hardcore" }))
+    {
+        p.startFreqHz = juce::jlimit(110.0, 460.0, juce::jmax(p.startFreqHz, 380.0));
+        p.driveAmount = juce::jlimit(0.0, 1.0, juce::jmax(p.driveAmount, 0.88));
+        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 13000.0);
+        p.tailShape = TailShape::Gated;
+        cues.add("distorsion gabber");
+    }
+    if (containsAny(text, { "bois", "woody", "wood", "boise", "creux", "hollow" }))
+    {
+        p.transientToneHz = juce::jlimit(900.0, 6500.0, juce::jmin(p.transientToneHz, 1650.0));
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.4);
+        cues.add("resonance bois/creuse");
+    }
+    if (containsAny(text, { "compresse", "compressed", "squash", "slam", "brickwall", "snap" }))
+    {
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.8);
+        p.transientClickGain = juce::jlimit(0.0, 1.0, p.transientClickGain + 0.16);
+        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.14);
+        cues.add("compression punchy");
+    }
+    if (containsAny(text, { "filtre", "filtered", "etouffe", "sombre", "dark" }))
+    {
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1800.0);
+        cues.add("filtre sombre");
+    }
+    if (containsAny(text, { "brillant", "bright", "airy", "ouvert", "open" }))
+    {
+        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 12000.0);
+        p.transientToneHz = juce::jlimit(900.0, 6500.0, p.transientToneHz + 800.0);
+        cues.add("brillance ouverte");
     }
 
     // Détection explicite d'une fréquence en Hz dans le prompt (ex: "48Hz")
@@ -248,10 +356,96 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     return p;
 }
 
-std::array<float, 128> PromptConditioner::encodeConditioningVector(const juce::String& prompt,
-                                                                   const juce::String& genre,
-                                                                   int durationMs,
-                                                                   double lockedSubHz)
+TextTokenBatch PromptConditioner::tokenizePromptForTextEncoder(const juce::String& prompt,
+                                                               const juce::String& genre)
+{
+    TextTokenBatch batch;
+    batch.tokenIds.fill(0);
+    batch.attentionMask.fill(0.0f);
+
+    const std::string combined = normalizeAsciiLower((genre + " " + prompt).trim()).toStdString();
+    const auto words = extractAlnumWords(combined);
+
+    std::vector<int64_t> tokens;
+    tokens.reserve(kMaxTextTokens);
+    tokens.push_back(1); // CLS
+
+    const uint32_t span = static_cast<uint32_t>(kTextVocabSize - 2);
+    for (const auto& w : words)
+    {
+        if (tokens.size() >= kMaxTextTokens)
+            break;
+        tokens.push_back(static_cast<int64_t>(2u + (fnv1a32("w:" + w) % span)));
+
+        if (w.size() >= 3)
+        {
+            const size_t maxGrams = std::min<size_t>(w.size() - 2, 4);
+            for (size_t i = 0; i < maxGrams; ++i)
+            {
+                if (tokens.size() >= kMaxTextTokens)
+                    break;
+                tokens.push_back(static_cast<int64_t>(2u + (fnv1a32("g:" + w.substr(i, 3)) % span)));
+            }
+        }
+    }
+
+    const size_t count = std::min(tokens.size(), kMaxTextTokens);
+    for (size_t i = 0; i < count; ++i)
+    {
+        batch.tokenIds[i] = tokens[i];
+        batch.attentionMask[i] = 1.0f;
+    }
+    return batch;
+}
+
+std::array<float, PromptConditioner::kTextEmbedDim> PromptConditioner::computeFallbackTextEmbedding(
+    const std::array<int64_t, kMaxTextTokens>& tokenIds)
+{
+    std::array<float, kTextEmbedDim> emb {};
+    emb.fill(0.0f);
+
+    bool hasContent = false;
+    for (int64_t rawTid : tokenIds)
+    {
+        if (rawTid <= 1)
+            continue;
+        hasContent = true;
+        const uint32_t tid = static_cast<uint32_t>(rawTid);
+        for (size_t d = 0; d < kTextEmbedDim; ++d)
+        {
+            uint32_t s = tid * 747796405u + static_cast<uint32_t>(d) * 2891336453u + 1u;
+            s ^= (s >> 16);
+            s *= 2246822519u;
+            s ^= (s >> 13);
+            const float proj = (static_cast<float>(s & 0xFFFFu) / 32767.5f) - 1.0f;
+            emb[d] += proj;
+        }
+    }
+
+    if (!hasContent)
+    {
+        emb[0] = 1.0f;
+        return emb;
+    }
+
+    float sqSum = 0.0f;
+    for (float v : emb)
+        sqSum += v * v;
+    const float norm = std::sqrt(sqSum);
+    if (norm > 1e-6f)
+    {
+        for (float& v : emb)
+            v /= norm;
+    }
+    return emb;
+}
+
+std::array<float, 128> PromptConditioner::encodeConditioningVector(
+    const juce::String& prompt,
+    const juce::String& genre,
+    int durationMs,
+    double lockedSubHz,
+    const std::array<float, kTextEmbedDim>* textEmbeddingOverride)
 {
     std::array<float, 128> vec {};
     vec.fill(0.0f);
@@ -284,6 +478,42 @@ std::array<float, 128> PromptConditioner::encodeConditioningVector(const juce::S
             }
         }
     }
+
+    // Slots [35..40] réservés pour V.1 soundType (0.0 en V.0 Kick)
+    for (size_t i = 0; i < kExtendedKeywordGroups.size(); ++i)
+    {
+        for (const char* kw : kExtendedKeywordGroups[i])
+        {
+            if (normPrompt.find(kw) != std::string::npos)
+            {
+                vec[41 + i] = 1.0f;
+                break;
+            }
+        }
+    }
+
+    std::array<float, kTextEmbedDim> emb {};
+    if (textEmbeddingOverride != nullptr)
+    {
+        emb = *textEmbeddingOverride;
+        float sqSum = 0.0f;
+        for (float v : emb)
+            sqSum += v * v;
+        const float norm = std::sqrt(sqSum);
+        if (norm > 1e-6f)
+        {
+            for (float& v : emb)
+                v /= norm;
+        }
+    }
+    else
+    {
+        const auto tokens = tokenizePromptForTextEncoder(prompt, genre);
+        emb = computeFallbackTextEmbedding(tokens.tokenIds);
+    }
+
+    for (size_t i = 0; i < kTextEmbedDim; ++i)
+        vec[64 + i] = emb[i];
 
     return vec;
 }

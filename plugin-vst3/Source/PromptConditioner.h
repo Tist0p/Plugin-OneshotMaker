@@ -2,6 +2,7 @@
 
 #include <juce_core/juce_core.h>
 #include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -39,9 +40,20 @@ struct KickDspParams
     juce::String notes;
 };
 
+struct TextTokenBatch
+{
+    static constexpr size_t kMaxTokens = 48;
+    std::array<int64_t, kMaxTokens> tokenIds {};
+    std::array<float, kMaxTokens> attentionMask {};
+};
+
 class PromptConditioner
 {
 public:
+    static constexpr size_t kMaxTextTokens = TextTokenBatch::kMaxTokens;
+    static constexpr size_t kTextVocabSize = 8192;
+    static constexpr size_t kTextEmbedDim = 64;
+
     static const std::vector<MusicalKeyDef>& getMusicalKeys();
     static const std::vector<juce::String>& getGenres();
 
@@ -55,13 +67,29 @@ public:
                                           int lockedKeyIndex);
 
     /**
-     * Encode exactement le même vecteur float32[128] que model/scripts/prompt_conditioning.py
-     * pour alimenter l'entrée "conditioning" du modèle ONNX.
+     * Tokeniseur déterministe pur C++17 (identique à model/scripts/prompt_conditioning.py)
+     * pour alimenter l'encodeur texte ONNX léger sans bibliothèque externe.
      */
-    static std::array<float, 128> encodeConditioningVector(const juce::String& prompt,
-                                                           const juce::String& genre,
-                                                           int durationMs,
-                                                           double lockedSubHz);
+    static TextTokenBatch tokenizePromptForTextEncoder(const juce::String& prompt,
+                                                       const juce::String& genre);
+
+    /**
+     * Embedding de repli déterministe 64-D (normalisé L2) utilisé si
+     * oneshot_text_encoder_int8.onnx n'est pas chargé.
+     */
+    static std::array<float, kTextEmbedDim> computeFallbackTextEmbedding(
+        const std::array<int64_t, kMaxTextTokens>& tokenIds);
+
+    /**
+     * Encode exactement le même vecteur float32[128] que model/scripts/prompt_conditioning.py
+     * pour alimenter l'entrée "conditioning" du modèle ONNX audio.
+     */
+    static std::array<float, 128> encodeConditioningVector(
+        const juce::String& prompt,
+        const juce::String& genre,
+        int durationMs,
+        double lockedSubHz,
+        const std::array<float, kTextEmbedDim>* textEmbeddingOverride = nullptr);
 
     static juce::String normalizeAsciiLower(const juce::String& input);
 };

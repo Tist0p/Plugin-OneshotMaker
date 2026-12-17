@@ -18,15 +18,30 @@ int main()
         assert(g1.tailShape == TailShape::Tight);
     }
 
-    // 2. Test vecteur conditioning[128]
+    // 2. Test vecteur conditioning[128] (historique + slots V.1 + mots-cles T3.2 + embedding 64-D)
     {
         const auto vec = PromptConditioner::encodeConditioningVector(
-            "Kick techno industriel sec et sature", "Techno", 360, 49.0);
+            "Kick 909 techno warehouse rumble industriel sec et sature", "Techno", 360, 49.0);
         assert(std::abs(vec[0] - 0.30f) < 0.001f); // 360 / 1200
         assert(vec[2] == 1.0f);                   // Techno one-hot
         assert(vec[11] == 1.0f);                  // "sec"
         assert(vec[29] == 1.0f);                  // "sature"
         assert(vec[30] == 1.0f);                  // "industriel"
+        for (size_t s = 35; s <= 40; ++s)
+            assert(vec[s] == 0.0f);               // slots reserves V.1 intacts
+        assert(vec[41] == 1.0f);                  // "909"
+        assert(vec[43] == 1.0f);                  // "rumble" / "warehouse"
+
+        float embSqNorm = 0.0f;
+        for (size_t s = 64; s < 128; ++s)
+            embSqNorm += vec[s] * vec[s];
+        assert(std::abs(embSqNorm - 1.0f) < 0.002f); // embedding 64-D normalise L2
+
+        const auto tokA = PromptConditioner::tokenizePromptForTextEncoder("Kick 909 rumble", "Techno");
+        const auto tokB = PromptConditioner::tokenizePromptForTextEncoder("kick 909 rumble", "Techno");
+        assert(tokA.tokenIds[0] == 1);
+        assert(tokA.tokenIds == tokB.tokenIds);
+        assert(tokA.attentionMask == tokB.attentionMask);
     }
 
     // 3. Test synthese audio & export WAV temporaire

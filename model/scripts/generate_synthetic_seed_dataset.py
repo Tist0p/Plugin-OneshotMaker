@@ -21,11 +21,14 @@ FIXED_SAMPLES = int(1.20 * SAMPLE_RATE)
 KEY_FREQS = [32.70, 34.65, 36.71, 38.89, 41.20, 43.65, 46.25, 49.00, 51.91, 55.00, 58.27, 61.74, 65.41]
 
 PROMPT_RECIPES = [
-    ("kick sec et precis avec attaque claquante", 0.55, 0.30, 0.55, 250.0, 28.0),
-    ("kick gras et profond style 808 boomy", 0.85, 0.22, 0.25, 170.0, 56.0),
-    ("kick industriel sature et agressif raw", 0.78, 0.82, 0.75, 360.0, 68.0),
-    ("kick chaud lo-fi vintage analogique doux", 0.65, 0.32, 0.18, 165.0, 34.0),
-    ("kick club punchy attaque tranchante", 0.68, 0.35, 0.62, 275.0, 36.0),
+    ("kick sec et precis avec attaque claquante snap", 0.55, 0.30, 0.55, 250.0, 28.0),
+    ("kick gras et profond style 808 boomy sub", 0.85, 0.22, 0.25, 170.0, 56.0),
+    ("kick industriel sature et agressif raw compresse", 0.78, 0.82, 0.75, 360.0, 68.0),
+    ("kick chaud lo-fi vintage analogique doux vinyl", 0.65, 0.32, 0.18, 165.0, 34.0),
+    ("kick club punchy 909 attaque tranchante studio", 0.68, 0.35, 0.62, 275.0, 36.0),
+    ("kick techno warehouse rumble profond et sombre", 0.84, 0.48, 0.42, 230.0, 48.0),
+    ("kick gabber hardcore uptempo distordu brillant", 0.80, 0.92, 0.82, 410.0, 74.0),
+    ("kick acoustique bois creux naturel et propre", 0.58, 0.12, 0.48, 195.0, 24.0),
 ]
 
 

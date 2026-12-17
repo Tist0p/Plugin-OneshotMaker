@@ -1,6 +1,7 @@
 """
-Export du modèle PyTorch vers ONNX + quantification dynamique INT8 pour exécution
-locale ultra-rapide dans le plugin VST3 C++ via ONNX Runtime.
+Export des modèles PyTorch vers ONNX + quantification dynamique INT8 :
+1. Générateur audio GAN (oneshot_kick_int8.onnx)
+2. Encodeur texte léger (oneshot_text_encoder_int8.onnx, si présent)
 """
 
 from __future__ import annotations
@@ -9,22 +10,34 @@ import argparse
 from pathlib import Path
 import torch
 from onnxruntime.quantization import QuantType, quantize_dynamic
-from train_kick_model import CompactKickGenerator
+
+from prompt_conditioning import MAX_TEXT_TOKENS
+from text_encoder import LightweightPromptTextEncoder
+from train_kick_model import CompactKickGenerator, StudioKickGANGenerator
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Export & quantification ONNX")
-    parser.add_argument("--ckpt", type=Path, default=Path("checkpoints/kick_gen.pt"))
-    parser.add_argument("--out-dir", type=Path, default=Path("exported"))
-    args = parser.parse_args()
+def export_audio_generator(ckpt_path: Path, out_dir: Path, arch_override: str = "auto") -> Path:
+    fp32_path = out_dir / "oneshot_kick_fp32.onnx"
+    int8_path = out_dir / "oneshot_kick_int8.onnx"
 
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    fp32_path = args.out_dir / "oneshot_kick_fp32.onnx"
-    int8_path = args.out_dir / "oneshot_kick_int8.onnx"
+    arch = arch_override
+    state_dict = None
+    if ckpt_path.exists():
+        loaded = torch.load(ckpt_path, map_location="cpu")
+        if isinstance(loaded, dict) and "state_dict" in loaded:
+            state_dict = loaded["state_dict"]
+            if arch == "auto":
+                arch = loaded.get("arch", "gan_mrf_film")
+        else:
+            state_dict = loaded
+            if arch == "auto":
+                arch = "compact"
+    elif arch == "auto":
+        arch = "gan_mrf_film"
 
-    model = CompactKickGenerator()
-    if args.ckpt.exists():
-        model.load_state_dict(torch.load(args.ckpt, map_location="cpu"))
+    model = CompactKickGenerator() if arch == "compact" else StudioKickGANGenerator()
+    if state_dict is not None:
+        model.load_state_dict(state_dict)
     model.eval()
 
     dummy_z = torch.randn(1, 64)
@@ -49,8 +62,63 @@ def main() -> None:
         model_output=str(int8_path),
         weight_type=QuantType.QInt8,
     )
+    print(f"Export ONNX audio ({arch}) terminé : {int8_path}")
+    return int8_path
 
-    print(f"Export ONNX terminé : {int8_path}")
+
+def export_text_encoder(text_ckpt_path: Path, out_dir: Path) -> Path:
+    fp32_path = out_dir / "oneshot_text_encoder_fp32.onnx"
+    int8_path = out_dir / "oneshot_text_encoder_int8.onnx"
+
+    encoder = LightweightPromptTextEncoder()
+    if text_ckpt_path.exists():
+        encoder.load_state_dict(torch.load(text_ckpt_path, map_location="cpu"))
+    encoder.eval()
+
+    dummy_ids = torch.ones((1, MAX_TEXT_TOKENS), dtype=torch.long)
+    dummy_mask = torch.ones((1, MAX_TEXT_TOKENS), dtype=torch.float32)
+
+    torch.onnx.export(
+        encoder,
+        (dummy_ids, dummy_mask),
+        fp32_path,
+        input_names=["token_ids", "attention_mask"],
+        output_names=["text_embedding"],
+        dynamic_axes={
+            "token_ids": {0: "batch"},
+            "attention_mask": {0: "batch"},
+            "text_embedding": {0: "batch"},
+        },
+        opset_version=17,
+    )
+
+    quantize_dynamic(
+        model_input=str(fp32_path),
+        model_output=str(int8_path),
+        weight_type=QuantType.QInt8,
+    )
+    print(f"Export ONNX encodeur texte terminé : {int8_path}")
+    return int8_path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Export & quantification ONNX (Audio + Texte)")
+    parser.add_argument("--ckpt", type=Path, default=Path("checkpoints/kick_gen.pt"))
+    parser.add_argument("--text-ckpt", type=Path, default=Path("checkpoints/text_encoder.pt"))
+    parser.add_argument("--arch", choices=("auto", "gan", "compact"), default="auto")
+    parser.add_argument("--out-dir", type=Path, default=Path("exported"))
+    parser.add_argument("--skip-text", action="store_true")
+    args = parser.parse_args()
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    arch_choice = "gan_mrf_film" if args.arch == "gan" else args.arch
+    export_audio_generator(args.ckpt, args.out_dir, arch_override=arch_choice)
+
+    if not args.skip_text and args.text_ckpt.exists():
+        export_text_encoder(args.text_ckpt, args.out_dir)
+    elif not args.skip_text:
+        print(f"Info : {args.text_ckpt} absent, export d'un encodeur texte initialisé pour tests ONNX.")
+        export_text_encoder(args.text_ckpt, args.out_dir)
 
 
 if __name__ == "__main__":

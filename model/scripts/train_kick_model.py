@@ -1,29 +1,74 @@
 """
-Entraînement PyTorch du générateur audio one-shot conditionné avec
-Multi-Resolution STFT Loss + blocs résiduels dilatés Conv1D + encodage
-local partagé avec le plugin C++.
+Entraînement PyTorch du générateur audio one-shot StudioKickGANGenerator :
+- Architecture FiLM + Multi-Receptive-Field Fusion (MRF) inspirée HiFi-GAN
+- Co-entraînement / intégration de l'encodeur texte ONNX léger (64-D)
+- Phase 1 Warmup perceptuel (L1 + MR-STFT + Sub-Bass + Envelope)
+- Phase 2 GAN multi-échelles (MPD + MSD conditionnés + Feature Matching + Diversité latente)
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
+import random
 from pathlib import Path
+import numpy as np
 import soundfile as sf
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
-from losses import MultiResolutionSTFTLoss
+
+from discriminators import MultiPeriodDiscriminator, MultiScaleDiscriminator
+from losses import (
+    EnvelopeLoss,
+    MultiResolutionSTFTLoss,
+    SubBassEnergyLoss,
+    discriminator_adversarial_loss,
+    feature_matching_loss,
+    generator_adversarial_loss,
+    latent_diversity_loss,
+)
 from prompt_conditioning import encode_prompt_conditioning
+from text_encoder import (
+    LightweightPromptTextEncoder,
+    compute_text_embeddings_batch,
+    train_text_encoder,
+)
 
 
 class OneShotKickDataset(Dataset):
-    def __init__(self, manifest_path: Path) -> None:
+    def __init__(
+        self,
+        manifest_path: Path,
+        text_encoder: LightweightPromptTextEncoder | None = None,
+        device: torch.device = torch.device("cpu"),
+        augment: bool = True,
+    ) -> None:
         self.items = [
             json.loads(line)
             for line in manifest_path.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
+        self.augment = augment
+
+        text_embs: np.ndarray | None = None
+        if text_encoder is not None and len(self.items) > 0:
+            prompts = [it.get("prompt", "kick") for it in self.items]
+            genres = [it.get("genre", "Techno") for it in self.items]
+            text_embs = compute_text_embeddings_batch(text_encoder, prompts, genres, device)
+
+        self.conds: list[torch.Tensor] = []
+        for idx, item in enumerate(self.items):
+            emb = text_embs[idx] if text_embs is not None else None
+            cond_np = encode_prompt_conditioning(
+                prompt=item.get("prompt", "kick"),
+                genre=item.get("genre", "Techno"),
+                duration_ms=int(item.get("duration_ms", 380)),
+                locked_sub_hz=float(item.get("sub_hz", 50.0)),
+                text_embedding=emb,
+            )
+            self.conds.append(torch.from_numpy(cond_np))
 
     def __len__(self) -> int:
         return len(self.items)
@@ -32,16 +77,23 @@ class OneShotKickDataset(Dataset):
         item = self.items[idx]
         audio, _ = sf.read(item["file"], dtype="float32")
         waveform = torch.from_numpy(audio)
-        cond_np = encode_prompt_conditioning(
-            prompt=item.get("prompt", "kick"),
-            genre=item.get("genre", "Techno"),
-            duration_ms=int(item.get("duration_ms", 380)),
-            locked_sub_hz=float(item.get("sub_hz", 50.0)),
-        )
-        return waveform, torch.from_numpy(cond_np)
+        if waveform.dim() > 1:
+            waveform = waveform.mean(dim=-1)
+
+        if self.augment:
+            gain = random.uniform(0.84, 1.03)
+            waveform = waveform * gain
+            if random.random() < 0.25:
+                drive = random.uniform(1.05, 1.40)
+                waveform = torch.tanh(waveform * drive) / math.tanh(drive)
+            waveform = torch.clamp(waveform, -1.0, 1.0)
+
+        return waveform, self.conds[idx]
 
 
 class ResidualDilatedBlock(nn.Module):
+    """Bloc résiduel historique conservé pour compatibilité CompactKickGenerator."""
+
     def __init__(self, channels: int, dilation: int) -> None:
         super().__init__()
         self.net = nn.Sequential(
@@ -56,11 +108,7 @@ class ResidualDilatedBlock(nn.Module):
 
 
 class CompactKickGenerator(nn.Module):
-    """
-    Générateur compact avec raffinement résiduel multi-échelle pour l'inférence C++ ONNX.
-    Entrées : latent_z [B, 64] + conditioning [B, 128]
-    Sortie  : waveform [B, 52920] (1.20 s @ 44.1 kHz)
-    """
+    """Générateur V.0 initial (conservé en option --arch compact)."""
 
     def __init__(self, latent_dim: int = 64, cond_dim: int = 128, out_samples: int = 52920) -> None:
         super().__init__()
@@ -84,51 +132,305 @@ class CompactKickGenerator(nn.Module):
 
     def forward(self, z: torch.Tensor, cond: torch.Tensor) -> torch.Tensor:
         x = torch.cat([z, cond], dim=-1)
-        h = self.proj(x).view(-1, 256, 133)
+        h = self.proj(x).view(x.shape[0], 256, 133)
         wav = self.decoder(h).squeeze(1)
         return wav[:, : self.out_samples]
 
 
+class FiLMBlock1d(nn.Module):
+    """Modulation conditionnelle scale/shift par canal empêchant l'effondrement sur latent_z."""
+
+    def __init__(self, channels: int, style_dim: int = 256) -> None:
+        super().__init__()
+        self.gamma_proj = nn.Linear(style_dim, channels)
+        self.beta_proj = nn.Linear(style_dim, channels)
+
+    def forward(self, x: torch.Tensor, style: torch.Tensor) -> torch.Tensor:
+        gamma = self.gamma_proj(style).unsqueeze(-1)
+        beta = self.beta_proj(style).unsqueeze(-1)
+        return x * (1.0 + 0.5 * torch.tanh(gamma)) + 0.5 * beta
+
+
+class ResBlockMRF(nn.Module):
+    """Branche résiduelle dilatée (k, dilations=(1,3,5)) type HiFi-GAN."""
+
+    def __init__(self, channels: int, kernel_size: int, dilations: tuple[int, ...] = (1, 3, 5)) -> None:
+        super().__init__()
+        self.convs1 = nn.ModuleList(
+            [
+                nn.Conv1d(
+                    channels,
+                    channels,
+                    kernel_size,
+                    stride=1,
+                    dilation=d,
+                    padding=((kernel_size - 1) * d) // 2,
+                )
+                for d in dilations
+            ]
+        )
+        self.convs2 = nn.ModuleList(
+            [
+                nn.Conv1d(
+                    channels,
+                    channels,
+                    kernel_size,
+                    stride=1,
+                    dilation=1,
+                    padding=(kernel_size - 1) // 2,
+                )
+                for _ in dilations
+            ]
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        for c1, c2 in zip(self.convs1, self.convs2):
+            xt = torch.nn.functional.leaky_relu(x, 0.1)
+            xt = c1(xt)
+            xt = torch.nn.functional.leaky_relu(xt, 0.1)
+            xt = c2(xt)
+            x = x + xt
+        return x
+
+
+class MRFBlock1d(nn.Module):
+    """Fusion multi-réceptive parallèle (noyaux 3, 7, 11) pour attaques nettes et sub propre."""
+
+    def __init__(self, channels: int, kernels: tuple[int, ...] = (3, 7, 11)) -> None:
+        super().__init__()
+        self.branches = nn.ModuleList([ResBlockMRF(channels, k) for k in kernels])
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = self.branches[0](x)
+        for branch in self.branches[1:]:
+            out = out + branch(x)
+        return out / float(len(self.branches))
+
+
+class StudioKickGANGenerator(nn.Module):
+    """
+    Générateur HiFi-GAN multi-échelles à modulation FiLM pour one-shots haute fidélité.
+    Entrées : latent_z [B, 64] + conditioning [B, 128]
+    Sortie  : waveform [B, 52920] (1.20 s @ 44.1 kHz)
+    """
+
+    def __init__(self, latent_dim: int = 64, cond_dim: int = 128, out_samples: int = 52920) -> None:
+        super().__init__()
+        in_dim = latent_dim + cond_dim
+        style_dim = 256
+
+        self.style_net = nn.Sequential(
+            nn.Linear(in_dim, style_dim),
+            nn.SiLU(),
+            nn.Linear(style_dim, style_dim),
+            nn.SiLU(),
+        )
+        self.init_proj = nn.Sequential(
+            nn.Linear(in_dim, 512),
+            nn.SiLU(),
+            nn.Linear(512, 256 * 133),
+        )
+
+        self.up1 = nn.ConvTranspose1d(256, 128, kernel_size=16, stride=8, padding=4)
+        self.film1 = FiLMBlock1d(128, style_dim)
+        self.mrf1 = MRFBlock1d(128)
+
+        self.up2 = nn.ConvTranspose1d(128, 64, kernel_size=15, stride=5, padding=5)
+        self.film2 = FiLMBlock1d(64, style_dim)
+        self.mrf2 = MRFBlock1d(64)
+
+        self.up3 = nn.ConvTranspose1d(64, 32, kernel_size=15, stride=5, padding=5)
+        self.film3 = FiLMBlock1d(32, style_dim)
+        self.mrf3 = MRFBlock1d(32)
+
+        self.up4 = nn.ConvTranspose1d(32, 16, kernel_size=6, stride=2, padding=2)
+        self.film4 = FiLMBlock1d(16, style_dim)
+        self.mrf4 = MRFBlock1d(16)
+
+        self.conv_post = nn.Sequential(
+            nn.LeakyReLU(0.1),
+            nn.Conv1d(16, 1, kernel_size=7, padding=3),
+            nn.Tanh(),
+        )
+        self.out_samples = out_samples
+
+    def forward(self, z: torch.Tensor, cond: torch.Tensor) -> torch.Tensor:
+        x = torch.cat([z, cond], dim=-1)
+        style = self.style_net(x)
+        h = self.init_proj(x).view(x.shape[0], 256, 133)
+
+        h = self.mrf1(self.film1(self.up1(torch.nn.functional.leaky_relu(h, 0.1)), style))
+        h = self.mrf2(self.film2(self.up2(torch.nn.functional.leaky_relu(h, 0.1)), style))
+        h = self.mrf3(self.film3(self.up3(torch.nn.functional.leaky_relu(h, 0.1)), style))
+        h = self.mrf4(self.film4(self.up4(torch.nn.functional.leaky_relu(h, 0.1)), style))
+
+        wav = self.conv_post(h).squeeze(1)
+        return wav[:, : self.out_samples]
+
+
+def save_generator_checkpoint(model: nn.Module, arch: str, out_ckpt: Path) -> None:
+    out_ckpt.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "arch": arch,
+        "state_dict": model.state_dict(),
+    }
+    torch.save(payload, out_ckpt)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Entraînement local générateur One-Shot")
+    parser = argparse.ArgumentParser(description="Entraînement GAN Multi-Échelles OneShot Forge (T3.2)")
     parser.add_argument("--manifest", type=Path, default=Path("data/manifest.jsonl"))
-    parser.add_argument("--epochs", type=int, default=40)
-    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--arch", choices=("gan", "compact"), default="gan")
+    parser.add_argument("--epochs", type=int, default=60)
+    parser.add_argument("--warmup-epochs", type=int, default=12)
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--lr-g", type=float, default=2e-4)
+    parser.add_argument("--lr-d", type=float, default=2e-4)
+    parser.add_argument("--text-ckpt", type=Path, default=Path("checkpoints/text_encoder.pt"))
+    parser.add_argument("--train-text-encoder", action="store_true", help="Co-entraîne l'encodeur texte avant le GAN")
+    parser.add_argument("--text-epochs", type=int, default=25)
+    parser.add_argument("--no-augment", action="store_true")
     parser.add_argument("--out-ckpt", type=Path, default=Path("checkpoints/kick_gen.pt"))
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    dataset = OneShotKickDataset(args.manifest)
+    print(f"Entraînement sur périphérique : {device} | Architecture : {args.arch}")
+
+    text_encoder: LightweightPromptTextEncoder | None = None
+    if args.train_text_encoder or not args.text_ckpt.exists():
+        print("Préparation / entraînement de l'encodeur texte ONNX léger...")
+        text_encoder = train_text_encoder(
+            manifest_path=args.manifest if args.manifest.exists() else None,
+            out_ckpt=args.text_ckpt,
+            epochs=args.text_epochs,
+            device=device,
+        )
+    elif args.text_ckpt.exists():
+        text_encoder = LightweightPromptTextEncoder().to(device)
+        text_encoder.load_state_dict(torch.load(args.text_ckpt, map_location=device))
+        text_encoder.eval()
+        print(f"Encodeur texte chargé depuis : {args.text_ckpt}")
+
+    dataset = OneShotKickDataset(
+        args.manifest,
+        text_encoder=text_encoder,
+        device=device,
+        augment=not args.no_augment,
+    )
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=False)
 
-    model = CompactKickGenerator().to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=1e-4)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, args.epochs))
+    if args.arch == "compact":
+        gen: nn.Module = CompactKickGenerator().to(device)
+    else:
+        gen = StudioKickGANGenerator().to(device)
 
     l1_loss = nn.L1Loss()
     stft_loss = MultiResolutionSTFTLoss().to(device)
+    sub_loss = SubBassEnergyLoss().to(device)
+    env_loss = EnvelopeLoss().to(device)
+
+    if args.arch == "compact":
+        opt_g = torch.optim.AdamW(gen.parameters(), lr=3e-4, weight_decay=1e-4)
+        sched_g = torch.optim.lr_scheduler.CosineAnnealingLR(opt_g, T_max=max(1, args.epochs))
+        for epoch in range(1, args.epochs + 1):
+            gen.train()
+            total_loss = 0.0
+            for wav, cond in loader:
+                wav, cond = wav.to(device), cond.to(device)
+                z = torch.randn(wav.size(0), 64, device=device)
+                pred = gen(z, cond)
+                loss = l1_loss(pred, wav) + 0.65 * stft_loss(pred, wav) + 0.25 * sub_loss(pred, wav)
+                opt_g.zero_grad()
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(gen.parameters(), 1.0)
+                opt_g.step()
+                total_loss += float(loss.item())
+            sched_g.step()
+            print(f"[Compact] Epoch {epoch}/{args.epochs} - Loss: {total_loss / max(1, len(loader)):.5f}")
+        save_generator_checkpoint(gen, "compact", args.out_ckpt)
+        print(f"Checkpoint sauvegardé : {args.out_ckpt}")
+        return
+
+    mpd = MultiPeriodDiscriminator(cond_dim=128).to(device)
+    msd = MultiScaleDiscriminator(cond_dim=128).to(device)
+
+    opt_g = torch.optim.AdamW(gen.parameters(), lr=args.lr_g, betas=(0.8, 0.99), weight_decay=1e-4)
+    opt_d = torch.optim.AdamW(
+        list(mpd.parameters()) + list(msd.parameters()),
+        lr=args.lr_d,
+        betas=(0.8, 0.99),
+        weight_decay=1e-4,
+    )
+    sched_g = torch.optim.lr_scheduler.CosineAnnealingLR(opt_g, T_max=max(1, args.epochs))
+    sched_d = torch.optim.lr_scheduler.CosineAnnealingLR(opt_d, T_max=max(1, args.epochs))
 
     for epoch in range(1, args.epochs + 1):
-        model.train()
-        total_loss = 0.0
+        gen.train()
+        mpd.train()
+        msd.train()
+        in_warmup = epoch <= args.warmup_epochs
+
+        g_acc, d_acc, recon_acc = 0.0, 0.0, 0.0
         for wav, cond in loader:
             wav, cond = wav.to(device), cond.to(device)
-            z = torch.randn(wav.size(0), 64, device=device)
-            pred = model(z, cond)
+            bsz = wav.size(0)
+            z1 = torch.randn(bsz, 64, device=device)
 
-            loss = l1_loss(pred, wav) + 0.65 * stft_loss(pred, wav)
-            optimizer.zero_grad()
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
-            total_loss += float(loss.item())
+            # 1. Mise à jour des Discriminateurs (après phase warmup)
+            if not in_warmup:
+                with torch.no_grad():
+                    fake_detached = gen(z1, cond)
+                y_df_r, y_df_g, _, _ = mpd(wav, fake_detached, cond)
+                y_ds_r, y_ds_g, _, _ = msd(wav, fake_detached, cond)
+                loss_d = discriminator_adversarial_loss(y_df_r, y_df_g) + discriminator_adversarial_loss(y_ds_r, y_ds_g)
 
-        scheduler.step()
-        print(f"Epoch {epoch}/{args.epochs} - Loss: {total_loss / max(1, len(loader)):.5f}")
+                opt_d.zero_grad()
+                loss_d.backward()
+                torch.nn.utils.clip_grad_norm_(list(mpd.parameters()) + list(msd.parameters()), 1.0)
+                opt_d.step()
+                d_acc += float(loss_d.item())
 
-    args.out_ckpt.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(model.state_dict(), args.out_ckpt)
-    print(f"Checkpoint sauvegardé : {args.out_ckpt}")
+            # 2. Mise à jour du Générateur
+            pred1 = gen(z1, cond)
+            z2 = torch.randn(bsz, 64, device=device)
+            pred2 = gen(z2, cond)
+
+            loss_recon = (
+                2.5 * l1_loss(pred1, wav)
+                + 1.0 * stft_loss(pred1, wav)
+                + 0.45 * sub_loss(pred1, wav)
+                + 0.65 * env_loss(pred1, wav)
+            )
+            loss_div = 0.45 * latent_diversity_loss(pred1, pred2, z1, z2, target_ratio=0.05)
+
+            if in_warmup:
+                loss_g = loss_recon + loss_div
+            else:
+                _, y_df_g, fmap_f_r, fmap_f_g = mpd(wav, pred1, cond)
+                _, y_ds_g, fmap_s_r, fmap_s_g = msd(wav, pred1, cond)
+                loss_adv = generator_adversarial_loss(y_df_g) + generator_adversarial_loss(y_ds_g)
+                loss_fm = 2.0 * (feature_matching_loss(fmap_f_r, fmap_f_g) + feature_matching_loss(fmap_s_r, fmap_s_g))
+                loss_g = loss_recon + loss_adv + loss_fm + loss_div
+
+            opt_g.zero_grad()
+            loss_g.backward()
+            torch.nn.utils.clip_grad_norm_(gen.parameters(), 1.0)
+            opt_g.step()
+
+            g_acc += float(loss_g.item())
+            recon_acc += float(loss_recon.item())
+
+        sched_g.step()
+        sched_d.step()
+        n_batches = max(1, len(loader))
+        phase_tag = "Warmup" if in_warmup else "GAN"
+        print(
+            f"[{phase_tag}] Epoch {epoch}/{args.epochs} | "
+            f"G: {g_acc / n_batches:.4f} | Recon: {recon_acc / n_batches:.4f} | D: {d_acc / n_batches:.4f}"
+        )
+
+    save_generator_checkpoint(gen, "gan_mrf_film", args.out_ckpt)
+    print(f"Checkpoint GAN sauvegardé : {args.out_ckpt}")
 
 
 if __name__ == "__main__":

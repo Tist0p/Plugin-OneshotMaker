@@ -245,11 +245,51 @@ export function generateLocalKickParams(input: {
     lowpassCutoffHz = Math.max(lowpassCutoffHz, 9500);
     detectedCues.push("saturation agressive");
   }
-  if (hasAny(text, ["lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape"])) {
+  if (hasAny(text, ["lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty"])) {
     driveAmount = clamp(Math.max(driveAmount, 0.26), 0, 0.55);
     lowpassCutoffHz = Math.min(lowpassCutoffHz, 2400);
     transientToneHz = Math.min(transientToneHz, 1900);
     detectedCues.push("chaleur analogique / lo-fi");
+  }
+  if (hasAny(text, ["909", "tr909", "tr-909"])) {
+    startFreqHz = clamp(Math.max(startFreqHz, 250), 110, 460);
+    pitchDecayMs = clamp(Math.min(pitchDecayMs, 42), 14, 160);
+    punchBoostDb = clamp(punchBoostDb + 1.5, 0, 9);
+    detectedCues.push("caractère 909");
+  }
+  if (hasAny(text, ["rumble", "warehouse", "berlin", "berliner"])) {
+    bodyDecayMs = Math.max(bodyDecayMs, Math.round(targetDuration * 0.85));
+    subHarmonicBoost = clamp(subHarmonicBoost + 0.22, 0, 1);
+    driveAmount = clamp(driveAmount + 0.16, 0, 1);
+    tailShape = "boomy";
+    detectedCues.push("rumble warehouse");
+  }
+  if (hasAny(text, ["gabber", "uptempo", "piep", "terror", "hardcore"])) {
+    startFreqHz = clamp(Math.max(startFreqHz, 380), 110, 460);
+    driveAmount = clamp(Math.max(driveAmount, 0.88), 0, 1);
+    lowpassCutoffHz = Math.max(lowpassCutoffHz, 13000);
+    tailShape = "gated";
+    detectedCues.push("distorsion gabber/hardcore");
+  }
+  if (hasAny(text, ["bois", "woody", "wood", "boise", "creux", "hollow"])) {
+    transientToneHz = clamp(Math.min(transientToneHz, 1650), 900, 6500);
+    punchBoostDb = clamp(punchBoostDb + 1.4, 0, 9);
+    detectedCues.push("résonance bois / creuse");
+  }
+  if (hasAny(text, ["compresse", "compressed", "squash", "slam", "brickwall", "snap"])) {
+    punchBoostDb = clamp(punchBoostDb + 1.8, 0, 9);
+    transientClickGain = clamp(transientClickGain + 0.16, 0, 1);
+    driveAmount = clamp(driveAmount + 0.14, 0, 1);
+    detectedCues.push("compression punchy");
+  }
+  if (hasAny(text, ["filtre", "filtered", "etouffe", "sombre", "dark"])) {
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, 1800);
+    detectedCues.push("filtre sombre");
+  }
+  if (hasAny(text, ["brillant", "bright", "airy", "ouvert", "open"])) {
+    lowpassCutoffHz = Math.max(lowpassCutoffHz, 12000);
+    transientToneHz = clamp(transientToneHz + 800, 900, 6500);
+    detectedCues.push("brillance ouverte");
   }
 
   // 5. Explicit Hz extraction from prompt (e.g. "50Hz", "48 Hz", "43.65Hz") if key is free

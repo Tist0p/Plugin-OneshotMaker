@@ -1,8 +1,8 @@
 """
 Préparation et nettoyage strict de samples ONE-SHOT pour l'entraînement audio local.
 Exclut automatiquement les boucles (> max_duration_sec), aligne l'attaque transitoire,
-normalise à -0.3 dBFS en 44.1 kHz et génère un manifest JSONL avec fréquence sub
-et tags textuels dérivés des noms de fichiers.
+normalise à -0.3 dBFS en 44.1 kHz, estime la fondamentale sub et auto-annote
+des descripteurs acoustiques FR/EN si les noms de fichiers bruts sont pauvres.
 """
 
 from __future__ import annotations
@@ -22,7 +22,8 @@ TARGET_PEAK_LINEAR = 10 ** (-0.3 / 20.0)
 
 TAG_HINTS = [
     "techno", "trap", "house", "hardstyle", "raw", "dnb", "lofi", "boombap",
-    "808", "sub", "punchy", "tight", "dry", "distorted", "warm", "analog", "click",
+    "808", "909", "sub", "punchy", "tight", "dry", "distorted", "warm", "analog",
+    "click", "rumble", "gabber", "acoustic", "woody", "hollow", "vinyl", "compressed",
 ]
 
 
@@ -43,7 +44,54 @@ def estimate_sub_frequency(y: np.ndarray, sr: int) -> float:
     return round(float(freqs[mask][peak_idx]), 2)
 
 
-def infer_prompt_from_path(src_path: Path) -> tuple[str, str]:
+def infer_acoustic_descriptors(y: np.ndarray, sr: int, duration_sec: float) -> list[str]:
+    """Déduit automatiquement des tags FR/EN à partir des mesures acoustiques du sample."""
+    tags: list[str] = []
+    if len(y) < 512:
+        return tags
+
+    rms = float(np.sqrt(np.mean(y ** 2))) + 1e-7
+    peak = float(np.max(np.abs(y)))
+    crest = peak / rms
+
+    # Attaque / Transitoire
+    attack_len = min(len(y), int(0.018 * sr))
+    attack_rms = float(np.sqrt(np.mean(y[:attack_len] ** 2)))
+    if crest > 5.0 or attack_rms > rms * 1.85:
+        tags.append("punchy")
+        tags.append("snap")
+    else:
+        tags.append("soft")
+
+    # Durée / Enveloppe
+    if duration_sec <= 0.34:
+        tags.append("sec")
+        tags.append("tight")
+    elif duration_sec >= 0.65:
+        tags.append("long")
+        tags.append("boomy")
+
+    # Balance spectrale : Sub (30-90 Hz) vs Haut (2.5-12 kHz)
+    spec = np.abs(np.fft.rfft(y, n=8192))
+    freqs = np.fft.rfftfreq(8192, d=1.0 / sr)
+    total_e = float(np.sum(spec ** 2)) + 1e-9
+    sub_e = float(np.sum(spec[(freqs >= 30.0) & (freqs <= 90.0)] ** 2)) / total_e
+    high_e = float(np.sum(spec[(freqs >= 2500.0) & (freqs <= 12000.0)] ** 2)) / total_e
+
+    if sub_e > 0.48:
+        tags.append("sub")
+        tags.append("profond")
+    if high_e > 0.14:
+        tags.append("sature")
+        tags.append("brillant")
+    elif high_e < 0.025:
+        tags.append("sombre")
+        tags.append("warm")
+
+    return tags
+
+
+def infer_prompt_from_path(src_path: Path, y_trimmed: np.ndarray, duration_sec: float) -> tuple[str, str]:
     lower = " ".join(src_path.parts).lower()
     matched = [t for t in TAG_HINTS if t in lower]
     genre = "Techno"
@@ -51,16 +99,30 @@ def infer_prompt_from_path(src_path: Path) -> tuple[str, str]:
         genre = "Trap / Hip-Hop"
     elif "house" in lower:
         genre = "House"
-    elif any(t in lower for t in ("hardstyle", "raw")):
+    elif any(t in lower for t in ("hardstyle", "raw", "gabber")):
         genre = "Hardstyle / Raw"
+    elif any(t in lower for t in ("dnb", "drum", "jungle")):
+        genre = "Drum & Bass"
+    elif any(t in lower for t in ("afro", "dancehall")):
+        genre = "Afro / Dancehall"
     elif any(t in lower for t in ("lofi", "boombap")):
         genre = "Boom Bap / Lo-Fi"
+    elif any(t in lower for t in ("edm", "bigroom")):
+        genre = "EDM / Big Room"
+    elif any(t in lower for t in ("rock", "acoustic")):
+        genre = "Rock / Acoustique"
 
-    prompt = " ".join(matched) if matched else "kick one-shot punchy"
+    acoustic_tags = infer_acoustic_descriptors(y_trimmed, TARGET_SR, duration_sec)
+    combined_tags: list[str] = []
+    for t in ["kick"] + matched + acoustic_tags:
+        if t not in combined_tags:
+            combined_tags.append(t)
+
+    prompt = " ".join(combined_tags) if combined_tags else "kick one-shot punchy"
     return prompt, genre
 
 
-def process_file(src_path: Path, out_dir: Path) -> dict | None:
+def process_file(src_path: Path, out_dir: Path, idx: int) -> dict | None:
     try:
         y, _ = librosa.load(src_path, sr=TARGET_SR, mono=True)
     except Exception:
@@ -87,11 +149,11 @@ def process_file(src_path: Path, out_dir: Path) -> dict | None:
     else:
         y_fixed = y_norm[:target_samples]
 
-    out_path = out_dir / f"{src_path.stem}.wav"
+    out_path = out_dir / f"{idx:05d}_{src_path.stem}.wav"
     sf.write(out_path, y_fixed.astype(np.float32), TARGET_SR, subtype="PCM_24")
 
     sub_hz = estimate_sub_frequency(y_trimmed, TARGET_SR)
-    prompt, genre = infer_prompt_from_path(src_path)
+    prompt, genre = infer_prompt_from_path(src_path, y_trimmed, duration_sec)
     return {
         "file": str(out_path),
         "source_name": src_path.name,
@@ -115,11 +177,11 @@ def main() -> None:
     args.manifest.parent.mkdir(parents=True, exist_ok=True)
 
     exts = {".wav", ".aif", ".aiff", ".flac", ".mp3"}
-    files = [p for p in args.input_dir.rglob("*") if p.suffix.lower() in exts]
+    files = sorted(p for p in args.input_dir.rglob("*") if p.suffix.lower() in exts)
 
     records = []
-    for path in tqdm(files, desc="Traitement one-shots"):
-        rec = process_file(path, args.output_dir)
+    for idx, path in enumerate(tqdm(files, desc="Traitement one-shots")):
+        rec = process_file(path, args.output_dir, idx)
         if rec is not None:
             records.append(rec)
 

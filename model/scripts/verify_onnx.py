@@ -1,6 +1,8 @@
 """
-Vérification hors-ligne du modèle ONNX exporté : vérifie les dimensions des tenseurs,
-mesure la latence d'inférence CPU et génère un kick .wav de test.
+Vérification hors-ligne des modèles ONNX exportés :
+- Vérifie oneshot_text_encoder_int8.onnx (si présent) et les dimensions 64-D
+- Vérifie oneshot_kick_int8.onnx, mesure la latence CPU et la diversité stochastique z1 vs z2
+- Génère un kick .wav de test à 44.1 kHz PCM 24-bit
 """
 
 from __future__ import annotations
@@ -11,34 +13,66 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 import soundfile as sf
-from prompt_conditioning import encode_prompt_conditioning
+
+from prompt_conditioning import (
+    encode_prompt_conditioning,
+    tokenize_prompt_for_text_encoder,
+)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Vérification ONNX Runtime locale")
+    parser = argparse.ArgumentParser(description="Vérification ONNX Runtime locale (Audio + Texte)")
     parser.add_argument("--onnx", type=Path, default=Path("exported/oneshot_kick_int8.onnx"))
-    parser.add_argument("--prompt", type=str, default="Kick techno industriel sec")
+    parser.add_argument("--text-onnx", type=Path, default=Path("exported/oneshot_text_encoder_int8.onnx"))
+    parser.add_argument("--prompt", type=str, default="Kick 909 techno warehouse rumble sec et compresse")
     parser.add_argument("--genre", type=str, default="Techno")
     parser.add_argument("--duration-ms", type=int, default=380)
     parser.add_argument("--sub-hz", type=float, default=49.0)
     parser.add_argument("--out-wav", type=Path, default=Path("exported/test_preview.wav"))
     args = parser.parse_args()
 
+    text_emb: np.ndarray | None = None
+    if args.text_onnx.exists():
+        text_sess = ort.InferenceSession(str(args.text_onnx), providers=["CPUExecutionProvider"])
+        t_ids, t_mask = tokenize_prompt_for_text_encoder(args.prompt, args.genre)
+        t0_txt = time.perf_counter()
+        t_out = text_sess.run(
+            ["text_embedding"],
+            {"token_ids": t_ids[None, :], "attention_mask": t_mask[None, :]},
+        )
+        txt_ms = (time.perf_counter() - t0_txt) * 1000.0
+        text_emb = np.asarray(t_out[0][0], dtype=np.float32)
+        emb_norm = float(np.linalg.norm(text_emb))
+        print(f"Encodeur texte ONNX OK en {txt_ms:.2f} ms | Norme L2={emb_norm:.4f}")
+    else:
+        print("Encodeur texte ONNX non trouvé, vérification avec repli déterministe C++/Python.")
+
     session = ort.InferenceSession(str(args.onnx), providers=["CPUExecutionProvider"])
-    z = np.random.randn(1, 64).astype(np.float32)
-    cond = encode_prompt_conditioning(args.prompt, args.genre, args.duration_ms, args.sub_hz)[None, :]
+    rng = np.random.default_rng(2026)
+    z1 = rng.standard_normal((1, 64), dtype=np.float32)
+    z2 = rng.standard_normal((1, 64), dtype=np.float32)
+    cond = encode_prompt_conditioning(
+        args.prompt, args.genre, args.duration_ms, args.sub_hz, text_embedding=text_emb
+    )[None, :]
 
     t0 = time.perf_counter()
-    outputs = session.run(["waveform"], {"latent_z": z, "conditioning": cond})
+    outputs1 = session.run(["waveform"], {"latent_z": z1, "conditioning": cond})
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    outputs2 = session.run(["waveform"], {"latent_z": z2, "conditioning": cond})
 
-    wav = np.asarray(outputs[0][0], dtype=np.float32)
+    wav1 = np.asarray(outputs1[0][0], dtype=np.float32)
+    wav2 = np.asarray(outputs2[0][0], dtype=np.float32)
     target_samples = int((args.duration_ms / 1000.0) * 44100)
-    wav = wav[:target_samples]
+    wav1_cut = wav1[:target_samples]
+    wav2_cut = wav2[:target_samples]
+    div_l1 = float(np.mean(np.abs(wav1_cut - wav2_cut)))
 
     args.out_wav.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(args.out_wav, wav, 44100, subtype="PCM_24")
-    print(f"Inférence OK en {elapsed_ms:.1f} ms | Samples: {len(wav)} | WAV: {args.out_wav}")
+    sf.write(args.out_wav, wav1_cut, 44100, subtype="PCM_24")
+    print(
+        f"Inférence Audio ONNX OK en {elapsed_ms:.1f} ms | Samples: {len(wav1_cut)} | "
+        f"Diversité z1/z2 (L1): {div_l1:.4f} | WAV: {args.out_wav}"
+    )
 
 
 if __name__ == "__main__":

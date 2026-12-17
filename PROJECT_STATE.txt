@@ -173,49 +173,63 @@ C. DOSSIER model/ (Pipeline Python Entrainement & Export ONNX)
     onnx, onnxscript, onnxruntime, tqdm.
 - model/scripts/prompt_conditioning.py
     CONTRAT CRITIQUE PARTAGE AVEC C++ (PromptConditioner.cpp) :
-    Fonction encode_prompt_conditioning(prompt, genre, duration_ms, locked_sub_hz)
-    retournant exactement float32[128] :
+    Fonction encode_prompt_conditioning(prompt, genre, duration_ms, locked_sub_hz,
+    text_embedding=None) retournant exactement float32[128] :
       vec[0]      : duration_ms / 1200.0  (borne [150, 1200])
       vec[1]      : clamp((sub_hz - 30.0) / 60.0, 0, 1) (50.0 Hz si libre)
       vec[2..10]  : one-hot sur les 9 genres exacts (GENRES)
-      vec[11..34] : 24 indicateurs binaires de groupes de mots-cles FR/EN
-      vec[35..127]: zeros (reserves pour V.1 : Snare, HiHat, Synth, Bass, Vocal)
+      vec[11..34] : 24 indicateurs binaires historiques de mots-cles FR/EN
+      vec[35..40] : zeros (reserves pour V.1 : Snare, HiHat, Synth, Bass, Vocal)
+      vec[41..63] : 23 indicateurs binaires FR/EN enrichis (909, rumble, gabber,
+                    bois, creux, compresse, filtre, brillant, vinyl, acid, etc.)
+      vec[64..127]: embedding texte semantique 64-D normalise L2 (encodeur texte
+                    ONNX ou repli deterministe par hachage FNV-1a bit-exact).
+- model/scripts/text_encoder.py
+    Encodeur texte 100 % local LightweightPromptTextEncoder (2 couches
+    d'auto-attention masquee + pooling pondere -> embedding L2 64-D) utilisant
+    une tokenisation hash pure Python/C++ (int64[48] + mask float32[48]).
+    Co-entraine par perte contrastive bilingue InfoNCE + alignement acoustique.
+- model/scripts/discriminators.py
+    MultiPeriodDiscriminator (periodes 2, 3, 5, 7, 11) + MultiScaleDiscriminator
+    (echelles 1x, 2x, 4x) avec projection conditionnelle sur conditioning[128].
 - model/scripts/losses.py
-    - STFTLoss & MultiResolutionSTFTLoss (FFT 512/1024/2048, hop 128/256/512) :
-      spectral convergence + log-STFT magnitude loss pour preserver l'attaque
-      et le sub.
+    - STFTLoss & MultiResolutionSTFTLoss (FFT 256/512/1024/2048).
+    - SubBassEnergyLoss (25-140 Hz) + EnvelopeLoss (5 ms / 25 ms).
+    - Pertes LSGAN (discriminator/generator), feature_matching_loss et
+      latent_diversity_loss (anti-effondrement modal sur latent_z).
 - model/scripts/prepare_oneshots.py
     - Scanne un dossier audio (.wav, .aif, .aiff, .flac, .mp3).
     - Rejette tout fichier < 0.08 s ou > 1.25 s apres trim(-42 dB) -> GARANTIE ONE-SHOT.
     - Normalise a -0.3 dBFS @ 44.1 kHz mono, applique fade-out 8 ms, pad/tronque
       a 52920 samples (1.20 s).
-    - Estime la frequence sub (FFT 16384 entre 30 et 90 Hz), deduit prompt/genre
-      du chemin, ecrit WAV PCM_24 + data/manifest.jsonl.
+    - Estime la frequence sub (FFT 16384 entre 30 et 90 Hz), auto-annote des
+      descripteurs acoustiques mesures (infer_acoustic_descriptors : facteur de
+      crete, sub, brillance, duree) en plus des noms de fichiers -> manifest.jsonl.
 - model/scripts/generate_synthetic_seed_dataset.py
     Genere un dataset d'amorcage de kicks one-shots synthetises et etiquetes
-    (ex: --count 400) sur les 9 genres et les 13 tonalites C1..C2 pour tester
-    l'entrainement, l'export ONNX INT8 et l'inference C++ avant meme d'avoir
-    collecte des packs externes.
+    (ex: --count 400) sur les 9 genres, 13 tonalites C1..C2 et 8 recettes FR/EN.
 - model/scripts/train_kick_model.py
-    - OneShotKickDataset lisant data/manifest.jsonl.
-    - ResidualDilatedBlock : blocs residuels dilates Conv1D (dilatations 1, 3, 5)
-      pour affiner les transitoires rapides et la proprete spectrale.
-    - CompactKickGenerator : latent_z [B, 64] + conditioning [B, 128] -> Linear
-      512 -> 256*133 -> 4 ConvTranspose1d + ResidualDilatedBlock -> Tanh ->
-      waveform [B, 52920].
-    - Entrainement AdamW + CosineAnnealingLR + gradient clipping + perte combinee
-      (L1 + 0.65 * MultiResolutionSTFTLoss).
+    - OneShotKickDataset lisant data/manifest.jsonl + embeddings texte +
+      augmentations sures (gain/drive sans decalage d'attaque).
+    - StudioKickGANGenerator (--arch gan par defaut) : reseau style FiLMBlock1d
+      + 4 etages ConvTranspose1d + MRFBlock1d (noyaux 3, 7, 11 dilations 1, 3, 5)
+      -> waveform [B, 52920]. Conserve CompactKickGenerator en option --arch compact.
+    - Entrainement 2 phases : Warmup perceptuel puis GAN adversarial (MPD + MSD +
+      Feature Matching + Diversite latente) + co-entrainement text_encoder.
 - model/scripts/export_onnx.py
-    - Exporte checkpoints/kick_gen.pt en exported/oneshot_kick_fp32.onnx (opset 17)
-      puis applique quantize_dynamic INT8 -> exported/oneshot_kick_int8.onnx.
+    - Exporte checkpoints/kick_gen.pt (auto-detection gan/compact) vers
+      exported/oneshot_kick_int8.onnx et checkpoints/text_encoder.pt vers
+      exported/oneshot_text_encoder_int8.onnx (opset 17 + quantize_dynamic INT8).
 - model/scripts/verify_onnx.py
-    - Teste exported/oneshot_kick_int8.onnx avec onnxruntime.InferenceSession,
-      mesure la latence CPU en ms et ecrit exported/test_preview.wav.
+    - Teste oneshot_text_encoder_int8.onnx + oneshot_kick_int8.onnx avec CPU
+      ExecutionProvider, mesure la latence, verifie la diversite z1 vs z2 et
+      ecrit exported/test_preview.wav.
 
 D. DOSSIER plugin-vst3/ (Implementation C++17 / JUCE 8 + ONNX Runtime)
 ----------------------------------------------------------------------
 - plugin-vst3/CMakeLists.txt
-    - CMake >= 3.22, LANGUAGES C CXX, C++17, FetchContent JUCE 8.0.4.
+    - CMake >= 3.22, LANGUAGES C CXX, C++17, FetchContent JUCE 8.0.4 + shine
+      (libshine_mp3 pour export MP3 320 kbps).
     - Formats : VST3 et Standalone, IS_SYNTH TRUE, NEEDS_MIDI_INPUT TRUE.
     - Cible CTest : OneShotForgeTests (Tests/EngineTests.cpp, JUCE_USE_CURL=0).
     - Variable optionnelle -DONNXRUNTIME_ROOT=/chemin/vers/onnxruntime qui
@@ -230,21 +244,25 @@ D. DOSSIER plugin-vst3/ (Implementation C++17 / JUCE 8 + ONNX Runtime)
     (#121417, #181B20, #FF8C24) sur les boutons, ComboBox et faders horizontaux.
 - plugin-vst3/Source/PromptConditioner.h & .cpp
     - Table exacte des 14 tonalites (kKeys) et 9 genres (kGenres).
-    - parsePromptToDsp() : miroir C++ de localPromptEngine.ts (regex Hz, mots-cles
-      FR/EN, surcharge par lockedKeyIndex).
-    - encodeConditioningVector() : miroir exact float[128] de prompt_conditioning.py.
+    - parsePromptToDsp() : miroir C++ enrichi de localPromptEngine.ts (regex Hz,
+      47 groupes mots-cles FR/EN, surcharge par lockedKeyIndex).
+    - tokenizePromptForTextEncoder() & computeFallbackTextEmbedding() : miroir
+      bit-exact C++17 de prompt_conditioning.py (aucune dep. tokenizer externe).
+    - encodeConditioningVector() : miroir exact float[128] (dont slots 41..63 et
+      embedding texte 64..127).
 - plugin-vst3/Source/SampleHistory.h & .cpp
     Historique FIFO borne a 10 entrees (SampleHistoryStore) conservant prompt,
     genre, parametres DSP, baseline IA, buffer stereo et forme d'onde brute ONNX
     pour le comparateur A/B instantane sans re-inference.
 - plugin-vst3/Source/OnnxAudioEngine.h & .cpp
-    - Gestion Ort::Env / Ort::Session (PIMPL) avec support chemin Unicode Windows
+    - Gestion Ort::Env / Ort::Session audio + textSession optionnelle pour
+      oneshot_text_encoder_int8.onnx (PIMPL) avec support chemin Unicode Windows
       (toWideCharPointer) et POSIX (toRawUTF8).
-    - autoDiscoverDefaultModel() : recherche automatique de oneshot_kick_int8.onnx
-      dans le dossier executable, Resources/ ou Documents/OneShotForge/models/.
-    - runOnnxInference() : genere latent_z[64] (graine mixee avec variationSeed),
-      conditioning[128], appelle session->Run() sur "waveform", conserve le
-      buffer brut complet rawOnnxMono et tronque a durationMs.
+    - autoDiscoverDefaultModel() & loadModel() : decouverte/chargement auto de
+      oneshot_kick_int8.onnx et oneshot_text_encoder_int8.onnx.
+    - runOnnxInference() : execute textSession (ou repli deterministe) pour
+      remplir conditioning[64..127], genere latent_z[64] + variationSeed,
+      appelle session->Run() sur "waveform", conserve rawOnnxMono complet.
     - reprocessRawMonoWithDsp() : re-applique verrouillage sub (< 85 Hz) et
       post-DSP sur le rawOnnxMono en cache lors des reglages temps reel (sliders
       Drive/Punch/LPF/Duree/KeyLock) sans perdre le timbre neural ONNX.
@@ -446,20 +464,28 @@ PHASE 3 — DATASET REEL & MODELE GENERATIF DE QUALITE STUDIO (V.0 PRO)
   - Critere d'acceptation : >= 1 000 entrees valides dans manifest.jsonl avec
     sub_hz coherents entre 30 Hz et 80 Hz.
 
-[A FAIRE] T3.2 — Amelioration du Reseau Generatif (Diffusion / HiFi-GAN) [ML/Python]
-  - Prerequis : T3.1 + GPU (RTX local ou cloud).
-  - Actions :
-      1. Faire evoluer CompactKickGenerator (train_kick_model.py) vers une
-         architecture generative stochastique haute fidelite (ex: Latent Diffusion /
-         Flow Matching ou discriminateur multi-periodes HiFi-GAN) afin que deux
-         clics avec le meme prompt produisent des kicks distincts mais fideles.
-      2. Remplacer/completer les 24 mots-cles fixes par un encodeur texte leger
-         (ex: MiniLM / T5-small / CLAP texte) exportable en ONNX (< 150 Mo),
-         tout en gardant le meme contrat de vecteur ou en versionnant le contrat
-         dans PromptConditioner.cpp et PROJECT_STATE.txt.
-      3. Re-exporter en ONNX quantifie INT8/FP16 (poids total cible <= 1.5-3 Go).
-  - Critere d'acceptation : ecoute aveugle validee par [Data/SD] (attaque nette,
-    absence d'artefacts metalliques, respect strict des mots du prompt).
+[A VALIDER — Code Python GAN + encodeur texte ONNX & pont C++ ecrits ; entrainement + CTest a executer localement] T3.2 — Amelioration du Reseau Generatif (GAN Multi-Echelles + Encodeur Texte ONNX) [ML/Python + C++/JUCE]
+  - Prerequis : T2.1/T2.2 (validation rapide sur seed) puis T3.1 + GPU (qualite studio).
+  - Code implemente dans le repo :
+      1. StudioKickGANGenerator (FiLMBlock1d + MRFBlock1d noyaux 3/7/11) +
+         MultiPeriodDiscriminator (periodes 2,3,5,7,11) + MultiScaleDiscriminator
+         (1x,2x,4x) conditionnes + Feature Matching + SubBassEnergyLoss +
+         EnvelopeLoss + latent_diversity_loss (train_kick_model.py, discriminators.py,
+         losses.py).
+      2. Encodeur texte ONNX leger (text_encoder.py : LightweightPromptTextEncoder,
+         tokeniseur hash FNV-1a bit-exact Python/C++17, perte contrastive InfoNCE)
+         + extension de conditioning[128] : 23 nouveaux mots-cles FR/EN [41..63]
+         et embedding texte 64-D [64..127], en conservant [35..40] reserves V.1.
+      3. Pont C++ dans PromptConditioner, OnnxAudioEngine (textSession optionnelle
+         auto-decouverte pour oneshot_text_encoder_int8.onnx) et EngineTests.cpp.
+  - Reste a executer en local (Zed / GPU) :
+      1. Generer/preparer manifest.jsonl puis lancer :
+         python scripts/train_kick_model.py --arch gan --epochs 60 --warmup-epochs 12 --train-text-encoder
+      2. Exporter & verifier : python scripts/export_onnx.py && python scripts/verify_onnx.py
+      3. Copier oneshot_kick_int8.onnx et oneshot_text_encoder_int8.onnx dans
+         ~/Documents/OneShotForge/models/ puis recompiler build-onnx & ctest.
+  - Critere d'acceptation : latent_diversity_loss > 0 (z1 != z2 audible),
+    encodeur texte <= 15 Mo, CTest C++ 100 % OK et ecoute aveugle validee.
 
 --------------------------------------------------------------------------------
 PHASE 4 — COMPLETION DES FORMATS D'EXPORT & FINITIONS VST3 KICK
@@ -548,10 +574,10 @@ Pipeline Python (model/) :
   pip install -r requirements.txt
   # Option A : dataset d'amorcage synthetique pour test rapide bout-en-bout :
   python scripts/generate_synthetic_seed_dataset.py --count 400
-  # Option B : dataset reel a partir de packs de kicks :
+  # Option B : dataset reel a partir de packs de kicks (auto-annotation acoustique incluse) :
   python scripts/prepare_oneshots.py --input-dir /chemin/kicks_bruts
-  # Entrainement, export ONNX INT8 et verification :
-  python scripts/train_kick_model.py --epochs 40
+  # Entrainement GAN multi-echelles + co-entrainement encodeur texte, export INT8 & verification :
+  python scripts/train_kick_model.py --arch gan --epochs 60 --warmup-epochs 12 --train-text-encoder
   python scripts/export_onnx.py
   python scripts/verify_onnx.py
 
@@ -633,4 +659,24 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
     PluginEditor::parameterChanged() pour eviter toute re-entrance APVTS lors
     du reglage du slider Sub Fondamental.
   - build-onnx + ctest --test-dir build-onnx --output-on-failure -> 100 % OK (0.16s).
+[2026-12-17 - Etape 12] Implementation T3.2 (GAN Multi-Echelles HiFi-GAN + Encodeur Texte ONNX Leger + Mots-Cles FR/EN Enrichis) :
+  - Python (model/scripts/) :
+    - Creation de discriminators.py (MultiPeriodDiscriminator + MultiScaleDiscriminator
+      conditionnes) et text_encoder.py (LightweightPromptTextEncoder Transformer
+      compact 64-D, perte contrastive InfoNCE bilingue + alignement acoustique).
+    - Enrichissement de prompt_conditioning.py (23 nouveaux groupes FR/EN [41..63],
+      tokeniseur deterministe FNV-1a Python/C++, repli 64-D bit-exact [64..127]),
+      losses.py (SubBassEnergyLoss, EnvelopeLoss, LSGAN, Feature Matching,
+      latent_diversity_loss), prepare_oneshots.py (auto-annotation acoustique),
+      train_kick_model.py (StudioKickGANGenerator FiLM + MRF, Warmup + GAN),
+      export_onnx.py (dual export INT8 audio + texte) et verify_onnx.py.
+  - C++ VST3 & Web (plugin-vst3/ & ui/) :
+    - Synchronisation des 23 nouveaux groupes FR/EN + cues DSP dans
+      PromptConditioner.cpp et ui/src/audio/localPromptEngine.ts.
+    - Ajout de tokenizePromptForTextEncoder() et computeFallbackTextEmbedding()
+      dans PromptConditioner, support textSession ONNX (oneshot_text_encoder_int8.onnx)
+      dans OnnxAudioEngine, et nouveaux tests unitaires dans EngineTests.cpp.
+  - Verifications sandbox : python3 -m py_compile OK, npm run lint & npm run build OK.
+  - Reste a executer en local (Zed) : entrainement GAN + export dual INT8 +
+    cmake --build build-onnx && ctest.
 ================================================================================

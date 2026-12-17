@@ -17,6 +17,7 @@ struct OnnxAudioEngine::Impl
 #ifdef HAS_ONNXRUNTIME
     Ort::Env env { ORT_LOGGING_LEVEL_WARNING, "OneShotForge" };
     std::unique_ptr<Ort::Session> session;
+    std::unique_ptr<Ort::Session> textSession;
     Ort::MemoryInfo memInfo = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
 #endif
 };
@@ -24,10 +25,51 @@ struct OnnxAudioEngine::Impl
 OnnxAudioEngine::OnnxAudioEngine() : pImpl(std::make_unique<Impl>()) {}
 OnnxAudioEngine::~OnnxAudioEngine() = default;
 
+bool OnnxAudioEngine::loadTextEncoderModel(const juce::File& onnxTextEncoderFile)
+{
+    if (!onnxTextEncoderFile.existsAsFile())
+        return false;
+
+#ifdef HAS_ONNXRUNTIME
+    try
+    {
+        Ort::SessionOptions opts;
+        opts.SetIntraOpNumThreads(1);
+        opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+
+       #if JUCE_WINDOWS
+        pImpl->textSession = std::make_unique<Ort::Session>(
+            pImpl->env, onnxTextEncoderFile.getFullPathName().toWideCharPointer(), opts);
+       #else
+        pImpl->textSession = std::make_unique<Ort::Session>(
+            pImpl->env, onnxTextEncoderFile.getFullPathName().toRawUTF8(), opts);
+       #endif
+
+        textEncoderLoaded = true;
+        loadedTextEncoderName = onnxTextEncoderFile.getFileName();
+        return true;
+    }
+    catch (const std::exception&)
+    {
+        textEncoderLoaded = false;
+        loadedTextEncoderName.clear();
+        return false;
+    }
+#else
+    juce::ignoreUnused(onnxTextEncoderFile);
+    textEncoderLoaded = false;
+    loadedTextEncoderName.clear();
+    return false;
+#endif
+}
+
 bool OnnxAudioEngine::loadModel(const juce::File& onnxModelFile)
 {
     if (!onnxModelFile.existsAsFile())
         return false;
+
+    if (onnxModelFile.getFileName().containsIgnoreCase("text_encoder"))
+        return loadTextEncoderModel(onnxModelFile);
 
 #ifdef HAS_ONNXRUNTIME
     try
@@ -46,6 +88,12 @@ bool OnnxAudioEngine::loadModel(const juce::File& onnxModelFile)
 
         modelLoaded = true;
         loadedModelName = onnxModelFile.getFileName();
+
+        const auto siblingTextModel = onnxModelFile.getParentDirectory()
+                                                   .getChildFile("oneshot_text_encoder_int8.onnx");
+        if (!textEncoderLoaded && siblingTextModel.existsAsFile())
+            loadTextEncoderModel(siblingTextModel);
+
         return true;
     }
     catch (const std::exception&)
@@ -66,26 +114,33 @@ void OnnxAudioEngine::unloadModel()
 {
 #ifdef HAS_ONNXRUNTIME
     pImpl->session.reset();
+    pImpl->textSession.reset();
 #endif
     modelLoaded = false;
+    textEncoderLoaded = false;
     loadedModelName.clear();
+    loadedTextEncoderName.clear();
 }
 
 bool OnnxAudioEngine::autoDiscoverDefaultModel()
 {
-    const std::array<juce::File, 4> candidates = {
-        juce::File::getSpecialLocation(juce::File::currentExecutableFile)
-            .getParentDirectory().getChildFile("oneshot_kick_int8.onnx"),
-        juce::File::getSpecialLocation(juce::File::currentExecutableFile)
-            .getParentDirectory().getChildFile("Resources/oneshot_kick_int8.onnx"),
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
-            .getChildFile("OneShotForge/models/oneshot_kick_int8.onnx"),
-        juce::File::getSpecialLocation(juce::File::userHomeDirectory)
-            .getChildFile("OneShotForge/oneshot_kick_int8.onnx")
+    const std::array<juce::File, 4> dirs = {
+        juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory(),
+        juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory().getChildFile("Resources"),
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("OneShotForge/models"),
+        juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("OneShotForge")
     };
 
-    for (const auto& candidate : candidates)
+    for (const auto& dir : dirs)
     {
+        const auto textCandidate = dir.getChildFile("oneshot_text_encoder_int8.onnx");
+        if (!textEncoderLoaded && textCandidate.existsAsFile())
+            loadTextEncoderModel(textCandidate);
+    }
+
+    for (const auto& dir : dirs)
+    {
+        const auto candidate = dir.getChildFile("oneshot_kick_int8.onnx");
         if (candidate.existsAsFile() && loadModel(candidate))
             return true;
     }
@@ -105,6 +160,39 @@ bool OnnxAudioEngine::runOnnxInference(const juce::String& prompt,
 
     try
     {
+        std::array<float, PromptConditioner::kTextEmbedDim> textEmb {};
+        bool hasTextEmb = false;
+
+        if (textEncoderLoaded && pImpl->textSession)
+        {
+            try
+            {
+                auto tokBatch = PromptConditioner::tokenizePromptForTextEncoder(prompt, genre);
+                const std::array<int64_t, 2> tShape { 1, static_cast<int64_t>(PromptConditioner::kMaxTextTokens) };
+                std::array<Ort::Value, 2> txtInputs {
+                    Ort::Value::CreateTensor<int64_t>(
+                        pImpl->memInfo, tokBatch.tokenIds.data(), tokBatch.tokenIds.size(), tShape.data(), tShape.size()),
+                    Ort::Value::CreateTensor<float>(
+                        pImpl->memInfo, tokBatch.attentionMask.data(), tokBatch.attentionMask.size(), tShape.data(), tShape.size())
+                };
+                const char* txtInNames[] = { "token_ids", "attention_mask" };
+                const char* txtOutNames[] = { "text_embedding" };
+                auto txtOut = pImpl->textSession->Run(
+                    Ort::RunOptions { nullptr }, txtInNames, txtInputs.data(), 2, txtOutNames, 1);
+                const float* embPtr = txtOut[0].GetTensorData<float>();
+                const size_t embCount = static_cast<size_t>(txtOut[0].GetTensorTypeAndShapeInfo().GetElementCount());
+                if (embCount >= PromptConditioner::kTextEmbedDim)
+                {
+                    std::copy_n(embPtr, PromptConditioner::kTextEmbedDim, textEmb.data());
+                    hasTextEmb = true;
+                }
+            }
+            catch (const std::exception&)
+            {
+                hasTextEmb = false;
+            }
+        }
+
         std::array<float, 64> latentZ {};
         const uint32_t mixedSeed = static_cast<uint32_t>(std::abs(prompt.hashCode()))
                                  ^ static_cast<uint32_t>(dspParams.durationMs * 31)
@@ -115,7 +203,7 @@ bool OnnxAudioEngine::runOnnxInference(const juce::String& prompt,
 
         const double subHz = dspParams.lockedKeyIndex > 0 ? dspParams.endFreqHz : 0.0;
         auto cond = PromptConditioner::encodeConditioningVector(
-            prompt, genre, dspParams.durationMs, subHz);
+            prompt, genre, dspParams.durationMs, subHz, hasTextEmb ? &textEmb : nullptr);
 
         const std::array<int64_t, 2> zShape { 1, 64 };
         const std::array<int64_t, 2> cShape { 1, 128 };
@@ -395,7 +483,7 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
     applyHybridSubLockAndPostDsp(mono, dspParams, usedOnnx);
 
     const juce::String statusMsg = usedOnnx
-        ? ("Inférence ONNX locale (" + loadedModelName + ")")
+        ? ("Inférence ONNX locale (" + loadedModelName + (textEncoderLoaded ? " + texte" : "") + ")")
         : "Synthèse DSP locale (chargez un .onnx pour l'inférence neurale)";
 
     return buildStereoResult(mono, usedOnnx, statusMsg, std::move(rawFull));
