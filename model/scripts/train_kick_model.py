@@ -425,7 +425,8 @@ def main() -> None:
             recon_acc += float(loss_recon.item())
 
         sched_g.step()
-        sched_d.step()
+        if not in_warmup:
+            sched_d.step()
         n_batches = max(1, len(loader))
         phase_tag = "Warmup" if in_warmup else "GAN"
         print(

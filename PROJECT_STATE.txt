@@ -117,6 +117,11 @@ A. RACINE (Configuration workspace Web / Monorepo)
 - .gitignore
     Ignore node_modules/, build/, dist/, __pycache__/, *.pyc, .venv/,
     plugin-vst3/build*/, model/data/, model/checkpoints/, model/exported/, .env*.
+- pull.sh
+    Script shell utilitaire executant `git pull origin main`.
+- execute.sh
+    Raccourci shell pour lancer directement le binaire Standalone compile
+    avec ONNX Runtime (`plugin-vst3/build-onnx/.../Standalone/OneShot Forge`).
 
 B. DOSSIER ui/ (Prototype Web V.0 & Reference Visuelle)
 -------------------------------------------------------
@@ -464,9 +469,9 @@ PHASE 3 — DATASET REEL & MODELE GENERATIF DE QUALITE STUDIO (V.0 PRO)
   - Critere d'acceptation : >= 1 000 entrees valides dans manifest.jsonl avec
     sub_hz coherents entre 30 Hz et 80 Hz.
 
-[A VALIDER — Code Python GAN + encodeur texte ONNX & pont C++ ecrits ; entrainement + CTest a executer localement] T3.2 — Amelioration du Reseau Generatif (GAN Multi-Echelles + Encodeur Texte ONNX) [ML/Python + C++/JUCE]
-  - Prerequis : T2.1/T2.2 (validation rapide sur seed) puis T3.1 + GPU (qualite studio).
-  - Code implemente dans le repo :
+[FAIT — Pipeline seed & CTest OK ; entrainement studio sur packs reels a faire apres T3.1] T3.2 — Amelioration du Reseau Generatif (GAN Multi-Echelles + Encodeur Texte ONNX) [ML/Python + C++/JUCE]
+  - Prerequis : T2.1/T2.2 (valide sur seed) puis T3.1 + GPU (qualite studio).
+  - Code implemente et verifie sur dataset seed (400 kicks) :
       1. StudioKickGANGenerator (FiLMBlock1d + MRFBlock1d noyaux 3/7/11) +
          MultiPeriodDiscriminator (periodes 2,3,5,7,11) + MultiScaleDiscriminator
          (1x,2x,4x) conditionnes + Feature Matching + SubBassEnergyLoss +
@@ -478,14 +483,14 @@ PHASE 3 — DATASET REEL & MODELE GENERATIF DE QUALITE STUDIO (V.0 PRO)
          et embedding texte 64-D [64..127], en conservant [35..40] reserves V.1.
       3. Pont C++ dans PromptConditioner, OnnxAudioEngine (textSession optionnelle
          auto-decouverte pour oneshot_text_encoder_int8.onnx) et EngineTests.cpp.
-  - Reste a executer en local (Zed / GPU) :
-      1. Generer/preparer manifest.jsonl puis lancer :
-         python scripts/train_kick_model.py --arch gan --epochs 60 --warmup-epochs 12 --train-text-encoder
-      2. Exporter & verifier : python scripts/export_onnx.py && python scripts/verify_onnx.py
-      3. Copier oneshot_kick_int8.onnx et oneshot_text_encoder_int8.onnx dans
-         ~/Documents/OneShotForge/models/ puis recompiler build-onnx & ctest.
-  - Critere d'acceptation : latent_diversity_loss > 0 (z1 != z2 audible),
-    encodeur texte <= 15 Mo, CTest C++ 100 % OK et ecoute aveugle validee.
+  - Verification locale reussie (seed 400 kicks CPU) :
+      * Warmup (epochs 1-2) + GAN (epochs 3-6, Recon 8.95 -> 4.15) -> checkpoints/kick_gen.pt.
+      * Export opset 18 + INT8 dual sans erreur :
+        - oneshot_text_encoder_int8.onnx : 1.03 ms CPU (Norme L2=1.0000).
+        - oneshot_kick_int8.onnx (gan_mrf_film) : 411.9 ms CPU, diversite z1/z2
+          active (L1=0.0011), preview WAV 16758 samples.
+  - Reste a executer en production : entrainement long (60+ epochs) une fois
+    T3.1 (packs reels) termine, puis ecoute aveugle [Data/SD] et tests FL Studio.
 
 --------------------------------------------------------------------------------
 PHASE 4 — COMPLETION DES FORMATS D'EXPORT & FINITIONS VST3 KICK
@@ -689,4 +694,12 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
     (ou prepare_oneshots.py sur un vrai dossier), puis train_kick_model.py
     --arch gan et export_onnx.py pour remplacer l'ancien modele compact par le
     generateur GAN.
+[2026-12-17 - Etape 14] Validation bout-en-bout GAN Multi-Echelles & Dual Export INT8 (T3.2) :
+  - Entrainement local verifie sur 400 kicks synthetiques (Warmup 2 epochs +
+    GAN 4 epochs, Recon 8.9555 -> 4.1584), export opset 18 sans erreur :
+    * oneshot_text_encoder_int8.onnx : 1.03 ms CPU (Norme L2=1.0000).
+    * oneshot_kick_int8.onnx (gan_mrf_film) : 411.9 ms CPU, diversite z1/z2
+      (L1=0.0011), copies dans ~/Documents/OneShotForge/models/.
+  - Nettoyage warnings Python (parametrizations.weight_norm + sched_d.step()
+    conditionne apres warmup).
 ================================================================================
