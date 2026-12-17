@@ -27,11 +27,11 @@ struct KickDspParams
     double endFreqHz = 50.0;
     int pitchDecayMs = 38;
     int bodyDecayMs = 255;
-    double transientClickGain = 0.54;
-    double transientToneHz = 3200.0;
+    double transientClickGain = 0.48;
+    double transientToneHz = 2100.0;
     double driveAmount = 0.34;
     double subHarmonicBoost = 0.32;
-    double lowpassCutoffHz = 7800.0;
+    double lowpassCutoffHz = 2800.0;
     double punchBoostDb = 3.5;
     TailShape tailShape = TailShape::Tight;
     int durationMs = 360;

@@ -382,7 +382,11 @@ void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSampl
         }
     }
 
-    // Punch peaking EQ @ 105 Hz + DC highpass @ 24 Hz + Lowpass master
+    // Punch peaking EQ @ 105 Hz + DC highpass @ 24 Hz + Lowpass master 24 dB/oct (2 etages Butterworth)
+    juce::IIRFilter preDriveDeFizzLpf;
+    const double preCutoff = juce::jlimit(450.0, 14000.0, params.lowpassCutoffHz * (blendSubOnly ? 1.25 : 1.8));
+    preDriveDeFizzLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, preCutoff, 0.707));
+
     juce::IIRFilter punchEq;
     punchEq.setCoefficients(juce::IIRCoefficients::makePeakFilter(
         kSampleRate, 105.0, 1.35, juce::Decibels::decibelsToGain(static_cast<float>(params.punchBoostDb))));
@@ -390,9 +394,11 @@ void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSampl
     juce::IIRFilter dcHpf;
     dcHpf.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, 24.0, 0.707));
 
-    juce::IIRFilter masterLpf;
-    masterLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(
-        kSampleRate, juce::jlimit(400.0, 18000.0, params.lowpassCutoffHz), 0.85));
+    const double clampedCutoff = juce::jlimit(350.0, 14000.0, params.lowpassCutoffHz);
+    juce::IIRFilter masterLpf1;
+    masterLpf1.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, clampedCutoff, 0.707));
+    juce::IIRFilter masterLpf2;
+    masterLpf2.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, clampedCutoff, 0.707));
 
     const double drive = 1.0 + juce::jlimit(0.0, 1.0, params.driveAmount) * 6.5;
     const double asymBias = juce::jlimit(0.0, 1.0, params.driveAmount) * 0.08;
@@ -401,7 +407,8 @@ void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSampl
     float maxAbs = 0.0f;
     for (size_t i = 0; i < n; ++i)
     {
-        float s = punchEq.processSingleSampleRaw(monoSamples[i]);
+        float s = blendSubOnly ? preDriveDeFizzLpf.processSingleSampleRaw(monoSamples[i]) : monoSamples[i];
+        s = punchEq.processSingleSampleRaw(s);
         if (params.driveAmount > 0.02)
         {
             const double shaped = std::tanh((static_cast<double>(s) + asymBias) * drive)
@@ -409,7 +416,8 @@ void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSampl
             s = static_cast<float>(shaped / normDrive);
         }
         s = dcHpf.processSingleSampleRaw(s);
-        s = masterLpf.processSingleSampleRaw(s);
+        s = masterLpf1.processSingleSampleRaw(s);
+        s = masterLpf2.processSingleSampleRaw(s);
         monoSamples[i] = s;
         maxAbs = std::max(maxAbs, std::abs(s));
     }
