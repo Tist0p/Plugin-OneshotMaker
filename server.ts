@@ -201,13 +201,34 @@ async function startServer() {
   const PORT = 3000;
 
   if (process.env.NODE_ENV !== "production") {
+    const hmrEnabled =
+      process.env.ENABLE_HMR === "true" && process.env.DISABLE_HMR !== "true";
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== "true",
+        hmr: hmrEnabled,
+        ws: hmrEnabled ? undefined : false,
       },
       appType: "spa",
     });
+    if (!hmrEnabled) {
+      app.get("/@vite/client", async (_req, res, next) => {
+        try {
+          const result = await vite.transformRequest("/@vite/client");
+          if (result && typeof result.code === "string") {
+            const patched = result.code.replace(
+              "transport.connect(createHMRHandler(handleMessage));",
+              "/* HMR disabled: WebSocket transport skipped */"
+            );
+            res.type("application/javascript").send(patched);
+            return;
+          }
+        } catch {
+          // Fallback to vite.middlewares
+        }
+        next();
+      });
+    }
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, "dist");

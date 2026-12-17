@@ -58,6 +58,7 @@ private:
     void updateSoundTypeDropdown();
     void applyPreset(int presetIndex);
     void refreshOscilloscope();
+    void refreshHistoryComboBox();
     void triggerExternalDragToFlStudio();
     void chooseAndLoadOnnxModel();
     void chooseAndExportWav();
@@ -96,6 +97,12 @@ private:
     DragToFlButton dragToFlButton;
     juce::TextButton exportWavButton { "Exporter WAV 24-bit" };
 
+    // Historique de session & comparateur A/B
+    juce::Label historyLabel { {}, "Historique (A/B)" };
+    juce::TextButton prevHistoryButton { "< Prec." };
+    juce::ComboBox historyBox;
+    juce::TextButton nextHistoryButton { "Suiv. >" };
+
     // 10 DSP Sliders + Tail Shape + Reset
     struct DspControl
     {
@@ -118,6 +125,8 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     bool updatingFromKeyLock = false;
+    bool updatingHistoryBox = false;
+    uint64_t lastSyncedHistoryRevision = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OneShotForgeAudioProcessorEditor)
 };

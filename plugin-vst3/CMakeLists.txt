@@ -42,6 +42,8 @@ target_sources(OneShotForge
         Source/OnnxAudioEngine.h
         Source/PromptConditioner.cpp
         Source/PromptConditioner.h
+        Source/SampleHistory.cpp
+        Source/SampleHistory.h
 )
 
 target_compile_definitions(OneShotForge
@@ -83,6 +85,8 @@ target_sources(OneShotForgeTests
         Source/OnnxAudioEngine.h
         Source/PromptConditioner.cpp
         Source/PromptConditioner.h
+        Source/SampleHistory.cpp
+        Source/SampleHistory.h
 )
 target_compile_definitions(OneShotForgeTests
     PRIVATE

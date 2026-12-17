@@ -91,7 +91,9 @@ bool OnnxAudioEngine::autoDiscoverDefaultModel()
 bool OnnxAudioEngine::runOnnxInference(const juce::String& prompt,
                                        const juce::String& genre,
                                        const KickDspParams& dspParams,
-                                       std::vector<float>& outMonoSamples)
+                                       uint64_t variationSeed,
+                                       std::vector<float>& outMonoSamples,
+                                       std::vector<float>& outFullRawMono)
 {
 #ifdef HAS_ONNXRUNTIME
     if (!modelLoaded || !pImpl->session)
@@ -100,8 +102,10 @@ bool OnnxAudioEngine::runOnnxInference(const juce::String& prompt,
     try
     {
         std::array<float, 64> latentZ {};
-        std::mt19937 rng(static_cast<unsigned int>(
-            std::abs(prompt.hashCode() + dspParams.durationMs * 31)));
+        const uint32_t mixedSeed = static_cast<uint32_t>(std::abs(prompt.hashCode()))
+                                 ^ static_cast<uint32_t>(dspParams.durationMs * 31)
+                                 ^ static_cast<uint32_t>(variationSeed * 2654435761u);
+        std::mt19937 rng(mixedSeed);
         std::normal_distribution<float> dist(0.0f, 1.0f);
         for (float& v : latentZ) v = dist(rng);
 
@@ -127,6 +131,8 @@ bool OnnxAudioEngine::runOnnxInference(const juce::String& prompt,
         const auto info = outputs[0].GetTensorTypeAndShapeInfo();
         const size_t totalOut = static_cast<size_t>(info.GetElementCount());
 
+        outFullRawMono.assign(rawOut, rawOut + totalOut);
+
         const size_t targetSamples = static_cast<size_t>(
             juce::jlimit(0.15, 1.25, dspParams.durationMs / 1000.0) * kSampleRate);
         const size_t copyCount = std::min(targetSamples, totalOut);
@@ -137,15 +143,16 @@ bool OnnxAudioEngine::runOnnxInference(const juce::String& prompt,
     }
     catch (const std::exception&)
     {
+        outFullRawMono.clear();
         return false;
     }
 #else
-    juce::ignoreUnused(prompt, genre, dspParams, outMonoSamples);
+    juce::ignoreUnused(prompt, genre, dspParams, variationSeed, outMonoSamples, outFullRawMono);
     return false;
 #endif
 }
 
-void OnnxAudioEngine::synthesizePhysicalKick(const KickDspParams& params, std::vector<float>& outMonoSamples)
+void OnnxAudioEngine::synthesizePhysicalKick(const KickDspParams& params, std::vector<float>& outMonoSamples) const
 {
     const double durationSec = juce::jlimit(0.15, 1.25, params.durationMs / 1000.0);
     const size_t totalSamples = static_cast<size_t>(durationSec * kSampleRate);
@@ -220,7 +227,7 @@ void OnnxAudioEngine::synthesizePhysicalKick(const KickDspParams& params, std::v
 
 void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
                                                    const KickDspParams& params,
-                                                   bool blendSubOnly)
+                                                   bool blendSubOnly) const
 {
     if (monoSamples.empty())
         return;
@@ -294,22 +301,11 @@ void OnnxAudioEngine::applyHybridSubLockAndPostDsp(std::vector<float>& monoSampl
     }
 }
 
-KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt,
-                                                      const juce::String& genre,
-                                                      const KickDspParams& dspParams,
-                                                      bool tryOnnxInference)
+KickRenderResult OnnxAudioEngine::buildStereoResult(const std::vector<float>& mono,
+                                                  bool usedOnnx,
+                                                  const juce::String& statusMsg,
+                                                  std::vector<float> rawFull) const
 {
-    std::vector<float> mono;
-    bool usedOnnx = false;
-
-    if (tryOnnxInference && modelLoaded)
-        usedOnnx = runOnnxInference(prompt, genre, dspParams, mono);
-
-    if (!usedOnnx)
-        synthesizePhysicalKick(dspParams, mono);
-
-    applyHybridSubLockAndPostDsp(mono, dspParams, usedOnnx);
-
     auto outBuf = std::make_shared<juce::AudioBuffer<float>>(2, static_cast<int>(mono.size()));
     float* left = outBuf->getWritePointer(0);
     float* right = outBuf->getWritePointer(1);
@@ -329,20 +325,66 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
 
     KickRenderResult res;
     res.buffer = outBuf;
+    res.rawOnnxMono = std::move(rawFull);
     res.peakDb = peak > 1e-5f ? juce::Decibels::gainToDecibels(peak) : -60.0f;
     res.rmsDb = rms > 1e-5f ? juce::Decibels::gainToDecibels(rms) : -60.0f;
     res.usedOnnxModel = usedOnnx;
-    res.statusMessage = usedOnnx
+    res.statusMessage = statusMsg;
+    return res;
+}
+
+KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt,
+                                                      const juce::String& genre,
+                                                      const KickDspParams& dspParams,
+                                                      bool tryOnnxInference,
+                                                      uint64_t variationSeed)
+{
+    std::vector<float> mono;
+    std::vector<float> rawFull;
+    bool usedOnnx = false;
+
+    if (tryOnnxInference && modelLoaded)
+        usedOnnx = runOnnxInference(prompt, genre, dspParams, variationSeed, mono, rawFull);
+
+    if (!usedOnnx)
+    {
+        rawFull.clear();
+        synthesizePhysicalKick(dspParams, mono);
+    }
+
+    applyHybridSubLockAndPostDsp(mono, dspParams, usedOnnx);
+
+    const juce::String statusMsg = usedOnnx
         ? ("Inférence ONNX locale (" + loadedModelName + ")")
         : "Synthèse DSP locale (chargez un .onnx pour l'inférence neurale)";
-    return res;
+
+    return buildStereoResult(mono, usedOnnx, statusMsg, std::move(rawFull));
+}
+
+KickRenderResult OnnxAudioEngine::reprocessRawMonoWithDsp(const std::vector<float>& rawOnnxMono,
+                                                          const KickDspParams& dspParams) const
+{
+    const size_t targetSamples = static_cast<size_t>(
+        juce::jlimit(0.15, 1.25, dspParams.durationMs / 1000.0) * kSampleRate);
+    std::vector<float> mono(targetSamples, 0.0f);
+    const size_t copyCount = std::min(targetSamples, rawOnnxMono.size());
+    std::copy_n(rawOnnxMono.data(), copyCount, mono.data());
+
+    applyHybridSubLockAndPostDsp(mono, dspParams, true);
+
+    const juce::String modelTag = loadedModelName.isNotEmpty() ? loadedModelName : juce::String("cache session");
+    return buildStereoResult(
+        mono,
+        true,
+        "Inférence ONNX locale (" + modelTag + ") · Post-DSP",
+        rawOnnxMono);
 }
 
 KickRenderResult OnnxAudioEngine::renderKickOneShot(const KickGenerationRequestParams& request)
 {
     const auto dspParams = PromptConditioner::parsePromptToDsp(
         request.prompt, request.genre, request.durationMs, request.lockedKeyIndex);
-    return renderFromDspParams(request.prompt, request.genre, dspParams, true);
+    return renderFromDspParams(request.prompt, request.genre, dspParams, true, request.variationSeed);
 }
 
 bool OnnxAudioEngine::exportWavToFile(const juce::AudioBuffer<float>& buffer,

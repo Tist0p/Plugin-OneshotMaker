@@ -1,5 +1,6 @@
 #include "../Source/OnnxAudioEngine.h"
 #include "../Source/PromptConditioner.h"
+#include "../Source/SampleHistory.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -97,6 +98,60 @@ int main()
         }
     }
 #endif
+
+    // 5. Test SampleHistoryStore (FIFO max 10 + rappel par ID)
+    {
+        SampleHistoryStore store;
+        for (int i = 0; i < 12; ++i)
+        {
+            SampleHistoryEntry entry;
+            entry.prompt = "Kick #" + juce::String(i);
+            entry.genre = "Techno";
+            entry.dspParams.durationMs = 300 + i * 10;
+            entry.dspParams.suggestedFilename = "kick_hist_" + juce::String(i);
+            entry.usedOnnxModel = (i % 2 == 0);
+            store.push(std::move(entry));
+        }
+
+        assert(store.size() == SampleHistoryStore::kMaxEntries);
+        auto newest = store.getByIndex(0);
+        assert(newest.has_value());
+        assert(newest->prompt == "Kick #11");
+        assert(store.indexOfId(newest->id) == 0);
+
+        auto byId = store.getById(newest->id);
+        assert(byId.has_value() && byId->dspParams.durationMs == 410);
+        assert(store.removeById(newest->id));
+        assert(store.size() == SampleHistoryStore::kMaxEntries - 1);
+    }
+
+    // 6. Test reprocessRawMonoWithDsp (preservation ONNX lors des ajustements DSP)
+    {
+        OnnxAudioEngine engine;
+        std::vector<float> fakeRaw(52920, 0.0f);
+        for (size_t i = 0; i < fakeRaw.size(); ++i)
+        {
+            const double t = static_cast<double>(i) / 44100.0;
+            fakeRaw[i] = static_cast<float>(0.8 * std::sin(2.0 * 3.14159265 * 48.0 * t) * std::exp(-t / 0.18));
+        }
+
+        auto dsp = PromptConditioner::parsePromptToDsp("kick trap f1", "Trap / Hip-Hop", 450, 6);
+        const auto reprocessed = engine.reprocessRawMonoWithDsp(fakeRaw, dsp);
+        assert(reprocessed.usedOnnxModel);
+        assert(reprocessed.rawOnnxMono.size() == 52920);
+        assert(reprocessed.buffer != nullptr);
+        assert(reprocessed.buffer->getNumSamples() == static_cast<int>(0.450 * 44100.0));
+
+        const float* data = reprocessed.buffer->getReadPointer(0);
+        float maxVal = 0.0f;
+        for (int i = 0; i < reprocessed.buffer->getNumSamples(); ++i)
+        {
+            assert(std::isfinite(data[i]));
+            maxVal = std::max(maxVal, std::abs(data[i]));
+        }
+        assert(maxVal > 0.85f && maxVal <= 0.97f);
+        assert(std::abs(data[reprocessed.buffer->getNumSamples() - 1]) < 0.01f);
+    }
 
     std::cout << "OneShotForge C++ EngineTests OK\n";
     return 0;

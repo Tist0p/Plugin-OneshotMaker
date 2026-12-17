@@ -131,6 +131,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     promptEditor.setColour(juce::TextEditor::textColourId, kTextPrimary);
     promptEditor.setColour(juce::TextEditor::outlineColourId, juce::Colours::white.withAlpha(0.12f));
     promptEditor.setColour(juce::TextEditor::focusedOutlineColourId, kAccentOrange);
+    promptEditor.onTextChange = [this]() { audioProcessor.setCurrentPrompt(promptEditor.getText()); };
     addAndMakeVisible(promptEditor);
 
     generateButton.setColour(juce::TextButton::buttonColourId, kAccentOrange);
@@ -203,6 +204,29 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     addAndMakeVisible(exportWavButton);
     exportWavButton.onClick = [this]() { chooseAndExportWav(); };
 
+    historyLabel.setColour(juce::Label::textColourId, kTextMuted);
+    historyLabel.setFont(juce::Font(juce::FontOptions(11.5f)));
+    addAndMakeVisible(historyLabel);
+
+    prevHistoryButton.setColour(juce::TextButton::buttonColourId, kHeaderBg);
+    prevHistoryButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    addAndMakeVisible(prevHistoryButton);
+    prevHistoryButton.onClick = [this]() { audioProcessor.stepHistory(-1); };
+
+    nextHistoryButton.setColour(juce::TextButton::buttonColourId, kHeaderBg);
+    nextHistoryButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    addAndMakeVisible(nextHistoryButton);
+    nextHistoryButton.onClick = [this]() { audioProcessor.stepHistory(1); };
+
+    addAndMakeVisible(historyBox);
+    historyBox.onChange = [this]() {
+        if (updatingHistoryBox)
+            return;
+        const int selectedId = historyBox.getSelectedId();
+        if (selectedId > 0)
+            audioProcessor.recallHistoryEntry(static_cast<uint64_t>(selectedId));
+    };
+
     for (size_t i = 0; i < dspControls.size(); ++i)
     {
         auto& ctrl = dspControls[i];
@@ -242,9 +266,11 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     apvts.addParameterListener("tailShape", this);
     apvts.addParameterListener("lockedKeyIndex", this);
 
+    refreshHistoryComboBox();
+    lastSyncedHistoryRevision = audioProcessor.getHistoryRevision();
     refreshOscilloscope();
     startTimerHz(30);
-    setSize(1100, 760);
+    setSize(1100, 798);
 }
 
 OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
@@ -304,6 +330,9 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
 
 void OneShotForgeAudioProcessorEditor::parameterChanged(const juce::String& parameterID, float newValue)
 {
+    if (audioProcessor.isSuppressingDspRerender())
+        return;
+
     auto& apvts = audioProcessor.getApvts();
     if (parameterID == "lockedKeyIndex")
     {
@@ -334,8 +363,53 @@ void OneShotForgeAudioProcessorEditor::parameterChanged(const juce::String& para
     audioProcessor.requestRenderFromCurrentDsp();
 }
 
+void OneShotForgeAudioProcessorEditor::refreshHistoryComboBox()
+{
+    const auto summaries = audioProcessor.getSampleHistorySummaries();
+    updatingHistoryBox = true;
+    historyBox.clear(juce::dontSendNotification);
+
+    int activeIdx = -1;
+    int selectedId = 0;
+    for (size_t i = 0; i < summaries.size(); ++i)
+    {
+        const int itemId = static_cast<int>(summaries[i].id);
+        historyBox.addItem(summaries[i].label, itemId);
+        if (summaries[i].isActive)
+        {
+            activeIdx = static_cast<int>(i);
+            selectedId = itemId;
+        }
+    }
+
+    if (selectedId > 0)
+        historyBox.setSelectedId(selectedId, juce::dontSendNotification);
+    else if (!summaries.empty())
+        historyBox.setSelectedItemIndex(0, juce::dontSendNotification);
+
+    prevHistoryButton.setEnabled(activeIdx > 0);
+    nextHistoryButton.setEnabled(activeIdx >= 0 && activeIdx + 1 < static_cast<int>(summaries.size()));
+
+    const auto procPrompt = audioProcessor.getCurrentPrompt();
+    if (!promptEditor.hasKeyboardFocus(true) && promptEditor.getText() != procPrompt)
+        promptEditor.setText(procPrompt, juce::dontSendNotification);
+
+    updatingHistoryBox = false;
+}
+
 void OneShotForgeAudioProcessorEditor::timerCallback()
 {
+    const auto rev = audioProcessor.getHistoryRevision();
+    if (rev != lastSyncedHistoryRevision)
+    {
+        lastSyncedHistoryRevision = rev;
+        refreshHistoryComboBox();
+    }
+
+    const bool loopState = audioProcessor.getApvts().getRawParameterValue("loopEnabled")->load() >= 0.5f;
+    if (loopButton.getToggleState() != loopState)
+        loopButton.setToggleState(loopState, juce::dontSendNotification);
+
     waveformView.setPlayhead(audioProcessor.isCurrentlyPlaying(), audioProcessor.getPlayheadProgress());
     refreshOscilloscope();
     statusLabel.setText(
@@ -478,6 +552,16 @@ void OneShotForgeAudioProcessorEditor::resized()
     exportWavButton.setBounds(rightGroup.removeFromRight(155).removeFromTop(34));
     rightGroup.removeFromRight(10);
     dragToFlButton.setBounds(rightGroup.removeFromRight(235).removeFromTop(34));
+
+    area.removeFromTop(8);
+
+    // Session History (A/B Compare)
+    auto historyRow = area.removeFromTop(28);
+    historyLabel.setBounds(historyRow.removeFromLeft(112));
+    prevHistoryButton.setBounds(historyRow.removeFromLeft(74).reduced(2, 1));
+    nextHistoryButton.setBounds(historyRow.removeFromLeft(74).reduced(2, 1));
+    historyRow.removeFromLeft(6);
+    historyBox.setBounds(historyRow.reduced(0, 1));
 
     area.removeFromTop(10);
 

@@ -2,6 +2,7 @@
 
 #include "OnnxAudioEngine.h"
 #include "PromptConditioner.h"
+#include "SampleHistory.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 #include <memory>
@@ -46,6 +47,14 @@ public:
     void resetDspToAiBaseline();
     void triggerSingleAudition();
 
+    // Historique de session & comparateur A/B (sans ré-inférence)
+    std::vector<SampleHistorySummary> getSampleHistorySummaries() const;
+    uint64_t getActiveHistoryId() const;
+    uint64_t getHistoryRevision() const noexcept { return historyRevision.load(); }
+    bool recallHistoryEntry(uint64_t id);
+    bool stepHistory(int delta);
+    bool isSuppressingDspRerender() const noexcept { return suppressDspRerender.load(); }
+
     bool loadOnnxModelFile(const juce::File& file);
     bool isOnnxModelLoaded() const noexcept { return onnxEngine.isModelLoaded(); }
     juce::String getLoadedOnnxModelName() const { return onnxEngine.getLoadedModelName(); }
@@ -67,9 +76,16 @@ public:
     juce::String getLastEngineStatus() const;
 
 private:
-    void applyDspParamsToApvts(const KickDspParams& params);
+    void applyDspParamsToApvts(const KickDspParams& params, int genreIndexOverride = -1);
+    void applyDspParamsToApvtsSafe(const KickDspParams& params, int genreIndexOverride = -1);
     KickDspParams readDspParamsFromApvts() const;
-    void commitRenderedResult(const KickRenderResult& result, bool autoPlay);
+    void commitRenderedResult(const KickRenderResult& result,
+                              bool autoPlay,
+                              bool pushToHistory,
+                              const juce::String& promptUsed,
+                              const juce::String& genreUsed,
+                              const KickDspParams& dspUsed,
+                              const KickDspParams& aiBaselineUsed);
 
     juce::AudioProcessorValueTreeState apvts;
     OnnxAudioEngine onnxEngine;
@@ -77,6 +93,10 @@ private:
 
     mutable juce::SpinLock stateLock;
     std::shared_ptr<const juce::AudioBuffer<float>> activeBuffer;
+    std::vector<float> activeRawOnnxMono;
+    SampleHistoryStore sampleHistory;
+    uint64_t activeHistoryId = 0;
+
     juce::String currentPrompt {
         "Kick techno industriel tres sec et percutant, sub propre a 50Hz, attaque claquante et saturation analogique."
     };
@@ -87,17 +107,21 @@ private:
     // État thread audio (strictement atomique / sans allocation)
     double currentSampleRate = 44100.0;
     bool isPlayingSample = false;
-    int playheadSample = 0;
+    double playheadPos = 0.0;
     double loopSampleAccumulator = 0.0;
     bool prevLoopEnabled = false;
 
     std::atomic<bool> manualTriggerRequested { false };
     std::atomic<bool> playingFlag { false };
     std::atomic<bool> generatingFlag { false };
+    std::atomic<bool> suppressDspRerender { false };
     std::atomic<float> playheadProgress { 0.0f };
     std::atomic<float> lastPeakDb { -0.4f };
     std::atomic<float> lastRmsDb { -9.5f };
     std::atomic<uint64_t> jobSequenceId { 0 };
+    std::atomic<uint64_t> generationVariationSeed { 0 };
+    std::atomic<uint64_t> historyRevision { 0 };
+    std::shared_ptr<std::atomic<bool>> aliveFlag { std::make_shared<std::atomic<bool>>(true) };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OneShotForgeAudioProcessor)
 };

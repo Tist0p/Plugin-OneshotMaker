@@ -4,6 +4,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_dsp/juce_dsp.h>
+#include <cstdint>
 #include <memory>
 
 struct KickGenerationRequestParams
@@ -12,11 +13,13 @@ struct KickGenerationRequestParams
     juce::String genre;
     int durationMs = 360;
     int lockedKeyIndex = 0;
+    uint64_t variationSeed = 0;
 };
 
 struct KickRenderResult
 {
     std::shared_ptr<const juce::AudioBuffer<float>> buffer;
+    std::vector<float> rawOnnxMono;
     float peakDb = -0.4f;
     float rmsDb = -10.0f;
     bool usedOnnxModel = false;
@@ -49,7 +52,15 @@ public:
     KickRenderResult renderFromDspParams(const juce::String& prompt,
                                          const juce::String& genre,
                                          const KickDspParams& dspParams,
-                                         bool tryOnnxInference);
+                                         bool tryOnnxInference,
+                                         uint64_t variationSeed = 0);
+
+    /**
+     * Ré-applique le verrouillage sub (< 85 Hz) et le post-DSP sur une forme d'onde brute ONNX
+     * déjà générée, afin de préserver le timbre neural lors des réglages DSP en temps réel.
+     */
+    KickRenderResult reprocessRawMonoWithDsp(const std::vector<float>& rawOnnxMono,
+                                             const KickDspParams& dspParams) const;
 
     juce::File writeTempWavForDragDrop(const juce::AudioBuffer<float>& buffer,
                                        const juce::String& baseName);
@@ -69,10 +80,16 @@ private:
     bool runOnnxInference(const juce::String& prompt,
                           const juce::String& genre,
                           const KickDspParams& dspParams,
-                          std::vector<float>& outMonoSamples);
+                          uint64_t variationSeed,
+                          std::vector<float>& outMonoSamples,
+                          std::vector<float>& outFullRawMono);
 
-    void synthesizePhysicalKick(const KickDspParams& params, std::vector<float>& outMonoSamples);
+    void synthesizePhysicalKick(const KickDspParams& params, std::vector<float>& outMonoSamples) const;
     void applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
                                       const KickDspParams& params,
-                                      bool blendSubOnly);
+                                      bool blendSubOnly) const;
+    KickRenderResult buildStereoResult(const std::vector<float>& mono,
+                                       bool usedOnnx,
+                                       const juce::String& statusMsg,
+                                       std::vector<float> rawFull) const;
 };
