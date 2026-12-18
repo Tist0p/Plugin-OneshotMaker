@@ -25,11 +25,11 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
 
   if (samples.length === 0) {
     return (
-      <div className="bg-[#14171C] border border-white/[0.08] rounded-lg px-6 py-8 text-center">
-        <p className="text-sm font-medium text-[#E6E9EF]">
+      <div className="hw-subpanel px-6 py-8 text-center">
+        <p className="text-sm font-medium text-[#DCE2EA]">
           Aucun sample généré dans cette session
         </p>
-        <p className="text-xs text-[#9AA3B2] mt-1">
+        <p className="text-xs text-[#7F8A99] mt-1">
           Saisissez un prompt ci-dessus et cliquez sur Générer le One-Shot pour construire votre banque et noter vos sons sur 5 étoiles.
         </p>
       </div>
@@ -37,7 +37,7 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
   }
 
   return (
-    <div className="bg-[#14171C] border border-white/[0.08] rounded-lg overflow-hidden">
+    <div className="hw-subpanel overflow-hidden">
       <div className="divide-y divide-white/[0.06]">
         {samples.map((sample) => {
           const isSelected = sample.id === activeId;
@@ -49,7 +49,7 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
             <div
               key={sample.id}
               className={`flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-4 py-3 transition-colors ${
-                isSelected ? "bg-[#1F242D]" : "hover:bg-[#191D24]"
+                isSelected ? "bg-[#152028]/80" : "hover:bg-[#151920]/70"
               }`}
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -57,9 +57,9 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
                   type="button"
                   onClick={() => onPlaySample(sample)}
                   aria-label={`Écouter ${sample.params.suggestedFilename}`}
-                  className="w-9 h-9 rounded-md bg-[#232832] hover:bg-[#FF8C24] text-[#E6E9EF] hover:text-[#111419] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                  className="hw-btn-3d w-9 h-9 shrink-0"
                 >
-                  <Play className="w-4 h-4 fill-current" />
+                  <Play className="w-3.5 h-3.5 fill-current hw-led-icon" />
                 </button>
 
                 <button
@@ -68,12 +68,12 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
                   className="text-left min-w-0 flex-1 cursor-pointer"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-sm font-mono font-medium text-[#E6E9EF] truncate">
+                    <span className="text-sm font-mono font-medium text-[#DCE2EA] truncate">
                       {sample.params.suggestedFilename}.wav
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-[#9AA3B2] mt-0.5 truncate">
-                    <span className="font-mono text-[#FFB36B] uppercase">{sample.soundType}</span>
+                  <div className="flex items-center gap-2 text-xs text-[#7F8A99] mt-0.5 truncate">
+                    <span className="font-mono text-[#7EE8FF] uppercase">{sample.soundType}</span>
                     <span aria-hidden="true">·</span>
                     <span>{sample.genre}</span>
                     <span aria-hidden="true">·</span>
@@ -87,9 +87,9 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0">
-                {/* 5-star human feedback selector + Submit button */}
+                {/* 5-star human feedback selector + 3D Submit button */}
                 <div
-                  className="flex items-center gap-2 bg-[#111419] border border-white/[0.08] rounded-md px-2.5 py-1"
+                  className="flex items-center gap-2 bg-[#06080b] border border-[#262d37] rounded-[2px] px-2.5 py-1 shadow-[inset_0_1px_4px_rgba(0,0,0,0.85)]"
                   onMouseLeave={() =>
                     setHoveredRatings((prev) => {
                       if (!(sample.id in prev)) return prev;
@@ -121,8 +121,8 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
                           <Star
                             className={`w-4 h-4 transition-colors ${
                               active
-                                ? "text-[#FF8C24] fill-[#FF8C24]"
-                                : "text-[#586274] hover:text-[#9AA3B2]"
+                                ? "text-[#7EE8FF] fill-[#7EE8FF] drop-shadow-[0_0_5px_rgba(126,232,255,0.7)]"
+                                : "text-[#424d5e] hover:text-[#7F8C9F]"
                             }`}
                           />
                         </button>
@@ -134,17 +134,17 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
                     type="button"
                     disabled={!canSubmit}
                     onClick={() => onSubmitFeedback(sample)}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    className={`hw-btn-3d px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${
                       sample.feedbackSubmitted
-                        ? "bg-[#193326] text-[#6EE7B7] border border-[#22C55E]/35 hover:bg-[#1E3F2F]"
+                        ? "hw-btn-3d-ok"
                         : currentRating >= 1
-                        ? "bg-[#FF8C24] hover:bg-[#FFA048] text-[#111419]"
-                        : "bg-[#222730] text-[#9AA3B2]"
+                        ? "hw-btn-3d-primary"
+                        : ""
                     }`}
                   >
                     {sample.feedbackSubmitting ? (
                       <>
-                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <Loader2 className="w-3 h-3 animate-spin hw-led-icon" />
                         <span>Envoi…</span>
                       </>
                     ) : sample.feedbackSubmitted ? (
@@ -161,21 +161,20 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelect(sample)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                    isSelected
-                      ? "bg-[#FF8C24]/15 text-[#FFB36B] border border-[#FF8C24]/40"
-                      : "bg-[#222730] text-[#D0D6E0] hover:bg-[#2B313C]"
+                  className={`hw-btn-3d px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
+                    isSelected ? "hw-btn-3d-active" : ""
                   }`}
                 >
-                  {isSelected ? "Chargé" : "Charger"}
+                  <span className="hw-led-pip" aria-hidden="true" />
+                  <span>{isSelected ? "Chargé" : "Charger"}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onDelete(sample.id)}
                   aria-label={`Supprimer ${sample.params.suggestedFilename}`}
-                  className="p-2 text-[#7C8596] hover:text-[#F87171] rounded-md transition-colors cursor-pointer"
+                  className="hw-btn-3d p-2 hover:text-[#FCA5A5]"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-3.5 h-3.5 hw-led-icon" />
                 </button>
               </div>
             </div>

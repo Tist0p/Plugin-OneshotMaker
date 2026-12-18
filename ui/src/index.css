@@ -5,12 +5,33 @@
     --font-display: 'Outfit', sans-serif;
     --font-sans: 'Plus Jakarta Sans', sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+
+    /* Analog Matte Black & Restrained Pale Neon Blue Palette */
+    --hw-canvas: #090b0e;
+    --hw-chassis-top: #181b21;
+    --hw-chassis-bot: #101318;
+    --hw-subpanel: #0d1014;
+    --hw-well: #06080b;
+    --hw-border: #2a313b;
+    --hw-neon: #7ee8ff;
+    --hw-neon-bright: #b8f5ff;
+    --hw-neon-dim: #3e9bb0;
+    --hw-text: #dce2ea;
+    --hw-text-muted: #7f8a99;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #121417;
-    color: #E6E9EF;
+    background-color: var(--hw-canvas);
+    background-image:
+      repeating-linear-gradient(
+        0deg,
+        rgba(255, 255, 255, 0.01) 0px,
+        rgba(255, 255, 255, 0.01) 1px,
+        transparent 1px,
+        transparent 4px
+      );
+    color: var(--hw-text);
   }
 
   h1, h2, h3, .font-display {
@@ -23,40 +44,485 @@
   }
 }
 
-/* Studio hardware range fader styling */
+/* Powder-coated matte aluminum hardware chassis (boxy analog silhouette) */
+.hw-chassis {
+  background: linear-gradient(180deg, #1a1d23 0%, #14171c 45%, #0f1216 100%);
+  border: 1.5px solid #303742;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.72),
+    0 24px 60px rgba(0, 0, 0, 0.78),
+    0 2px 6px rgba(0, 0, 0, 0.55);
+  position: relative;
+}
+
+.hw-chassis::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0.35;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.18'/%3E%3C/svg%3E");
+}
+
+/* Recessed stamped sub-panel plate */
+.hw-subpanel {
+  background: linear-gradient(180deg, #0e1115 0%, #0a0c10 100%);
+  border: 1px solid #262d37;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+/* Top hardware face plate */
+.hw-header-plate {
+  background: linear-gradient(180deg, #20242b 0%, #16191f 100%);
+  border-bottom: 1.5px solid #2e3540;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 3px 10px rgba(0, 0, 0, 0.52);
+}
+
+/* Machined Phillips corner rack screw */
+.hw-screw {
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 32% 30%, #687382 0%, #2b313b 55%, #12151a 100%);
+  border: 1px solid #090b0f;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.25),
+    0 1px 2px rgba(0, 0, 0, 0.88);
+  position: relative;
+  flex-shrink: 0;
+}
+
+.hw-screw::before,
+.hw-screw::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: #0c0f14;
+  border-radius: 0.5px;
+}
+
+.hw-screw::before {
+  width: 6.5px;
+  height: 1.4px;
+  transform: translate(-50%, -50%) rotate(-32deg);
+}
+
+.hw-screw::after {
+  width: 1.4px;
+  height: 6.5px;
+  transform: translate(-50%, -50%) rotate(-32deg);
+}
+
+/* Recessed square input & dropdown well */
+.hw-input {
+  background: linear-gradient(180deg, #06080b 0%, #0b0e12 100%);
+  border: 1px solid #2b323d;
+  border-radius: 2px;
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.78),
+    0 1px 0 rgba(255, 255, 255, 0.035);
+  color: var(--hw-text);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.hw-input:focus {
+  outline: none;
+  border-color: var(--hw-neon);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(126, 232, 255, 0.28);
+}
+
+/* Inline editable numeric value LCD readout under faders */
+.hw-readout-input {
+  background: #05070a;
+  border: 1px solid #262e39;
+  border-radius: 2px;
+  color: var(--hw-neon);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.92);
+  transition: border-color 110ms ease, color 110ms ease, background-color 110ms ease;
+}
+
+.hw-readout-input:hover {
+  border-color: #465363;
+}
+
+.hw-readout-input:focus {
+  outline: none;
+  background: #09131a;
+  border-color: var(--hw-neon);
+  color: var(--hw-neon-bright);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(126, 232, 255, 0.35);
+}
+
+/* Analog Molded Square Keycap Push-Button with Rectangular Translucent LED Bar */
+.hw-btn-3d {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  background: linear-gradient(180deg, #272c34 0%, #1b1f26 52%, #13161b 100%);
+  border: 1px solid #353c48;
+  border-top-color: #47505e;
+  border-bottom-color: #0b0d11;
+  border-radius: 2px;
+  color: #cfd6e0;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.55),
+    0 3px 0 #080a0d,
+    0 4px 6px rgba(0, 0, 0, 0.58);
+  transition:
+    transform 65ms ease,
+    box-shadow 75ms ease,
+    border-color 100ms ease,
+    color 100ms ease,
+    background 100ms ease;
+  cursor: pointer;
+}
+
+.hw-btn-3d:hover:not(:disabled) {
+  background: linear-gradient(180deg, #2d333c 0%, #20252d 52%, #161a20 100%);
+  border-color: #4c5665;
+  color: #edf1f6;
+}
+
+/* Embedded rectangular analog LED lamp / icon */
+.hw-btn-3d .hw-led-icon {
+  color: #6a7585;
+  transition: color 100ms ease, filter 100ms ease;
+}
+
+.hw-btn-3d .hw-led-pip {
+  width: 9px;
+  height: 4px;
+  border-radius: 1px;
+  background: #101419;
+  border: 1px solid #363f4c;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
+  transition: background-color 100ms ease, box-shadow 100ms ease, border-color 100ms ease;
+  flex-shrink: 0;
+}
+
+/* Physical press travel + LED flash on momentary press */
+.hw-btn-3d:active:not(:disabled) {
+  transform: translateY(2px);
+  background: linear-gradient(180deg, #171c22 0%, #11151b 100%);
+  border-color: rgba(126, 232, 255, 0.55);
+  color: #eafcff;
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.72),
+    0 1px 0 #080a0d,
+    0 0 8px rgba(126, 232, 255, 0.2);
+}
+
+.hw-btn-3d:active:not(:disabled) .hw-led-icon {
+  color: var(--hw-neon-bright);
+  filter: drop-shadow(0 0 5px var(--hw-neon));
+}
+
+.hw-btn-3d:active:not(:disabled) .hw-led-pip {
+  background: var(--hw-neon-bright);
+  border-color: var(--hw-neon);
+  box-shadow: 0 0 6px var(--hw-neon), 0 0 10px rgba(126, 232, 255, 0.65);
+}
+
+/* Active ON toggle keycap (analog latched state — muted casing, bright pale-neon LED bar) */
+.hw-btn-3d-active {
+  background: linear-gradient(180deg, #1d262e 0%, #141c23 58%, #10171d 100%);
+  border-color: rgba(126, 232, 255, 0.45);
+  border-top-color: rgba(184, 245, 255, 0.38);
+  color: #e6fbff;
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.42),
+    0 2px 0 #07090c,
+    0 0 8px rgba(126, 232, 255, 0.14);
+}
+
+.hw-btn-3d-active:hover:not(:disabled) {
+  background: linear-gradient(180deg, #222d37 0%, #17212a 58%, #121b22 100%);
+  border-color: rgba(126, 232, 255, 0.7);
+}
+
+.hw-btn-3d-active .hw-led-icon {
+  color: var(--hw-neon-bright);
+  filter: drop-shadow(0 0 4px var(--hw-neon));
+}
+
+.hw-btn-3d-active .hw-led-pip {
+  background: var(--hw-neon-bright);
+  border-color: var(--hw-neon);
+  box-shadow: 0 0 6px var(--hw-neon), 0 0 11px rgba(126, 232, 255, 0.7);
+}
+
+/* Primary tactile analog keycap (heavy dark steel-blue cap with crisp LED strip) */
+.hw-btn-3d-primary {
+  background: linear-gradient(180deg, #25343f 0%, #18232c 55%, #111a21 100%);
+  border-color: rgba(126, 232, 255, 0.56);
+  border-top-color: rgba(184, 245, 255, 0.48);
+  color: #eafcff;
+  box-shadow:
+    inset 0 1px 0 rgba(184, 245, 255, 0.22),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.55),
+    0 3px 0 #070a0d,
+    0 4px 8px rgba(0, 0, 0, 0.6);
+}
+
+.hw-btn-3d-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #2b3d4a 0%, #1d2c37 55%, #141f27 100%);
+  border-color: var(--hw-neon);
+  box-shadow:
+    inset 0 1px 0 rgba(184, 245, 255, 0.3),
+    0 3px 0 #070a0d,
+    0 0 12px rgba(126, 232, 255, 0.24);
+}
+
+.hw-btn-3d-primary .hw-led-icon {
+  color: var(--hw-neon-bright);
+  filter: drop-shadow(0 0 4px var(--hw-neon));
+}
+
+.hw-btn-3d-primary .hw-led-pip {
+  background: var(--hw-neon-bright);
+  border-color: var(--hw-neon);
+  box-shadow: 0 0 6px var(--hw-neon);
+}
+
+.hw-btn-3d:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  filter: saturate(0.2);
+}
+
+.hw-btn-3d:focus-visible {
+  outline: 2px solid var(--hw-neon);
+  outline-offset: 2px;
+}
+
+/* Confirmed/submitted emerald analog keycap */
+.hw-btn-3d-ok {
+  background: linear-gradient(180deg, #1b3128 0%, #12231c 100%);
+  border-color: rgba(110, 231, 183, 0.5);
+  color: #b4f5d7;
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.16),
+    0 2px 0 #070a0d;
+}
+
+/* Horizontal boxy physical synth fader (Durée & Tempo) */
+.hw-h-fader-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(220, 226, 234, 0.24) 0px,
+    rgba(220, 226, 234, 0.24) 1px,
+    transparent 1px,
+    transparent 8px
+  );
+  background-size: 100% 5px;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  padding-top: 7px;
+}
+
 input[type="range"].studio-slider {
   -webkit-appearance: none;
   appearance: none;
   background: transparent;
-  cursor: pointer;
+  cursor: ew-resize;
+  height: 18px;
 }
 
 input[type="range"].studio-slider::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 3px;
-  background: #0D0F12;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  height: 5px;
+  border-radius: 1px;
+  background: #040507;
+  border: 1px solid #2b323d;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.92);
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 14px;
-  height: 14px;
-  margin-top: -5px;
-  border-radius: 3px;
-  background: #FF8C24;
-  border: 1px solid #FFB36B;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  height: 20px;
+  margin-top: -8.5px;
+  border-radius: 1px;
+  background:
+    linear-gradient(
+      90deg,
+      transparent 43%,
+      var(--hw-neon-bright) 44%,
+      var(--hw-neon) 56%,
+      transparent 57%
+    ),
+    linear-gradient(
+      180deg,
+      #363d48 0%,
+      #1b1f26 24%,
+      #0c0f13 50%,
+      #1c2028 76%,
+      #2e343e 100%
+    );
+  border: 1px solid #4c5664;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 2px 4px rgba(0, 0, 0, 0.9);
+  transition: border-color 110ms ease;
 }
 
 input[type="range"].studio-slider:hover::-webkit-slider-thumb {
-  transform: scale(1.1);
+  border-color: var(--hw-neon);
+}
+
+input[type="range"].studio-slider::-moz-range-track {
+  height: 5px;
+  border-radius: 1px;
+  background: #040507;
+  border: 1px solid #2b323d;
+}
+
+input[type="range"].studio-slider::-moz-range-thumb {
+  width: 14px;
+  height: 20px;
+  border-radius: 1px;
+  background:
+    linear-gradient(
+      90deg,
+      transparent 43%,
+      var(--hw-neon-bright) 44%,
+      var(--hw-neon) 56%,
+      transparent 57%
+    ),
+    linear-gradient(180deg, #363d48 0%, #111419 50%, #2e343e 100%);
+  border: 1px solid #4c5664;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.9);
 }
 
 input[type="range"].studio-slider:focus-visible {
-  outline: 2px solid #FF8C24;
-  outline-offset: 4px;
-  border-radius: 4px;
+  outline: 2px solid var(--hw-neon);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+/* Engraved retro CRT monitor bezel (boxy corners) */
+.hw-crt-bezel {
+  background: linear-gradient(180deg, #1d2128 0%, #111419 52%, #0c0e12 100%);
+  border: 1.5px solid #2d3440;
+  border-radius: 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.78),
+    0 10px 22px rgba(0, 0, 0, 0.6);
+}
+
+.hw-crt-screen {
+  position: relative;
+  background: #05090e;
+  border: 2px solid #040609;
+  border-radius: 2px;
+  box-shadow:
+    inset 0 0 36px rgba(0, 0, 0, 0.92),
+    inset 0 0 14px rgba(126, 232, 255, 0.06),
+    0 0 0 1px rgba(126, 232, 255, 0.14);
+}
+
+.hw-crt-screen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0%, transparent 30%, transparent 78%, rgba(126, 232, 255, 0.02) 100%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.14) 0px,
+      rgba(0, 0, 0, 0.14) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+/* Heavy-duty analog recessed vertical slide/rocker switch (Pro / Style — zero shift!) */
+.hw-slide-switch {
+  width: 24px;
+  height: 40px;
+  border-radius: 2px;
+  background: #05070a;
+  border: 1.5px solid #303744;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.95),
+    0 1px 0 rgba(255, 255, 255, 0.05);
+  position: relative;
+  padding: 2px;
+}
+
+.hw-slide-actuator {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  height: 17px;
+  border-radius: 1px;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.12) 0px,
+      rgba(255, 255, 255, 0.12) 1px,
+      transparent 1px,
+      transparent 3.5px
+    ),
+    linear-gradient(180deg, #434c5a 0%, #262c35 55%, #191d24 100%);
+  border: 1px solid #586375;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 2px 4px rgba(0, 0, 0, 0.92);
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), border-color 120ms ease;
+}
+
+.hw-slide-actuator-top {
+  top: 2px;
+  transform: translateY(0);
+}
+
+.hw-slide-actuator-bot {
+  top: 2px;
+  transform: translateY(15px);
+  border-color: rgba(126, 232, 255, 0.72);
+}
+
+/* Engraved matte analog rotary dial */
+.hw-knob-body {
+  background: radial-gradient(circle at 34% 30%, #2f3540 0%, #171a20 48%, #0b0d11 100%);
+  border: 1.5px solid #394250;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.14),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.88),
+    0 6px 12px rgba(0, 0, 0, 0.82),
+    0 0 0 2px #090b0f,
+    0 0 0 3px #252c36;
+}
+
+/* Reduced motion safety */
+@media (prefers-reduced-motion: reduce) {
+  .hw-btn-3d,
+  .hw-slide-actuator,
+  .hw-led-icon,
+  .hw-led-pip {
+    transition: none !important;
+  }
 }

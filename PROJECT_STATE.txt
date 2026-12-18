@@ -899,4 +899,60 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       * Synth & Vocal restent affiches en V.2 desactives.
   - Tests EngineTests.cpp : ajout du test #11 (slot 39, calibration Bass, random prompt,
     synthese SVF, diversite seed, garde supportsSoundType).
+[2026-12-18 - Etape 21] Refonte visuelle retro-futuriste hardware (noir mat + bleu pale neon) Web & VST3 :
+  - Aucune modification audio/DSP/IA ni suppression d'option ; 100 % visuel et ergonomique.
+  - Palette unifiee : chassis noir mat anodise (#080A0D / #12151B / #181C23) avec vis
+    cruciformes d'angle et sous-panneaux graves, surbrillances/LED/CRT bleu pale neon
+    (#7EE8FF / #B8F5FF / #3AA9C2) en remplacement complet de l'orange.
+  - Web (ui/src/index.css, WaveformDisplay.tsx, ParameterRack.tsx, SampleHistoryRack.tsx, App.tsx) :
+      * Interrupteur vertical metallique chrome (PRO / STYLE) en haut a gauche avec voyant LED.
+      * Boutons 3D logiques avec relief, enfoncement physique et icones/voyants LED qui
+        s'allument bleu pale neon quand actifs ou lors du clic.
+      * Disposition haute fidele au croquis de reference : dropdowns (Son, Genre, Tonalite Sub)
+        avec fader physique horizontal Duree place juste en dessous ; Tempo en fader horizontal.
+      * Oscilloscope CRT encastre a 4 vis avec graticule, scanlines et trace phosphore bleu pale neon.
+      * Selecteur rotatif 4 positions TailRotaryKnob (Round / Boomy en haut, Tight / Gated en bas).
+      * 10 sliders DSP remplaces par 2 banques de 5 faders synth physiques verticaux avec
+        graduations serigraphiees sur la droite et capuchons 3D rainures.
+  - C++ VST3 (plugin-vst3/Source/StudioLookAndFeel.h/.cpp, WaveformComponent.cpp, PluginEditor.h/.cpp) :
+      * Miroir natif JUCE complet : StudioLookAndFeel 3D LED + faders verticaux/horizontaux
+        physiques, WaveformComponent CRT phosphore, VerticalModeToggleButton chrome,
+        TailRotaryKnob synchronise avec tailShapeBox/APVTS, et grille 2x5 faders verticaux.
+      * A recompiler localement : ./pull.sh && ./compile.sh && ./execute.sh.
+[2026-12-18 - Etape 22] Retouches visuelles analogiques (7 points retour utilisateur) Web & VST3 :
+  - Aucune modification audio/DSP/IA ni suppression d'option ; 100 % visuel et ergonomique.
+  - 1. Valeurs des sliders editables directement en dessous (Web : input inline .hw-readout-input
+       avec validation Entree/blur, Escape, virgule/point, clamp et step sur les 10 faders DSP +
+       Duree + Tempo ; VST3 : setTextBoxIsEditable(true) sur tous les sliders).
+  - 2. Potar Tail (Tight / Round / Boomy / Gated) corrige : butees mecaniques franches sur
+       l'arc superieur (-124 deg -> -38 deg -> +38 deg -> +124 deg) avec arc visible et reperes
+       de fin de course ; impossible de repasser par en dessous (drag angulaire et vertical clampes,
+       clic moitie gauche/droite borne a [0, 3]).
+  - 3. Interrupteur PRO / STYLE en haut a gauche refait en glissiere analogique verticale encastree
+       a largeur strictement fixe (50 px) : plus aucun decalage horizontal de la barre superieure.
+  - 4. Rendu plus analogique et moins numerique : grain de peinture poudre mate, touches ABS 3D
+       boitees, fentes LED rectangulaires translucides (9x4 px), halos neon retenus.
+  - 5. Angles plus carres (1 a 4 px) sur faders, boutons, menus, panneau CRT et sous-boitiers.
+  - 6. Bouton "Ecouter One-Shot" remplace par un bouton carre compact avec icone fleche seule
+       (info-bulle et aria-label conserves).
+  - 7. Fenetres d'inspection fumees transparentes (purement visuelles) dans les grandes zones
+       vides (barre de transport + panneau central) : PCB grave, condensateurs, transformateur,
+       puces DIP, cables tresses, filaments bleu pale neon discrets et reflets de vitre.
+  - A recompiler localement : ./pull.sh && ./compile.sh && ./execute.sh.
+[2026-12-18 - Etape 23] Correction valeurs dynamiques des sliders + suppression des zones transparentes (Web & VST3) :
+  - Correction du bug intermittent ou la valeur affichee sous un slider ne suivait plus le glissement :
+      * ParameterRack.tsx (10 faders verticaux) : cause principale = e.preventDefault() sur pointerDown
+        empechait le blur du champ numerique (editing restait bloque a true et figeait draft).
+        Remplacement par affichage direct (value={editing ? draft : displayValue}), blur immediat
+        au pointerDown, suivi du drag via useRef (draggingRef) au lieu du seul state React async,
+        et securisation releasePointerCapture + onLostPointerCapture.
+      * App.tsx (Duree & Tempo) : meme affichage direct quand !editing et sortie d'edition des le
+        pointerDown / onChange du fader horizontal.
+  - Suppression complete des fenetres transparentes internes (retour aux aplats mats du chassis) :
+      * Web : suppression de ui/src/components/InternalCircuitWindow.tsx, de ses usages dans
+        ParameterRack.tsx / App.tsx et des regles CSS .hw-glass-window / .hw-rivet.
+      * VST3 : suppression de drawInternalCircuitWindow(), circuitWindowBounds et
+        transportWindowBounds dans PluginEditor.h/.cpp.
+  - Aucune modification audio/DSP/IA ni suppression d'option.
+  - A recompiler localement : ./pull.sh && ./compile.sh && ./execute.sh.
 ================================================================================

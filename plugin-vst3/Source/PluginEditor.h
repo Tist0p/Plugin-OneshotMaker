@@ -6,6 +6,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
+#include <cmath>
 #include <memory>
 
 class DragToFlButton : public juce::TextButton
@@ -39,6 +40,7 @@ private:
     bool dragTriggered = false;
 };
 
+// Heavy-duty recessed analog vertical slide switch (Pro / Style — fixed width, zero layout shift!)
 class VerticalModeToggleButton : public juce::Component
 {
 public:
@@ -63,41 +65,73 @@ public:
     void paint(juce::Graphics& g) override
     {
         const auto bounds = getLocalBounds().toFloat();
-        const float labelH = 13.0f;
-        const float pillW = 16.0f;
-        const float pillH = juce::jmax(22.0f, bounds.getHeight() - labelH - 3.0f);
-        const float pillX = (bounds.getWidth() - pillW) * 0.5f;
-        const float pillY = 1.0f;
-        const juce::Rectangle<float> pill(pillX, pillY, pillW, pillH);
+        const juce::Colour neonBlue   { 0xff7ee8ff };
+        const juce::Colour neonBright { 0xffb8f5ff };
 
-        const juce::Colour orange { 0xffff8c24 };
-        const juce::Colour dark   { 0xff111419 };
+        // Recessed square vertical switch housing
+        const float housingW = 24.0f;
+        const float housingH = 40.0f;
+        const float housingX = (bounds.getWidth() - housingW) * 0.5f;
+        const float housingY = 2.0f;
+        const juce::Rectangle<float> housing(housingX, housingY, housingW, housingH);
 
+        g.setColour(juce::Colour(0xff05070a));
+        g.fillRoundedRectangle(housing, 2.0f);
+        g.setColour(juce::Colour(0xff303744));
+        g.drawRoundedRectangle(housing.reduced(0.5f), 2.0f, 1.2f);
+
+        // Sliding ridged dark actuator block (top = PRO, bottom = STYLE)
+        const float actW = housingW - 4.0f;
+        const float actH = 16.0f;
+        const float actX = housingX + 2.0f;
+        const float actY = styleMode ? (housing.getBottom() - actH - 2.0f) : (housingY + 2.0f);
+        const juce::Rectangle<float> act(actX, actY, actW, actH);
+
+        juce::ColourGradient actGrad(juce::Colour(0xff434c5a), actX, actY,
+                                     juce::Colour(0xff191d24), actX, act.getBottom(), false);
+        g.setGradientFill(actGrad);
+        g.fillRoundedRectangle(act, 1.0f);
+
+        // Tactile horizontal grip ridges
+        g.setColour(juce::Colours::white.withAlpha(0.14f));
+        for (int r = 0; r < 3; ++r)
+        {
+            const float ry = actY + 4.0f + static_cast<float>(r) * 4.0f;
+            g.drawHorizontalLine(static_cast<int>(ry), actX + 3.0f, act.getRight() - 3.0f);
+        }
+
+        g.setColour(styleMode ? neonBlue.withAlpha(0.75f) : juce::Colour(0xff586375));
+        g.drawRoundedRectangle(act, 1.0f, 1.0f);
+
+        // Fixed-width engraved legend tag underneath (NEVER shifts header layout!)
+        const juce::Rectangle<float> tag(0.0f, housing.getBottom() + 3.0f, bounds.getWidth(), 14.0f);
+        g.setColour(juce::Colour(0xff07090d));
+        g.fillRoundedRectangle(tag, 1.0f);
+        g.setColour(juce::Colour(0xff2a313c));
+        g.drawRoundedRectangle(tag.reduced(0.5f), 1.0f, 1.0f);
+
+        // Tiny rectangular LED slit on the left inside tag
+        const float ledX = tag.getX() + 4.0f;
+        const float ledY = tag.getCentreY() - 2.0f;
         if (styleMode)
         {
-            g.setColour(orange);
-            g.fillRoundedRectangle(pill, pillW * 0.5f);
-            g.setColour(juce::Colours::white.withAlpha(0.28f));
-            g.drawRoundedRectangle(pill.reduced(0.5f), pillW * 0.5f, 1.0f);
+            g.setColour(neonBlue.withAlpha(0.35f));
+            g.fillRect(ledX - 1.5f, ledY - 1.5f, 8.0f, 7.0f);
+            g.setColour(neonBright);
+            g.fillRect(ledX, ledY, 5.0f, 4.0f);
         }
         else
         {
-            g.setColour(dark);
-            g.fillRoundedRectangle(pill, pillW * 0.5f);
-            g.setColour(orange.withAlpha(0.92f));
-            g.drawRoundedRectangle(pill.reduced(0.75f), pillW * 0.5f, 1.5f);
+            g.setColour(juce::Colour(0xff141922));
+            g.fillRect(ledX, ledY, 5.0f, 4.0f);
+            g.setColour(neonBlue.withAlpha(0.45f));
+            g.drawRect(ledX, ledY, 5.0f, 4.0f, 0.8f);
         }
 
-        const float thumbSize = pillW - 5.0f;
-        const float thumbX = pillX + (pillW - thumbSize) * 0.5f;
-        const float thumbY = styleMode ? (pill.getBottom() - thumbSize - 2.5f) : (pill.getY() + 2.5f);
-        g.setColour(styleMode ? dark : orange);
-        g.fillEllipse(thumbX, thumbY, thumbSize, thumbSize);
-
-        g.setColour(orange);
-        g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
-        g.drawText(styleMode ? "Style" : "Pro",
-                   juce::Rectangle<float>(0.0f, pill.getBottom() + 2.0f, bounds.getWidth(), labelH),
+        g.setColour(neonBlue);
+        g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+        g.drawText(styleMode ? "STYLE" : "PRO",
+                   tag.withTrimmedLeft(10.0f).withTrimmedRight(2.0f),
                    juce::Justification::centred,
                    false);
     }
@@ -113,6 +147,253 @@ public:
 private:
     std::function<void(bool)> toggleCallback;
     bool styleMode = false;
+};
+
+// 4-position rotary selector knob for Tail Shape with HARD mechanical end stops
+// Top-arc order (clockwise): Tight (0, -124°) -> Round (1, -38°) -> Boomy (2, +38°) -> Gated (3, +124°)
+// Cannot wrap underneath between Tight and Gated!
+class TailRotaryKnob : public juce::Component
+{
+public:
+    explicit TailRotaryKnob(std::function<void(int)> onShapeSelected)
+        : selectCallback(std::move(onShapeSelected))
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip("Tourner au-dessus entre Tight, Round, Boomy et Gated (butee mecanique en bas)");
+    }
+
+    void setShapeIndex(int idx)
+    {
+        const int clamped = juce::jlimit(0, 3, idx);
+        if (shapeIndex != clamped)
+        {
+            shapeIndex = clamped;
+            repaint();
+        }
+    }
+
+    int getShapeIndex() const noexcept { return shapeIndex; }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto bounds = getLocalBounds().toFloat();
+        const juce::Colour neonBlue   { 0xff7ee8ff };
+        const juce::Colour neonBright { 0xffd2f9ff };
+
+        // Recessed square sub-panel plate
+        juce::ColourGradient bg(juce::Colour(0xff0e1115), 0.0f, 0.0f,
+                                juce::Colour(0xff0a0c10), 0.0f, bounds.getBottom(), false);
+        g.setGradientFill(bg);
+        g.fillRoundedRectangle(bounds.reduced(0.5f), 3.0f);
+        g.setColour(juce::Colour(0xff262d37));
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
+
+        const float cx = bounds.getCentreX();
+        const float cy = bounds.getCentreY();
+        const float knobR = 24.0f;
+
+        // Visible top-arc travel track + hard end-stop ticks (forbidden bottom dead zone)
+        juce::Path arcTrack;
+        arcTrack.addCentredArc(cx, cy, knobR + 7.5f, knobR + 7.5f, 0.0f, -2.18f, 2.18f, true);
+        g.setColour(juce::Colour(0xff36404e));
+        g.strokePath(arcTrack, juce::PathStrokeType(1.8f));
+
+        for (float endAng : { -2.18f, 2.18f })
+        {
+            const float sx1 = cx + std::sin(endAng) * (knobR + 4.5f);
+            const float sy1 = cy - std::cos(endAng) * (knobR + 4.5f);
+            const float sx2 = cx + std::sin(endAng) * (knobR + 10.5f);
+            const float sy2 = cy - std::cos(endAng) * (knobR + 10.5f);
+            g.setColour(neonBlue.withAlpha(0.60f));
+            g.drawLine(sx1, sy1, sx2, sy2, 1.5f);
+        }
+
+        // 4 clickable boxy analog quadrant label buttons
+        struct Slot { int idx; const char* name; juce::Rectangle<float> rect; float angleRad; };
+        const std::array<Slot, 4> slots = {{
+            { 1, "Round", getQuadRect(bounds, 0), -0.66f },
+            { 2, "Boomy", getQuadRect(bounds, 1),  0.66f },
+            { 0, "Tight", getQuadRect(bounds, 2), -2.16f },
+            { 3, "Gated", getQuadRect(bounds, 3),  2.16f }
+        }};
+
+        float activeAngle = -2.16f;
+        for (const auto& s : slots)
+        {
+            const bool active = (shapeIndex == s.idx);
+            if (active)
+                activeAngle = s.angleRad;
+
+            auto pill = s.rect;
+            g.setColour(juce::Colour(0xff06080b));
+            g.fillRoundedRectangle(pill.translated(0.0f, 1.5f), 2.0f);
+
+            juce::ColourGradient pGrad(active ? juce::Colour(0xff1d2831) : juce::Colour(0xff252b34),
+                                       pill.getX(), pill.getY(),
+                                       active ? juce::Colour(0xff10181f) : juce::Colour(0xff13161b),
+                                       pill.getX(), pill.getBottom(), false);
+            g.setGradientFill(pGrad);
+            g.fillRoundedRectangle(pill, 2.0f);
+
+            g.setColour(active ? neonBlue.withAlpha(0.58f) : juce::Colour(0xff353c48));
+            g.drawRoundedRectangle(pill, 2.0f, 1.0f);
+
+            // Rectangular LED slit
+            const float ledX = pill.getX() + 6.0f;
+            const float ledY = pill.getCentreY() - 2.0f;
+            if (active)
+            {
+                g.setColour(neonBlue.withAlpha(0.32f));
+                g.fillRect(ledX - 1.5f, ledY - 1.5f, 10.0f, 7.0f);
+                g.setColour(neonBright);
+                g.fillRect(ledX, ledY, 7.0f, 4.0f);
+            }
+            else
+            {
+                g.setColour(juce::Colour(0xff101419));
+                g.fillRect(ledX, ledY, 7.0f, 4.0f);
+                g.setColour(juce::Colour(0xff363f4c));
+                g.drawRect(ledX, ledY, 7.0f, 4.0f, 0.8f);
+            }
+
+            g.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
+            g.setColour(active ? juce::Colour(0xffeafcff) : juce::Colour(0xff9aa5b5));
+            g.drawText(s.name, pill.withTrimmedLeft(15.0f).withTrimmedRight(3.0f),
+                       juce::Justification::centred, false);
+        }
+
+        // Outer ring shadow + matte analog rotary dial body
+        g.setColour(juce::Colours::black.withAlpha(0.85f));
+        g.fillEllipse(cx - knobR - 2.5f, cy - knobR - 1.0f, (knobR + 2.5f) * 2.0f, (knobR + 2.5f) * 2.0f);
+
+        juce::ColourGradient knobGrad(juce::Colour(0xff303641), cx - knobR * 0.4f, cy - knobR * 0.5f,
+                                      juce::Colour(0xff0b0d11), cx + knobR * 0.7f, cy + knobR * 0.7f, true);
+        g.setGradientFill(knobGrad);
+        g.fillEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f);
+        g.setColour(juce::Colour(0xff424c5c));
+        g.drawEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f, 1.2f);
+
+        g.setColour(juce::Colour(0xff12151a));
+        g.fillEllipse(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f);
+        g.setColour(juce::Colours::white.withAlpha(0.08f));
+        g.drawEllipse(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f, 1.0f);
+
+        // Pale neon pointer line
+        const float px1 = cx + std::sin(activeAngle) * 7.0f;
+        const float py1 = cy - std::cos(activeAngle) * 7.0f;
+        const float px2 = cx + std::sin(activeAngle) * (knobR - 3.5f);
+        const float py2 = cy - std::cos(activeAngle) * (knobR - 3.5f);
+
+        g.setColour(neonBlue.withAlpha(0.36f));
+        g.drawLine(px1, py1, px2, py2, 4.6f);
+        g.setColour(neonBright);
+        g.drawLine(px1, py1, px2, py2, 2.2f);
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        dragStartY = e.y;
+        dragStartX = e.x;
+        dragStartIndex = shapeIndex;
+        draggingKnob = false;
+
+        const auto bounds = getLocalBounds().toFloat();
+        const float ptX = static_cast<float>(e.x);
+        const float ptY = static_cast<float>(e.y);
+        const int quadOrder[4] = { 1, 2, 0, 3 };
+        for (int q = 0; q < 4; ++q)
+        {
+            if (getQuadRect(bounds, q).expanded(4.0f).contains(ptX, ptY))
+            {
+                selectShape(quadOrder[q]);
+                dragStartY = -1;
+                return;
+            }
+        }
+    }
+
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        if (dragStartY < 0)
+            return;
+
+        if (std::abs(e.y - dragStartY) >= 5 || std::abs(e.x - dragStartX) >= 5)
+            draggingKnob = true;
+        if (!draggingKnob)
+            return;
+
+        const auto bounds = getLocalBounds().toFloat();
+        const float dx = static_cast<float>(e.x) - bounds.getCentreX();
+        const float dy = static_cast<float>(e.y) - bounds.getCentreY();
+        const float dist = std::hypot(dx, dy);
+
+        // Angular tracking along top arc ONLY (hard end stops at Tight=0 and Gated=3)
+        if (dist >= 20.0f)
+        {
+            const float deg = std::atan2(dx, -dy) * (180.0f / juce::MathConstants<float>::pi);
+            if (deg <= -82.0f)
+                selectShape(0);
+            else if (deg < 0.0f)
+                selectShape(1);
+            else if (deg <= 82.0f)
+                selectShape(2);
+            else
+                selectShape(3);
+            return;
+        }
+
+        // Clamped vertical drag fallback (no modulo wraparound!)
+        const int step = (dragStartY - e.y) / 18;
+        selectShape(juce::jlimit(0, 3, dragStartIndex + step));
+    }
+
+    void mouseUp(const juce::MouseEvent& e) override
+    {
+        if (dragStartY >= 0 && !draggingKnob)
+        {
+            // Click left half -> toward Tight (0), right half -> toward Gated (3) with hard stops!
+            const bool clickedRight = static_cast<float>(e.x) >= static_cast<float>(getWidth()) * 0.5f;
+            const int next = clickedRight ? juce::jmin(3, shapeIndex + 1) : juce::jmax(0, shapeIndex - 1);
+            selectShape(next);
+        }
+        dragStartY = -1;
+        draggingKnob = false;
+    }
+
+private:
+    static juce::Rectangle<float> getQuadRect(const juce::Rectangle<float>& b, int q)
+    {
+        const float pillW = 66.0f;
+        const float pillH = 22.0f;
+        const float padX = 9.0f;
+        const float padY = 9.0f;
+        switch (q)
+        {
+            case 0:  return { b.getX() + padX, b.getY() + padY, pillW, pillH };
+            case 1:  return { b.getRight() - padX - pillW, b.getY() + padY, pillW, pillH };
+            case 2:  return { b.getX() + padX, b.getBottom() - padY - pillH, pillW, pillH };
+            default: return { b.getRight() - padX - pillW, b.getBottom() - padY - pillH, pillW, pillH };
+        }
+    }
+
+    void selectShape(int idx)
+    {
+        const int clamped = juce::jlimit(0, 3, idx);
+        if (shapeIndex != clamped)
+        {
+            shapeIndex = clamped;
+            repaint();
+            if (selectCallback)
+                selectCallback(clamped);
+        }
+    }
+
+    std::function<void(int)> selectCallback;
+    int shapeIndex = 0;
+    int dragStartY = -1;
+    int dragStartX = -1;
+    int dragStartIndex = 0;
+    bool draggingKnob = false;
 };
 
 class StarRatingBar : public juce::Component
@@ -167,15 +448,17 @@ public:
             const bool filled = (i + 1) <= displayRating;
             if (filled)
             {
-                g.setColour(juce::Colour(0xffff8c24));
+                g.setColour(juce::Colour(0xff7ee8ff).withAlpha(0.32f));
+                g.strokePath(star, juce::PathStrokeType(3.0f));
+                g.setColour(juce::Colour(0xff7ee8ff));
                 g.fillPath(star);
             }
             else
             {
-                g.setColour(juce::Colour(0xff232832));
+                g.setColour(juce::Colour(0xff141922));
                 g.fillPath(star);
-                g.setColour(juce::Colour(0xff6f7887));
-                g.strokePath(star, juce::PathStrokeType(1.2f));
+                g.setColour(juce::Colour(0xff4c596d));
+                g.strokePath(star, juce::PathStrokeType(1.1f));
             }
         }
     }
@@ -264,7 +547,7 @@ private:
     juce::ComboBox genreBox;
     juce::ComboBox keyLockBox;
     juce::Slider durationSlider;
-    juce::Label durationLabel { {}, "Duree (ms)" };
+    juce::Label durationLabel { {}, "DUREE" };
 
     // V.0 Scope Notice
     juce::Label v0NoticeLabel;
@@ -276,27 +559,27 @@ private:
     juce::TextButton loadOnnxButton { "Charger .onnx" };
     juce::Label statusLabel;
 
-    // Oscilloscope
+    // CRT Oscilloscope
     WaveformComponent waveformView;
 
     // Transport + BPM slider directly under Loop button + Export/Drag
-    juce::TextButton playButton { "Ecouter One-Shot" };
+    juce::TextButton playButton { "" };
     juce::TextButton loopButton { "Boucle 4 Temps" };
     juce::Slider loopBpmSlider;
-    juce::Label loopBpmLabel { {}, "Tempo (BPM)" };
+    juce::Label loopBpmLabel { {}, "TEMPO" };
     DragToFlButton dragToFlButton;
     juce::TextButton exportWavButton { "Exporter WAV 24-bit" };
     juce::TextButton exportMp3Button { "Exporter MP3 320k" };
 
     // Historique de session & comparateur A/B + Notation /5
-    juce::Label historyLabel { {}, "Historique (A/B)" };
+    juce::Label historyLabel { {}, "HISTORIQUE (A/B)" };
     juce::TextButton prevHistoryButton { "< Prec." };
     juce::ComboBox historyBox;
     juce::TextButton nextHistoryButton { "Suiv. >" };
     StarRatingBar starRatingBar;
     juce::TextButton submitFeedbackButton { "Submit" };
 
-    // 10 DSP Sliders + Tail Shape + Reset
+    // 10 Vertical Synth Faders (2 banks of 5) + 4-position Tail Rotary Knob + Reset
     struct DspControl
     {
         juce::String paramId;
@@ -306,9 +589,18 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
     std::array<DspControl, 10> dspControls;
-    juce::ComboBox tailShapeBox;
-    juce::Label tailShapeLabel { {}, "Courbe Tail" };
+    juce::ComboBox tailShapeBox; // Kept hidden to preserve 100% native APVTS ComboBoxAttachment sync
+    TailRotaryKnob tailRotaryKnob;
+    juce::Label dspTitleLabel;
+    juce::Label dspSubtitleLabel;
+    juce::Label tailShapeLabel { {}, "COURBE TAIL" };
     juce::TextButton resetAiButton { "Retablir preset IA" };
+
+    // Layout sub-panel rects painted as flat matte panels in paint()
+    juce::Rectangle<int> headerPlateBounds;
+    juce::Rectangle<int> promptPlateBounds;
+    juce::Rectangle<int> bankABounds;
+    juce::Rectangle<int> bankBBounds;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> genreAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> keyLockAttachment;

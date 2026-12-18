@@ -114,6 +114,10 @@ export default function App() {
   const [playProgress, setPlayProgress] = useState<number>(0);
   const [isLooping, setIsLooping] = useState<boolean>(false);
   const [loopBpm, setLoopBpm] = useState<number>(128);
+  const [durationDraft, setDurationDraft] = useState<string>("360");
+  const [bpmDraft, setBpmDraft] = useState<string>("128");
+  const [editingDuration, setEditingDuration] = useState<boolean>(false);
+  const [editingBpm, setEditingBpm] = useState<boolean>(false);
 
   // Session rack
   const [samples, setSamples] = useState<GeneratedSample[]>(() => loadSavedSamples());
@@ -604,33 +608,38 @@ export default function App() {
     category === "drums" ? DRUM_OPTIONS : MELODIC_OPTIONS;
 
   return (
-    <div className="min-h-screen bg-[#121417] text-[#E6E9EF] flex flex-col">
+    <div className="min-h-screen text-[#E2E9F2] flex flex-col">
       {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
-      <header className="border-b border-white/[0.08] bg-[#16191E]">
+      <header className="border-b border-[#252d39] bg-[#0e1116]/95 backdrop-blur-sm">
         <div className="max-w-6xl mx-auto px-6 py-3.5 flex items-center justify-between gap-8">
           <a
             href="#plugin-studio"
-            className="font-display text-lg font-bold tracking-tight text-[#E6E9EF] whitespace-nowrap shrink-0"
+            className="font-display text-lg font-bold tracking-tight text-[#E2E9F2] flex items-center gap-2.5 whitespace-nowrap shrink-0"
           >
-            OneShot Forge
+            <span
+              className="w-2.5 h-2.5 rounded-full bg-[#B8F5FF]"
+              style={{ boxShadow: "0 0 10px #7EE8FF" }}
+              aria-hidden="true"
+            />
+            <span>OneShot Forge</span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#9AA3B2]">
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#7F8C9F]">
             <a
               href="#plugin-studio"
-              className="hover:text-[#E6E9EF] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#7EE8FF] transition-colors whitespace-nowrap shrink-0"
             >
               Générateur
             </a>
             <a
               href="#dsp-rack"
-              className="hover:text-[#E6E9EF] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#7EE8FF] transition-colors whitespace-nowrap shrink-0"
             >
               Synthèse DSP
             </a>
             <a
               href="#sample-rack"
-              className="hover:text-[#E6E9EF] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#7EE8FF] transition-colors whitespace-nowrap shrink-0"
             >
               Rack Samples
             </a>
@@ -641,24 +650,33 @@ export default function App() {
               type="button"
               onClick={handleExportMp3}
               disabled={!audioBuffer}
-              className="px-4 py-2 text-xs font-semibold text-[#111419] bg-[#FF8C24] hover:bg-[#FFA048] disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hw-btn-3d hw-btn-3d-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              Exporter MP3
+              <Download className="w-3.5 h-3.5 hw-led-icon" />
+              <span>Exporter MP3</span>
             </button>
           </div>
         </div>
       </header>
 
       <main id="plugin-studio" className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 space-y-8">
-        {/* Main DAW Plugin Window Chassis */}
+        {/* Main Hardware Rack Chassis */}
         <section
           aria-label="Interface du Plugin VST One-Shot"
-          className="bg-[#181B20] border border-white/10 rounded-xl overflow-hidden shadow-2xl"
+          className="hw-chassis overflow-hidden"
         >
-          {/* Plugin Top Control Bar: Vertical Style/Pro Toggle + Drums/Mélodies Tabs + Sound Type + Genre + Key Lock + Duration */}
-          <div className="px-6 py-3.5 bg-[#1D2128] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3 shrink-0">
-              {/* Vertical elongated orange toggle at very top-left before Drums and Mélodies */}
+          {/* Corner hardware mounting screws */}
+          <span className="hw-screw absolute top-2.5 left-2.5 z-10" aria-hidden="true" />
+          <span className="hw-screw absolute top-2.5 right-2.5 z-10" aria-hidden="true" />
+          <span className="hw-screw absolute bottom-2.5 left-2.5 z-10" aria-hidden="true" />
+          <span className="hw-screw absolute bottom-2.5 right-2.5 z-10" aria-hidden="true" />
+
+          {/* Plugin Top Control Bar:
+              Left: Fixed-width recessed analog slide switch (Pro/Style — ZERO shift!) -> Drums / Mélodies
+              Right: Row 1 [Son | Genre | Tonalité Sub], Row 2 [Horizontal physical fader Durée with editable readout] */}
+          <div className="hw-header-plate px-7 py-4 flex flex-wrap items-center justify-between gap-4 relative">
+            <div className="flex items-center gap-4 shrink-0">
+              {/* Fixed-width heavy-duty analog vertical slide switch */}
               <button
                 type="button"
                 role="switch"
@@ -666,152 +684,188 @@ export default function App() {
                 aria-label={simpleStyleMode ? "Passer en mode technique Pro" : "Passer en mode Style de jeu"}
                 title={simpleStyleMode ? "Revenir aux termes techniques (Pro)" : "Afficher les contrôles Style de Jeu contextuels"}
                 onClick={() => setSimpleStyleMode((prev) => !prev)}
-                className="flex flex-col items-center justify-center gap-1 cursor-pointer group shrink-0"
+                className="w-[50px] flex flex-col items-center justify-center gap-1 cursor-pointer shrink-0 select-none focus-visible:outline-2 focus-visible:outline-[#7EE8FF] focus-visible:outline-offset-2 rounded-[2px]"
               >
-                <span
-                  className={`relative w-4 h-9 rounded-full transition-colors border ${
-                    simpleStyleMode
-                      ? "bg-[#FF8C24] border-[#FFB36B]"
-                      : "bg-[#111419] border-[#FF8C24]"
-                  }`}
-                >
+                <span className="hw-slide-switch">
                   <span
-                    className={`absolute left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full transition-all ${
-                      simpleStyleMode
-                        ? "bottom-1 bg-[#111419]"
-                        : "top-1 bg-[#FF8C24]"
+                    className={`hw-slide-actuator ${
+                      simpleStyleMode ? "hw-slide-actuator-bot" : "hw-slide-actuator-top"
                     }`}
                   />
                 </span>
-                <span className="text-[10px] font-bold leading-none text-[#FF8C24] tracking-wide">
-                  {simpleStyleMode ? "Style" : "Pro"}
+                <span className="w-[50px] h-[14px] flex items-center justify-center gap-1 bg-[#07090d] border border-[#2a313c] rounded-[1px] text-[9px] font-mono font-bold tracking-[0.06em] text-[#7EE8FF]">
+                  <span
+                    className="w-1.5 h-1.5 rounded-[1px] shrink-0"
+                    style={{
+                      backgroundColor: simpleStyleMode ? "#B8F5FF" : "#161d26",
+                      border: "1px solid rgba(126,232,255,0.45)",
+                      boxShadow: simpleStyleMode ? "0 0 5px #7EE8FF" : "none",
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span className="w-[30px] text-center">{simpleStyleMode ? "STYLE" : "PRO"}</span>
                 </span>
               </button>
 
-              {/* Category Tabs (Drums / Mélodies) */}
+              {/* Category Tabs (Drums / Mélodies) as boxy analog LED keycaps */}
               <div
                 role="tablist"
                 aria-label="Catégorie sonore"
-                className="flex items-center gap-1 p-1 bg-[#111419] border border-white/10 rounded-lg shrink-0"
+                className="hw-subpanel flex items-center gap-1.5 p-1.5 shrink-0"
               >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={category === "drums"}
-                onClick={() => handleCategorySwitch("drums")}
-                className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  category === "drums"
-                    ? "bg-[#FF8C24] text-[#111419]"
-                    : "text-[#9AA3B2] hover:text-[#E6E9EF]"
-                }`}
-              >
-                Drums
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={category === "melodic"}
-                onClick={() => handleCategorySwitch("melodic")}
-                className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  category === "melodic"
-                    ? "bg-[#FF8C24] text-[#111419]"
-                    : "text-[#9AA3B2] hover:text-[#E6E9EF]"
-                }`}
-              >
-                Mélodies
-              </button>
-            </div>
-            </div>
-
-            {/* Specific Sound Type + Musical Genre + Key Lock + Target Duration */}
-            <div className="flex flex-wrap items-center gap-3 flex-1 justify-end">
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="sound-type-select"
-                  className="text-xs font-medium text-[#9AA3B2] whitespace-nowrap"
-                >
-                  Son
-                </label>
-                <select
-                  id="sound-type-select"
-                  value={soundType}
-                  onChange={(e) => setSoundType(e.target.value as SoundType)}
-                  className="bg-[#111419] border border-white/10 text-[#E6E9EF] text-xs font-medium rounded-lg px-2.5 py-2 focus:outline-none focus:border-[#FF8C24] cursor-pointer"
-                >
-                  {currentDropdownOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="genre-select"
-                  className="text-xs font-medium text-[#9AA3B2] whitespace-nowrap"
-                >
-                  Genre
-                </label>
-                <select
-                  id="genre-select"
-                  value={genre}
-                  onChange={(e) => setGenre(e.target.value)}
-                  className="bg-[#111419] border border-white/10 text-[#E6E9EF] text-xs font-medium rounded-lg px-2.5 py-2 focus:outline-none focus:border-[#FF8C24] cursor-pointer"
-                >
-                  {GENRES.map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <label
-                  htmlFor="key-lock-select"
-                  className="text-xs font-medium text-[#9AA3B2] whitespace-nowrap"
-                >
-                  Tonalité Sub
-                </label>
-                <select
-                  id="key-lock-select"
-                  value={lockedKeyId}
-                  onChange={(e) => handleKeyLockChange(e.target.value)}
-                  className={`bg-[#111419] border text-xs font-mono rounded-lg px-2.5 py-2 focus:outline-none cursor-pointer ${
-                    lockedKeyId !== "free"
-                      ? "border-[#FF8C24]/60 text-[#FFB36B]"
-                      : "border-white/10 text-[#E6E9EF] focus:border-[#FF8C24]"
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={category === "drums"}
+                  onClick={() => handleCategorySwitch("drums")}
+                  className={`hw-btn-3d px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                    category === "drums" ? "hw-btn-3d-active" : ""
                   }`}
                 >
-                  {MUSICAL_KEYS.map((k) => (
-                    <option key={k.id} value={k.id}>
-                      {k.label}
-                    </option>
-                  ))}
-                </select>
+                  <span className="hw-led-pip" aria-hidden="true" />
+                  <span>Drums</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={category === "melodic"}
+                  onClick={() => handleCategorySwitch("melodic")}
+                  className={`hw-btn-3d px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 ${
+                    category === "melodic" ? "hw-btn-3d-active" : ""
+                  }`}
+                >
+                  <span className="hw-led-pip" aria-hidden="true" />
+                  <span>Mélodies</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Right controls stack: Dropdowns top line + physical horizontal Durée fader underneath */}
+            <div className="flex flex-col items-end gap-2.5 flex-1 min-w-[280px]">
+              <div className="flex flex-wrap items-center justify-end gap-3">
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="sound-type-select"
+                    className="text-[11px] font-mono uppercase tracking-wider text-[#7F8A99] whitespace-nowrap"
+                  >
+                    Son
+                  </label>
+                  <select
+                    id="sound-type-select"
+                    value={soundType}
+                    onChange={(e) => setSoundType(e.target.value as SoundType)}
+                    className="hw-input text-xs font-medium px-2.5 py-1.5 cursor-pointer"
+                  >
+                    {currentDropdownOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value} className="bg-[#0e1116]">
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="genre-select"
+                    className="text-[11px] font-mono uppercase tracking-wider text-[#7F8A99] whitespace-nowrap"
+                  >
+                    Genre
+                  </label>
+                  <select
+                    id="genre-select"
+                    value={genre}
+                    onChange={(e) => setGenre(e.target.value)}
+                    className="hw-input text-xs font-medium px-2.5 py-1.5 cursor-pointer"
+                  >
+                    {GENRES.map((g) => (
+                      <option key={g} value={g} className="bg-[#0e1116]">
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="key-lock-select"
+                    className="text-[11px] font-mono uppercase tracking-wider text-[#7F8A99] whitespace-nowrap"
+                  >
+                    Tonalité Sub
+                  </label>
+                  <select
+                    id="key-lock-select"
+                    value={lockedKeyId}
+                    onChange={(e) => handleKeyLockChange(e.target.value)}
+                    className={`hw-input text-xs font-mono px-2.5 py-1.5 cursor-pointer ${
+                      lockedKeyId !== "free" ? "border-[#7EE8FF]/65 text-[#B8F5FF]" : ""
+                    }`}
+                  >
+                    {MUSICAL_KEYS.map((k) => (
+                      <option key={k.id} value={k.id} className="bg-[#0e1116]">
+                        {k.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2.5 bg-[#111419] border border-white/10 rounded-lg px-3 py-1.5">
+              {/* Horizontal physical synth fader for Durée with inline editable numeric input */}
+              <div className="hw-subpanel px-3.5 py-1.5 flex items-center gap-3">
                 <label
                   htmlFor="duration-range"
-                  className="text-xs font-medium text-[#9AA3B2] whitespace-nowrap"
+                  className="text-[11px] font-mono uppercase tracking-wider text-[#7F8A99] whitespace-nowrap"
                 >
                   Durée
                 </label>
-                <input
-                  id="duration-range"
-                  type="range"
-                  min={150}
-                  max={1200}
-                  step={10}
-                  value={durationMs}
-                  onChange={(e) => handleDurationSliderChange(Number(e.target.value))}
-                  className="studio-slider w-20"
-                />
-                <span className="text-xs font-mono text-[#FF8C24] w-14 text-right whitespace-nowrap">
-                  {durationMs} ms
-                </span>
+                <div className="hw-h-fader-wrap">
+                  <input
+                    id="duration-range"
+                    type="range"
+                    min={150}
+                    max={1200}
+                    step={10}
+                    value={durationMs}
+                    onPointerDown={() => setEditingDuration(false)}
+                    onChange={(e) => {
+                      setEditingDuration(false);
+                      handleDurationSliderChange(Number(e.target.value));
+                    }}
+                    className="studio-slider w-40"
+                  />
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Durée exacte en millisecondes"
+                    value={editingDuration ? durationDraft : String(durationMs)}
+                    onFocus={(e) => {
+                      setEditingDuration(true);
+                      setDurationDraft(String(durationMs));
+                      e.currentTarget.select();
+                    }}
+                    onChange={(e) => setDurationDraft(e.target.value)}
+                    onBlur={() => {
+                      setEditingDuration(false);
+                      const v = Number.parseInt(durationDraft.replace(/[^0-9]/g, ""), 10);
+                      if (Number.isFinite(v)) {
+                        handleDurationSliderChange(Math.max(150, Math.min(1200, Math.round(v / 10) * 10)));
+                      } else {
+                        setDurationDraft(String(durationMs));
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                      if (e.key === "Escape") {
+                        setDurationDraft(String(durationMs));
+                        setEditingDuration(false);
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    className="hw-readout-input w-[46px] px-1 py-0.5 text-[11px] text-right"
+                  />
+                  <span className="text-[10.5px] font-mono text-[#6e7989]">ms</span>
+                </div>
               </div>
             </div>
           </div>
@@ -820,12 +874,12 @@ export default function App() {
           <div className="p-6 space-y-6">
             {/* V.2 Scope Notice when user previews Melodies */}
             {!canGenerate && (
-              <div className="bg-[#231D15] border border-[#FF8C24]/30 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-[#0e1b24] border border-[#7EE8FF]/35 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-sm font-semibold text-[#FFB36B]">
+                  <h2 className="text-sm font-semibold text-[#B8F5FF]">
                     Synth et Vocal réservés à la V.2
                   </h2>
-                  <p className="text-xs text-[#D6C7B2] mt-1">
+                  <p className="text-xs text-[#9AB3C4] mt-1">
                     La Bass est déjà disponible dans Mélodies, et toutes les percussions Drums (Kick, Snare, Hi-Hat, OpenHat, Tom) sont actives. Le module {soundType.toUpperCase()} sera intégré ensuite.
                   </p>
                 </div>
@@ -835,24 +889,25 @@ export default function App() {
                     setCategory("melodic");
                     setSoundType("bass");
                   }}
-                  className="px-4 py-2 text-xs font-semibold bg-[#FF8C24] hover:bg-[#FFA048] text-[#111419] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="hw-btn-3d hw-btn-3d-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
                 >
-                  Essayer la Bass
+                  <span className="hw-led-pip" aria-hidden="true" />
+                  <span>Essayer la Bass</span>
                 </button>
               </div>
             )}
 
-            {/* Prompt Input & Quick Preset Triggers */}
-            <form onSubmit={handleGenerate} className="space-y-3">
+            {/* Prompt Input & 3D LED Action Buttons */}
+            <form onSubmit={handleGenerate} className="hw-subpanel p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="kick-prompt-input"
-                  className="text-sm font-semibold text-[#E6E9EF]"
+                  className="text-xs font-mono uppercase tracking-[0.14em] text-[#B5BFC9]"
                 >
                   Prompt de Sound Design (100 % local, sans API)
                 </label>
-                <span className="text-xs text-[#9AA3B2]">
-                  Mots-clés locaux : sec, gras, 808, distordu, cliquant, chaud, lo-fi, punchy, gated…
+                <span className="text-[11px] font-mono text-[#6e7989]">
+                  Mots-clés : sec, gras, 808, distordu, cliquant, chaud, lo-fi, punchy, gated…
                 </span>
               </div>
 
@@ -863,22 +918,22 @@ export default function App() {
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   placeholder="Ex : Kick techno industriel très sec avec sub accordé en F1, attaque claquante et saturation analogique..."
-                  className="flex-1 bg-[#111419] border border-white/10 focus:border-[#FF8C24] rounded-lg px-4 py-3 text-sm text-[#E6E9EF] placeholder:text-[#667082] focus:outline-none resize-none"
+                  className="hw-input flex-1 px-4 py-3 text-sm placeholder:text-[#4e5766] resize-none"
                 />
-                <div className="flex flex-col gap-2 shrink-0 min-w-[205px]">
+                <div className="flex flex-col gap-2.5 shrink-0 min-w-[215px]">
                   <button
                     type="submit"
                     disabled={!canGenerate || isGenerating || !prompt.trim()}
-                    className="flex-1 px-6 py-2.5 bg-[#FF8C24] hover:bg-[#FFA048] disabled:opacity-45 text-[#111419] font-semibold text-sm rounded-lg transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                    className="hw-btn-3d hw-btn-3d-primary flex-1 px-6 py-2.5 font-semibold text-sm whitespace-nowrap"
                   >
                     {isGenerating ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <Loader2 className="w-4 h-4 animate-spin hw-led-icon" />
                         <span>Synthèse locale…</span>
                       </>
                     ) : (
                       <>
-                        <Wand2 className="w-4 h-4" />
+                        <Wand2 className="w-4 h-4 hw-led-icon" />
                         <span>Générer le One-Shot</span>
                       </>
                     )}
@@ -886,9 +941,9 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleRandomPrompt}
-                    className="px-5 py-2 bg-[#1F242C] hover:bg-[#282E38] text-[#E6E9EF] border border-white/10 font-medium text-xs rounded-lg transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                    className="hw-btn-3d px-5 py-2 font-semibold text-xs whitespace-nowrap"
                   >
-                    <Shuffle className="w-3.5 h-3.5 text-[#FF8C24]" />
+                    <Shuffle className="w-3.5 h-3.5 hw-led-icon" />
                     <span>Random</span>
                   </button>
                 </div>
@@ -928,17 +983,20 @@ export default function App() {
                 onTriggerPlay={() => triggerSingleAudition()}
               />
 
-              <div className="flex flex-wrap items-start justify-between gap-4 pt-1">
-                {/* Left Transport Group: One-Shot + 4-Beat Loop with BPM slider directly underneath */}
+              <div className="flex flex-wrap items-start justify-between gap-3 pt-1">
+                {/* Left Transport Group: Arrow-only Play button + 4-Beat Loop with editable Tempo fader directly underneath */}
                 <div className="flex flex-wrap items-start gap-2.5">
                   <button
                     type="button"
                     onClick={() => triggerSingleAudition()}
                     disabled={!audioBuffer}
-                    className="px-4 py-2.5 bg-[#242933] hover:bg-[#2E3542] text-[#E6E9EF] text-xs font-semibold rounded-lg border border-white/10 flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                    aria-label="Écouter One-Shot"
+                    title="Écouter One-Shot"
+                    className={`hw-btn-3d w-12 h-10 shrink-0 ${
+                      isPlaying ? "hw-btn-3d-active" : ""
+                    }`}
                   >
-                    <Play className="w-3.5 h-3.5 fill-current text-[#FF8C24]" />
-                    <span>Écouter One-Shot</span>
+                    <Play className="w-4 h-4 fill-current hw-led-icon ml-0.5" />
                   </button>
 
                   <div className="flex flex-col gap-2">
@@ -946,46 +1004,80 @@ export default function App() {
                       type="button"
                       onClick={() => setIsLooping((prev) => !prev)}
                       disabled={!audioBuffer}
-                      className={`px-4 py-2.5 text-xs font-semibold rounded-lg border flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
-                        isLooping
-                          ? "bg-[#FF8C24]/15 border-[#FF8C24]/50 text-[#FFB36B]"
-                          : "bg-[#242933] hover:bg-[#2E3542] border-white/10 text-[#E6E9EF]"
+                      className={`hw-btn-3d px-4 py-2.5 text-xs font-semibold whitespace-nowrap ${
+                        isLooping ? "hw-btn-3d-active" : ""
                       }`}
                     >
                       {isLooping ? (
                         <>
-                          <Square className="w-3.5 h-3.5 fill-current" />
+                          <Square className="w-3.5 h-3.5 fill-current hw-led-icon" />
                           <span>Stopper Boucle ({loopBpm} BPM)</span>
                         </>
                       ) : (
                         <>
-                          <Repeat className="w-3.5 h-3.5" />
+                          <Repeat className="w-3.5 h-3.5 hw-led-icon" />
                           <span>Boucle 4 Temps ({loopBpm} BPM)</span>
                         </>
                       )}
                     </button>
 
-                    {/* BPM Slider directly under the 4-beat loop button */}
-                    <div className="flex items-center gap-2.5 bg-[#12151A] border border-white/[0.08] rounded-lg px-3 py-1.5">
+                    {/* Tempo horizontal physical synth fader with inline editable input */}
+                    <div className="hw-subpanel px-3 py-1.5 flex items-center gap-2.5">
                       <label
                         htmlFor="loop-bpm-slider"
-                        className="text-[11px] font-medium text-[#9AA3B2] whitespace-nowrap"
+                        className="text-[10.5px] font-mono uppercase tracking-wider text-[#7F8A99] whitespace-nowrap"
                       >
                         Tempo
                       </label>
-                      <input
-                        id="loop-bpm-slider"
-                        type="range"
-                        min={60}
-                        max={180}
-                        step={1}
-                        value={loopBpm}
-                        onChange={(e) => setLoopBpm(Number(e.target.value))}
-                        className="studio-slider w-28"
-                      />
-                      <span className="text-[11px] font-mono text-[#FF8C24] w-14 text-right whitespace-nowrap">
-                        {loopBpm} BPM
-                      </span>
+                      <div className="hw-h-fader-wrap">
+                        <input
+                          id="loop-bpm-slider"
+                          type="range"
+                          min={60}
+                          max={180}
+                          step={1}
+                          value={loopBpm}
+                          onPointerDown={() => setEditingBpm(false)}
+                          onChange={(e) => {
+                            setEditingBpm(false);
+                            setLoopBpm(Number(e.target.value));
+                          }}
+                          className="studio-slider w-28"
+                        />
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          aria-label="Tempo exact en BPM"
+                          value={editingBpm ? bpmDraft : String(loopBpm)}
+                          onFocus={(e) => {
+                            setEditingBpm(true);
+                            setBpmDraft(String(loopBpm));
+                            e.currentTarget.select();
+                          }}
+                          onChange={(e) => setBpmDraft(e.target.value)}
+                          onBlur={() => {
+                            setEditingBpm(false);
+                            const v = Number.parseInt(bpmDraft.replace(/[^0-9]/g, ""), 10);
+                            if (Number.isFinite(v)) {
+                              setLoopBpm(Math.max(60, Math.min(180, v)));
+                            } else {
+                              setBpmDraft(String(loopBpm));
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") e.currentTarget.blur();
+                            if (e.key === "Escape") {
+                              setBpmDraft(String(loopBpm));
+                              setEditingBpm(false);
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          className="hw-readout-input w-[38px] px-1 py-0.5 text-[11px] text-right"
+                        />
+                        <span className="text-[10px] font-mono text-[#6e7989]">BPM</span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -999,9 +1091,9 @@ export default function App() {
                     onClick={handleDragToFlClick}
                     disabled={!cachedWavUrl}
                     title="Glissez ce bouton directement vers le Channel Rack / la Playlist FL Studio (ou votre explorateur) pour exposer le WAV temporaire."
-                    className="px-4 py-2.5 bg-[#202631] hover:bg-[#2A3240] text-[#E6E9EF] text-xs font-semibold rounded-lg border border-[#FF8C24]/35 flex items-center gap-2 transition-colors whitespace-nowrap cursor-grab active:cursor-grabbing"
+                    className="hw-btn-3d px-4 py-2.5 text-xs font-semibold whitespace-nowrap cursor-grab active:cursor-grabbing"
                   >
-                    <GripVertical className="w-3.5 h-3.5 text-[#FF8C24]" />
+                    <GripVertical className="w-3.5 h-3.5 hw-led-icon" />
                     <span>Glisser-Déposer vers FL Studio</span>
                   </button>
 
@@ -1009,9 +1101,9 @@ export default function App() {
                     type="button"
                     onClick={handleExportWav}
                     disabled={!audioBuffer}
-                    className="px-4 py-2.5 bg-[#242933] hover:bg-[#2E3542] text-[#E6E9EF] text-xs font-semibold rounded-lg border border-white/10 flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                    className="hw-btn-3d px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5 hw-led-icon" />
                     <span>Exporter WAV</span>
                   </button>
 
@@ -1019,9 +1111,9 @@ export default function App() {
                     type="button"
                     onClick={handleExportMp3}
                     disabled={!audioBuffer}
-                    className="px-4 py-2.5 bg-[#FF8C24] hover:bg-[#FFA048] text-[#111419] text-xs font-semibold rounded-lg flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                    className="hw-btn-3d hw-btn-3d-primary px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-3.5 h-3.5 hw-led-icon" />
                     <span>Exporter MP3</span>
                   </button>
                 </div>
@@ -1029,27 +1121,27 @@ export default function App() {
             </div>
 
             {/* Local AI Interpretation Summary + Quick 5-Star Rating for Active Sample */}
-            <div className="bg-[#13161B] border border-white/[0.07] rounded-lg px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="hw-subpanel px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#CBD2DE]">
+                <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#B5BFC9]">
                   Compréhension locale du prompt (hors-ligne, sans API)
                 </p>
-                <p className="text-xs text-[#9AA3B2] mt-0.5 leading-relaxed">
+                <p className="text-xs text-[#7F8C9F] mt-0.5 leading-relaxed">
                   {params.soundDesignNotes}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#9AA3B2] shrink-0">
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#7F8C9F] shrink-0">
                 <span>
-                  Sub {Number.isInteger(params.endFreqHz) ? params.endFreqHz : params.endFreqHz.toFixed(2)} Hz
+                  Sub <strong className="text-[#7EE8FF] font-normal">{Number.isInteger(params.endFreqHz) ? params.endFreqHz : params.endFreqHz.toFixed(2)} Hz</strong>
                   {params.lockedKeyId !== "free" ? ` (${params.lockedKeyId})` : ""}
                 </span>
-                <span aria-hidden="true">·</span>
-                <span>Drive {Math.round(params.driveAmount * 100)}%</span>
-                <span aria-hidden="true">·</span>
-                <span>Tail {params.tailShape}</span>
+                <span aria-hidden="true" className="text-[#3C4656]">·</span>
+                <span>Drive <strong className="text-[#7EE8FF] font-normal">{Math.round(params.driveAmount * 100)}%</strong></span>
+                <span aria-hidden="true" className="text-[#3C4656]">·</span>
+                <span>Tail <strong className="text-[#7EE8FF] font-normal uppercase">{params.tailShape}</strong></span>
 
                 {activeSample && (
-                  <div className="flex items-center gap-2 bg-[#0F1217] border border-white/[0.08] rounded-md px-2.5 py-1 font-sans">
+                  <div className="flex items-center gap-2 bg-[#06090d] border border-[#242c38] rounded-md px-2.5 py-1 font-sans shadow-[inset_0_1px_4px_rgba(0,0,0,0.85)]">
                     <div className="flex items-center gap-0.5" aria-label="Noter le sample actif sur 5">
                       {[1, 2, 3, 4, 5].map((starValue) => {
                         const active = starValue <= (activeSample.rating ?? 0);
@@ -1063,7 +1155,9 @@ export default function App() {
                           >
                             <Star
                               className={`w-3.5 h-3.5 ${
-                                active ? "text-[#FF8C24] fill-[#FF8C24]" : "text-[#586274] hover:text-[#9AA3B2]"
+                                active
+                                  ? "text-[#7EE8FF] fill-[#7EE8FF] drop-shadow-[0_0_5px_rgba(126,232,255,0.7)]"
+                                  : "text-[#424d5e] hover:text-[#7F8C9F]"
                               }`}
                             />
                           </button>
@@ -1074,16 +1168,16 @@ export default function App() {
                       type="button"
                       disabled={!(activeSample.rating && activeSample.rating >= 1) || activeSample.feedbackSubmitting}
                       onClick={() => handleSubmitSampleFeedback(activeSample)}
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      className={`hw-btn-3d px-2.5 py-1 text-[11px] font-semibold ${
                         activeSample.feedbackSubmitted
-                          ? "bg-[#193326] text-[#6EE7B7] border border-[#22C55E]/35"
+                          ? "hw-btn-3d-ok"
                           : (activeSample.rating ?? 0) >= 1
-                          ? "bg-[#FF8C24] hover:bg-[#FFA048] text-[#111419]"
-                          : "bg-[#222730] text-[#9AA3B2]"
+                          ? "hw-btn-3d-primary"
+                          : ""
                       }`}
                     >
                       {activeSample.feedbackSubmitting ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <Loader2 className="w-3 h-3 animate-spin hw-led-icon" />
                       ) : activeSample.feedbackSubmitted ? (
                         <>
                           <Check className="w-3 h-3" />
@@ -1119,10 +1213,10 @@ export default function App() {
         <section id="sample-rack" className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold text-[#E6E9EF]">
+              <h2 className="text-base font-semibold text-[#E2E9F2]">
                 Rack de Samples de la Session
               </h2>
-              <p className="text-xs text-[#9AA3B2] mt-0.5">
+              <p className="text-xs text-[#7F8C9F] mt-0.5">
                 Notez chaque génération sur 5 étoiles puis cliquez sur Submit pour sauvegarder la demande, le WAV et les réglages pour ré-entraîner l&apos;IA.
               </p>
             </div>
@@ -1131,12 +1225,13 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleExportFeedbackJsonl}
-                  className="px-3 py-1.5 text-xs font-medium bg-[#1F242C] hover:bg-[#282E38] text-[#CBD2DE] border border-white/10 rounded-md transition-colors cursor-pointer"
+                  className="hw-btn-3d px-3 py-1.5 text-xs font-semibold"
                 >
-                  Exporter feedback (.jsonl)
+                  <Download className="w-3.5 h-3.5 hw-led-icon" />
+                  <span>Exporter feedback (.jsonl)</span>
                 </button>
               )}
-              <span className="text-xs font-mono text-[#9AA3B2]">
+              <span className="text-xs font-mono text-[#7EE8FF]">
                 {samples.length} {samples.length > 1 ? "samples" : "sample"}
               </span>
             </div>
