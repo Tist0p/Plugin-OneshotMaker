@@ -93,5 +93,7 @@ public:
         const std::array<float, kTextEmbedDim>* textEmbeddingOverride = nullptr,
         int soundType = 0);
 
+    static juce::String generateRandomPrompt(int soundType, uint64_t seed);
+
     static juce::String normalizeAsciiLower(const juce::String& input);
 };

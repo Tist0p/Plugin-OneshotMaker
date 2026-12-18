@@ -166,7 +166,7 @@ private:
     void timerCallback() override;
 
     void updateSoundTypeDropdown();
-    void applyPreset(int presetIndex);
+    void applyRandomPrompt();
     void refreshOscilloscope();
     void refreshHistoryComboBox();
     void refreshFeedbackUi();
@@ -191,11 +191,11 @@ private:
     // V.0 Scope Notice
     juce::Label v0NoticeLabel;
 
-    // Prompt, Presets & ONNX Controls
+    // Prompt, Random & ONNX Controls
     juce::TextEditor promptEditor;
     juce::TextButton generateButton { "Generer le One-Shot" };
+    juce::TextButton randomPromptButton { "Random" };
     juce::TextButton loadOnnxButton { "Charger .onnx" };
-    std::array<juce::TextButton, 5> presetButtons;
     juce::Label statusLabel;
 
     // Oscilloscope
@@ -243,6 +243,7 @@ private:
     bool updatingHistoryBox = false;
     bool updatingSoundTypeUi = false;
     uint64_t lastSyncedHistoryRevision = 0;
+    uint64_t randomPromptCounter = 1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OneShotForgeAudioProcessorEditor)
 };

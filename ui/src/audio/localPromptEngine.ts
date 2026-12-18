@@ -194,57 +194,60 @@ export function generateLocalKickParams(input: {
 
   // Calibration V.1 par type de percussion
   if (soundType === "snare") {
-    startFreqHz = clamp(startFreqHz, 165, 320);
-    pitchDecayMs = 24;
-    bodyRatio = 0.62;
-    transientClickGain = Math.max(0.56, transientClickGain);
-    transientToneHz = clamp(transientToneHz + 1250, 2200, 4800);
-    subHarmonicBoost = 0.22;
-    lowpassCutoffHz = clamp(lowpassCutoffHz * 4.2, 5800, 9600);
+    startFreqHz = clamp(startFreqHz, 175, 290);
+    pitchDecayMs = 16;
+    bodyRatio = 0.34;
+    transientClickGain = Math.max(0.76, transientClickGain);
+    transientToneHz = clamp(transientToneHz + 450, 1750, 2900);
+    subHarmonicBoost = 0.3;
+    lowpassCutoffHz = clamp(lowpassCutoffHz * 2.6, 3600, 5600);
   } else if (soundType === "hihat") {
     startFreqHz = 340;
-    pitchDecayMs = 16;
-    bodyRatio = 0.28;
-    transientClickGain = 0.72;
-    transientToneHz = 4600;
-    driveAmount = Math.min(driveAmount, 0.3);
-    subHarmonicBoost = 0.1;
-    lowpassCutoffHz = 9200;
+    pitchDecayMs = 14;
+    bodyRatio = 0.14;
+    transientClickGain = 0.8;
+    transientToneHz = 4200;
+    driveAmount = Math.min(driveAmount, 0.28);
+    subHarmonicBoost = 0.12;
+    lowpassCutoffHz = 8600;
     punchBoostDb = 1.5;
     tailShape = "tight";
   } else if (soundType === "openhat") {
-    startFreqHz = 320;
-    pitchDecayMs = 20;
-    bodyRatio = 0.78;
-    transientClickGain = 0.66;
-    transientToneHz = 4300;
-    driveAmount = Math.min(driveAmount, 0.32);
-    subHarmonicBoost = 0.16;
-    lowpassCutoffHz = 9400;
+    startFreqHz = 310;
+    pitchDecayMs = 18;
+    bodyRatio = 0.6;
+    transientClickGain = 0.62;
+    transientToneHz = 3600;
+    driveAmount = Math.min(driveAmount, 0.28);
+    subHarmonicBoost = 0.24;
+    lowpassCutoffHz = 8400;
     punchBoostDb = 1.5;
     tailShape = "round";
   } else if (soundType === "tom") {
-    startFreqHz = clamp(startFreqHz * 1.05, 165, 360);
-    pitchDecayMs = 46;
-    bodyRatio = 0.74;
-    transientClickGain = 0.44;
-    transientToneHz = 1800;
-    subHarmonicBoost = 0.38;
-    lowpassCutoffHz = clamp(lowpassCutoffHz * 2.0, 2400, 5200);
-    tailShape = "round";
+    startFreqHz = clamp(startFreqHz * 1.12, 185, 330);
+    pitchDecayMs = 24;
+    bodyRatio = 0.48;
+    transientClickGain = 0.64;
+    transientToneHz = 1350;
+    subHarmonicBoost = 0.42;
+    lowpassCutoffHz = clamp(lowpassCutoffHz * 1.8, 2100, 3800);
+    tailShape = "tight";
   }
 
   let bodyDecayMs = Math.round(targetDuration * bodyRatio);
   const isSnare = soundType === "snare";
+  const isHiHatClosed = soundType === "hihat";
   const isCymbal = soundType === "hihat" || soundType === "openhat";
+  const isTom = soundType === "tom";
 
   const detectedCues: string[] = [];
 
   // 1. Envelope / Length cues
   if (hasAny(text, ["sec", "tight", "court", "short", "snappy", "precis", "clean", "propre"])) {
-    bodyDecayMs = Math.round(targetDuration * 0.46);
+    const tightRatio = isHiHatClosed ? 0.14 : isSnare ? 0.26 : isTom ? 0.36 : 0.46;
+    bodyDecayMs = Math.round(targetDuration * tightRatio);
     pitchDecayMs = Math.round(pitchDecayMs * 0.65);
-    subHarmonicBoost = Math.min(subHarmonicBoost, 0.24);
+    subHarmonicBoost = Math.min(subHarmonicBoost, isTom ? 0.32 : 0.24);
     driveAmount *= 0.72;
     tailShape = "tight";
     detectedCues.push("enveloppe courte et sèche");
@@ -353,8 +356,8 @@ export function generateLocalKickParams(input: {
     detectedCues.push("filtre sombre");
   }
   if (hasAny(text, ["brillant", "bright", "airy", "ouvert", "open"])) {
-    lowpassCutoffHz = Math.max(lowpassCutoffHz, isCymbal ? 9600 : isSnare ? 8600 : 3100);
-    transientToneHz = clamp(transientToneHz + 550, 650, 6500);
+    lowpassCutoffHz = Math.max(lowpassCutoffHz, isCymbal ? 9200 : isSnare ? 6200 : 3000);
+    transientToneHz = clamp(transientToneHz + 450, 650, 6500);
     detectedCues.push("brillance ouverte");
   }
 
@@ -429,4 +432,57 @@ export function generateLocalKickParams(input: {
     soundDesignNotes: notes,
     durationMs: targetDuration,
   };
+}
+
+const RANDOM_SHARED_TEXTURES = [
+  "saturation analogique chaleureuse",
+  "chaleur vintage tape",
+  "grain lo-fi vinyl 12-bit",
+  "compression studio punchy",
+  "caractère 909 précis",
+  "timbre raw industriel",
+  "son organique naturel",
+  "couleur sombre filtrée",
+  "présence mix ready moderne",
+];
+
+function pickRandom<T>(items: readonly T[]): T {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+export function generateRandomPrompt(soundType: SoundType): string {
+  if (soundType === "snare") {
+    const bases = ["Snare", "Caisse claire", "Snare studio", "Rim snare"];
+    const bodies = ["sec et snappy", "court et nerveux", "compressé et tight", "acoustique nature", "bois et creux", "gated punchy"];
+    const attacks = ["click de baguette très présent", "attaque claquante nette", "frappe pointue et boisée", "snap transitoire marqué", "attaque douce vintage"];
+    const tails = ["timbre chaud maîtrisé", "caisse équilibrée", "sans aigu agressif", "queue courte et propre", "frappe club"];
+    return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(attacks)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "hihat") {
+    const bases = ["Hi-Hat fermé", "Hi-Hat", "Closed hat", "Hat studio"];
+    const bodies = ["ultra sec et court", "tight et précis", "snappy nerveux", "acoustique fermé", "micro minimal"];
+    const attacks = ["click net de baguette", "attaque tranchante", "transitoire fine et propre", "frappe organique rapide"];
+    const tails = ["extinction immédiate", "aigus propres", "grain lo-fi contrôlé", "bronze subtil"];
+    return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(attacks)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "openhat") {
+    const bases = ["OpenHat", "Hi-Hat ouvert", "Cymbale OpenHat", "OpenHat acoustique"];
+    const bodies = ["organique et aéré", "brillant et naturel", "fluide et vivant", "vintage chaleureux", "équilibré et large"];
+    const attacks = ["attaque de baguette naturelle", "transitoire souple en bronze", "frappe ouverte expressive", "impact net et doux"];
+    const tails = ["shimmer bronze naturel", "tenue aérée", "queue progressive sans dureté", "souffle acoustique"];
+    return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(attacks)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "tom") {
+    const bases = ["Tom acoustique", "Rack tom", "Floor tom", "Tom de batterie"];
+    const bodies = ["bois et creux", "naturel et percutant", "rond et organique", "sec et frappé", "profond et tendu"];
+    const attacks = ["frappe de mailloche boisée", "attaque nette de peau", "click modéré et chaud", "transitoire acoustique punchy"];
+    const tails = ["résonance naturelle du fût", "peau détendue chaude", "chute propre sans sub artificiel", "timbre live"];
+    return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(attacks)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
+  }
+
+  const bases = ["Kick", "Kick studio", "Gros kick", "Kick club"];
+  const bodies = ["très sec et percutant", "lourd et rond", "court et propre", "boomy 808", "gated puissant", "warehouse rumble"];
+  const attacks = ["attaque claquante", "click précis médium-aigu", "attaque douce feutrée", "beater pointu", "attaque laser haute"];
+  const subs = ["sub profond", "sub propre 50Hz", "grave tendu", "coffre punchy", "basse ronde"];
+  return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(subs)}, ${pickRandom(attacks)} et ${pickRandom(RANDOM_SHARED_TEXTURES)}.`;
 }

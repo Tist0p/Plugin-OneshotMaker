@@ -850,4 +850,26 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
         --init-ckpt (reprise de checkpoints/kick_gen.pt) et --feedback-manifest avec
         reconstruction ponderee (4-5*), penalite discriminateur et repulsion temporelle/
         spectrale (feedback_repulsion_loss) sur les rendus 1-2*.
+[2026-12-18 - Etape 19] Recalibrage audio V.1, diversite anti-repetition & bouton Random :
+  - Recalibrage acoustique C++ (OnnxAudioEngine.h/.cpp, PromptConditioner.cpp) et Web
+    (ui/src/audio/kickEngine.ts, localPromptEngine.ts) :
+      * Snare : enveloppe plus courte/snappy (bodyRatio 0.34, wireTau 20-160 ms),
+        filtre timbre adouci (plus chaud, moins aigu) et couche click baguette/rim
+        dediee (0..11 ms) fortement renforcee.
+      * Hi-Hat ferme : extinction nettement plus courte et serree (tau 9-56 ms) avec
+        transitoire de baguette nette.
+      * OpenHat : remplacement des ondes carrees mecaniques par 8 partiels bronze B20
+        a modulation FM croisee organique, leger bloom + flutter de cymbale et chaleur
+        de cloche/corps.
+      * Tom : vrai fut acoustique (5 modes circulaires de Bessel 1.0/1.59/2.14/2.30/2.65
+        a decroissance differentielle + resonance bois + frappe mailloche, suppression du
+        plateau 808), tout en gardant la tonalite verrouillee sur endFreqHz.
+      * Diversite entre generations : propagation de variationSeed dans synthesizePhysicalKick,
+        applyHybridSubLockAndPostDsp, Snare/Hi-Hat/OpenHat/Tom C++ et Web Audio.
+  - UI VST3 (PluginEditor.h/.cpp) & Web (ui/src/App.tsx) :
+      * Suppression des boutons d'exemples rapides sous le prompt et ajout du bouton Random
+        directement sous "Generer le One-Shot" (generateur par listes de mots-cles
+        adaptees au soundType actif dans PromptConditioner / localPromptEngine).
+  - Tests EngineTests.cpp : ajout du test #10 (Random prompts, diversite variationSeed,
+    extinction courte Hi-Hat ferme).
 ================================================================================

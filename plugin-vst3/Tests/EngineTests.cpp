@@ -395,6 +395,64 @@ int main()
         tempFeedbackDir.deleteRecursively();
     }
 
+    // 10. Test Random prompt generator, anti-repetition variationSeed & recalibration Hi-Hat/Snare/Tom
+    {
+        for (int st : { 0, 1, 2, 6, 7 })
+        {
+            const auto pA = PromptConditioner::generateRandomPrompt(st, 101);
+            const auto pB = PromptConditioner::generateRandomPrompt(st, 202);
+            assert(pA.length() > 16);
+            assert(pB.length() > 16);
+            assert(pA != pB);
+        }
+
+        OnnxAudioEngine engine;
+        auto meanL1Diff = [](const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b) {
+            const int n = std::min(a.getNumSamples(), b.getNumSamples());
+            const float* pa = a.getReadPointer(0);
+            const float* pb = b.getReadPointer(0);
+            double acc = 0.0;
+            for (int i = 0; i < n; ++i)
+                acc += std::abs(pa[i] - pb[i]);
+            return acc / std::max(1, n);
+        };
+
+        const auto kickDsp = PromptConditioner::parsePromptToDsp("kick techno sec", "Techno", 360, 0, 0);
+        const auto k1 = engine.renderFromDspParams("kick techno sec", "Techno", kickDsp, false, 1, 0);
+        const auto k2 = engine.renderFromDspParams("kick techno sec", "Techno", kickDsp, false, 2, 0);
+        assert(meanL1Diff(*k1.buffer, *k2.buffer) > 0.005);
+
+        const auto snareDsp = PromptConditioner::parsePromptToDsp("snare sec snappy", "Trap / Hip-Hop", 320, 0, 1);
+        const auto s1 = engine.renderFromDspParams("snare sec snappy", "Trap / Hip-Hop", snareDsp, false, 1, 1);
+        const auto s2 = engine.renderFromDspParams("snare sec snappy", "Trap / Hip-Hop", snareDsp, false, 2, 1);
+        assert(meanL1Diff(*s1.buffer, *s2.buffer) > 0.02);
+
+        const auto hatDsp = PromptConditioner::parsePromptToDsp("hihat court sec", "Techno", 260, 0, 2);
+        const auto h1 = engine.renderFromDspParams("hihat court sec", "Techno", hatDsp, false, 1, 2);
+        const float* hd = h1.buffer->getReadPointer(0);
+        const int hn = h1.buffer->getNumSamples();
+        const int headEnd = std::min(hn, static_cast<int>(0.040 * 44100.0));
+        const int tailStart = std::min(hn, static_cast<int>(0.090 * 44100.0));
+        double headSq = 0.0, tailSq = 0.0;
+        for (int i = 0; i < headEnd; ++i)
+            headSq += static_cast<double>(hd[i]) * hd[i];
+        for (int i = tailStart; i < hn; ++i)
+            tailSq += static_cast<double>(hd[i]) * hd[i];
+        const double headRms = std::sqrt(headSq / std::max(1, headEnd));
+        const double tailRms = std::sqrt(tailSq / std::max(1, hn - tailStart));
+        assert(tailRms < headRms * 0.14);
+
+        const auto openDsp = PromptConditioner::parsePromptToDsp("openhat organique", "House", 520, 0, 6);
+        const auto o1 = engine.renderFromDspParams("openhat organique", "House", openDsp, false, 1, 6);
+        const auto o2 = engine.renderFromDspParams("openhat organique", "House", openDsp, false, 2, 6);
+        assert(meanL1Diff(*o1.buffer, *o2.buffer) > 0.02);
+
+        const auto tomDsp = PromptConditioner::parsePromptToDsp("tom acoustique bois", "Rock / Acoustique", 420, 0, 7);
+        const auto t1 = engine.renderFromDspParams("tom acoustique bois", "Rock / Acoustique", tomDsp, false, 1, 7);
+        const auto t2 = engine.renderFromDspParams("tom acoustique bois", "Rock / Acoustique", tomDsp, false, 2, 7);
+        assert(meanL1Diff(*t1.buffer, *t2.buffer) > 0.008);
+    }
+
     std::cout << "OneShotForge C++ EngineTests OK\n";
     return 0;
 }

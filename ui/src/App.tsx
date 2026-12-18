@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Download, GripVertical, Loader2, Play, Repeat, Square, Star, Wand2 } from "lucide-react";
+import { Check, Download, GripVertical, Loader2, Play, Repeat, Shuffle, Square, Star, Wand2 } from "lucide-react";
 import { blobToBase64, encodeMp3Blob, encodeWavBlob, triggerDownload } from "./audio/exporters";
 import { playAudioBuffer, renderKickOneShot, renderPercussionOneShot } from "./audio/kickEngine";
-import { generateLocalKickParams, MUSICAL_KEYS } from "./audio/localPromptEngine";
+import { generateLocalKickParams, generateRandomPrompt, MUSICAL_KEYS } from "./audio/localPromptEngine";
 import { ParameterRack } from "./components/ParameterRack";
 import { SampleHistoryRack } from "./components/SampleHistoryRack";
 import { WaveformDisplay } from "./components/WaveformDisplay";
@@ -43,43 +43,8 @@ const MELODIC_OPTIONS: { value: MelodicSoundType; label: string; available: bool
   { value: "bass", label: "Bass (V.2)", available: false },
 ];
 
-const PROMPT_PRESETS = [
-  {
-    label: "Techno Indus Sec",
-    genre: "Techno",
-    durationMs: 360,
-    keyId: "free",
-    prompt: "Kick techno industriel très sec et percutant, sub propre à 50Hz, attaque claquante et saturation analogique mordante.",
-  },
-  {
-    label: "Trap 808 F1 (43.65 Hz)",
-    genre: "Trap / Hip-Hop",
-    durationMs: 780,
-    keyId: "F1",
-    prompt: "Gros kick trap lourd avec sub profond accordé en F1, longue tenue ronde et attaque douce qui laisse respirer le mix.",
-  },
-  {
-    label: "House Punchy G1 (49 Hz)",
-    genre: "House",
-    durationMs: 320,
-    keyId: "G1",
-    prompt: "Kick house club très punchy accordé en G1, court et propre, click précis dans le médium-aigu.",
-  },
-  {
-    label: "Hardstyle Raw",
-    genre: "Hardstyle / Raw",
-    durationMs: 520,
-    keyId: "free",
-    prompt: "Kick hardstyle raw agressif et distordu avec attaque laser très haute, corps saturé et queue gated puissante.",
-  },
-  {
-    label: "Boom Bap Vintage",
-    genre: "Boom Bap / Lo-Fi",
-    durationMs: 280,
-    keyId: "free",
-    prompt: "Kick boom bap lo-fi chaud et feutré style sampler 12-bit, basse ronde, aigus filtrés sans click agressif.",
-  },
-];
+const DEFAULT_INITIAL_PROMPT =
+  "Kick techno industriel très sec et percutant, sub propre à 50Hz, attaque claquante et saturation analogique mordante.";
 
 const INITIAL_PARAMS: KickDspParams = {
   startFreqHz: 245,
@@ -118,11 +83,12 @@ export default function App() {
   const [genre, setGenre] = useState<string>("Techno");
   const [lockedKeyId, setLockedKeyId] = useState<string>("free");
   const [durationMs, setDurationMs] = useState<number>(360);
-  const [prompt, setPrompt] = useState<string>(PROMPT_PRESETS[0].prompt);
+  const [prompt, setPrompt] = useState<string>(DEFAULT_INITIAL_PROMPT);
 
   // Synthesis & local AI state
   const [aiBaseParams, setAiBaseParams] = useState<KickDspParams>(INITIAL_PARAMS);
   const [params, setParams] = useState<KickDspParams>(INITIAL_PARAMS);
+  const [renderSeed, setRenderSeed] = useState<number>(1);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
@@ -175,8 +141,8 @@ export default function App() {
     if (category !== "drums") return;
     const renderPromise =
       soundType === "kick"
-        ? renderKickOneShot(params)
-        : renderPercussionOneShot(soundType as Exclude<DrumSoundType, "kick">, params);
+        ? renderKickOneShot(params, renderSeed)
+        : renderPercussionOneShot(soundType as Exclude<DrumSoundType, "kick">, params, renderSeed);
 
     renderPromise
       .then((res) => {
@@ -201,7 +167,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [params, category, soundType]);
+  }, [params, category, soundType, renderSeed]);
 
   const stopPlayheadAnim = useCallback(() => {
     if (rafRef.current !== null) {
@@ -313,13 +279,9 @@ export default function App() {
     }));
   };
 
-  const handleApplyPresetPrompt = (preset: (typeof PROMPT_PRESETS)[number]) => {
-    setCategory("drums");
-    setSoundType("kick");
-    setGenre(preset.genre);
-    setDurationMs(preset.durationMs);
-    setLockedKeyId(preset.keyId);
-    setPrompt(preset.prompt);
+  const handleRandomPrompt = () => {
+    const targetType: SoundType = category === "drums" ? soundType : "kick";
+    setPrompt(generateRandomPrompt(targetType));
   };
 
   const handleGenerate = async (e?: React.FormEvent) => {
@@ -344,13 +306,15 @@ export default function App() {
         soundType,
       });
 
+      const nextSeed = Math.floor(Math.random() * 0x7ffffffe) + 1;
+      setRenderSeed(nextSeed);
       setAiBaseParams(generatedParams);
       setParams(generatedParams);
       setDurationMs(generatedParams.durationMs);
 
       const rendered = isKickMode
-        ? await renderKickOneShot(generatedParams)
-        : await renderPercussionOneShot(soundType as Exclude<DrumSoundType, "kick">, generatedParams);
+        ? await renderKickOneShot(generatedParams, nextSeed)
+        : await renderPercussionOneShot(soundType as Exclude<DrumSoundType, "kick">, generatedParams, nextSeed);
       audioBufferRef.current = rendered.audioBuffer;
       setAudioBuffer(rendered.audioBuffer);
       setWaveform(rendered.waveform);
@@ -833,44 +797,39 @@ export default function App() {
               <div className="flex flex-col lg:flex-row gap-3 items-stretch">
                 <textarea
                   id="kick-prompt-input"
-                  rows={2}
+                  rows={3}
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   placeholder="Ex : Kick techno industriel très sec avec sub accordé en F1, attaque claquante et saturation analogique..."
                   className="flex-1 bg-[#111419] border border-white/10 focus:border-[#FF8C24] rounded-lg px-4 py-3 text-sm text-[#E6E9EF] placeholder:text-[#667082] focus:outline-none resize-none"
                 />
-                <button
-                  type="submit"
-                  disabled={!canGenerate || isGenerating || !prompt.trim()}
-                  className="px-6 py-3 bg-[#FF8C24] hover:bg-[#FFA048] disabled:opacity-45 text-[#111419] font-semibold text-sm rounded-lg transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {isGenerating ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Synthèse locale…</span>
-                    </>
-                  ) : (
-                    <>
-                      <Wand2 className="w-4 h-4" />
-                      <span>Générer le One-Shot</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {/* Preset Inspiration Buttons */}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-xs text-[#7D8798] mr-1">Exemples rapides :</span>
-                {PROMPT_PRESETS.map((preset) => (
+                <div className="flex flex-col gap-2 shrink-0 min-w-[205px]">
                   <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => handleApplyPresetPrompt(preset)}
-                    className="px-3 py-1.5 text-xs font-medium bg-[#1F242C] hover:bg-[#282E38] text-[#CBD2DE] border border-white/[0.07] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    type="submit"
+                    disabled={!canGenerate || isGenerating || !prompt.trim()}
+                    className="flex-1 px-6 py-2.5 bg-[#FF8C24] hover:bg-[#FFA048] disabled:opacity-45 text-[#111419] font-semibold text-sm rounded-lg transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
                   >
-                    {preset.label}
+                    {isGenerating ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Synthèse locale…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Wand2 className="w-4 h-4" />
+                        <span>Générer le One-Shot</span>
+                      </>
+                    )}
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={handleRandomPrompt}
+                    className="px-5 py-2 bg-[#1F242C] hover:bg-[#282E38] text-[#E6E9EF] border border-white/10 font-medium text-xs rounded-lg transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+                  >
+                    <Shuffle className="w-3.5 h-3.5 text-[#FF8C24]" />
+                    <span>Random</span>
+                  </button>
+                </div>
               </div>
             </form>
 

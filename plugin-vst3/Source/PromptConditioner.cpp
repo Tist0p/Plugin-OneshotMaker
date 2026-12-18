@@ -228,66 +228,68 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     }
 
     // Calibration spécifique V.1 par type de percussion (sans écraser les modificateurs de prompt)
-    if (soundType == 1) // Snare
+    if (soundType == 1) // Snare : plus courte, moins aigue, click baguette renforce
     {
-        p.startFreqHz = juce::jlimit(165.0, 320.0, p.startFreqHz);
-        p.pitchDecayMs = 24;
-        bodyRatio = 0.62;
-        p.transientClickGain = juce::jmax(0.56, p.transientClickGain);
-        p.transientToneHz = juce::jlimit(2200.0, 4800.0, p.transientToneHz + 1250.0);
-        p.subHarmonicBoost = 0.22;
-        p.lowpassCutoffHz = juce::jlimit(5800.0, 9600.0, p.lowpassCutoffHz * 4.2);
+        p.startFreqHz = juce::jlimit(175.0, 290.0, p.startFreqHz);
+        p.pitchDecayMs = 16;
+        bodyRatio = 0.34;
+        p.transientClickGain = juce::jmax(0.76, p.transientClickGain);
+        p.transientToneHz = juce::jlimit(1750.0, 2900.0, p.transientToneHz + 450.0);
+        p.subHarmonicBoost = 0.30;
+        p.lowpassCutoffHz = juce::jlimit(3600.0, 5600.0, p.lowpassCutoffHz * 2.6);
     }
-    else if (soundType == 2) // Hi-Hat
+    else if (soundType == 2) // Hi-Hat ferme : tres court et precis
     {
         p.startFreqHz = 340.0;
-        p.pitchDecayMs = 16;
-        bodyRatio = 0.28;
-        p.transientClickGain = 0.72;
-        p.transientToneHz = 4600.0;
-        p.driveAmount = juce::jmin(p.driveAmount, 0.30);
-        p.subHarmonicBoost = 0.10;
-        p.lowpassCutoffHz = 9200.0;
+        p.pitchDecayMs = 14;
+        bodyRatio = 0.14;
+        p.transientClickGain = 0.80;
+        p.transientToneHz = 4200.0;
+        p.driveAmount = juce::jmin(p.driveAmount, 0.28);
+        p.subHarmonicBoost = 0.12;
+        p.lowpassCutoffHz = 8600.0;
         p.punchBoostDb = 1.5;
         p.tailShape = TailShape::Tight;
     }
-    else if (soundType == 6) // OpenHat
+    else if (soundType == 6) // OpenHat : cymbale organique aeree
     {
-        p.startFreqHz = 320.0;
-        p.pitchDecayMs = 20;
-        bodyRatio = 0.78;
-        p.transientClickGain = 0.66;
-        p.transientToneHz = 4300.0;
-        p.driveAmount = juce::jmin(p.driveAmount, 0.32);
-        p.subHarmonicBoost = 0.16;
-        p.lowpassCutoffHz = 9400.0;
+        p.startFreqHz = 310.0;
+        p.pitchDecayMs = 18;
+        bodyRatio = 0.60;
+        p.transientClickGain = 0.62;
+        p.transientToneHz = 3600.0;
+        p.driveAmount = juce::jmin(p.driveAmount, 0.28);
+        p.subHarmonicBoost = 0.24;
+        p.lowpassCutoffHz = 8400.0;
         p.punchBoostDb = 1.5;
         p.tailShape = TailShape::Round;
     }
-    else if (soundType == 7) // Tom
+    else if (soundType == 7) // Tom : vrai fut acoustique (evite l'effet 808)
     {
-        p.startFreqHz = juce::jlimit(165.0, 360.0, p.startFreqHz * 1.05);
-        p.pitchDecayMs = 46;
-        bodyRatio = 0.74;
-        p.transientClickGain = 0.44;
-        p.transientToneHz = 1800.0;
-        p.subHarmonicBoost = 0.38;
-        p.lowpassCutoffHz = juce::jlimit(2400.0, 5200.0, p.lowpassCutoffHz * 2.0);
-        p.tailShape = TailShape::Round;
+        p.startFreqHz = juce::jlimit(185.0, 330.0, p.startFreqHz * 1.12);
+        p.pitchDecayMs = 24;
+        bodyRatio = 0.48;
+        p.transientClickGain = 0.64;
+        p.transientToneHz = 1350.0;
+        p.subHarmonicBoost = 0.42;
+        p.lowpassCutoffHz = juce::jlimit(2100.0, 3800.0, p.lowpassCutoffHz * 1.8);
+        p.tailShape = TailShape::Tight;
     }
 
     p.bodyDecayMs = static_cast<int>(p.durationMs * bodyRatio);
 
     const bool isSnare = (soundType == 1);
+    const bool isHiHatClosed = (soundType == 2);
     const bool isCymbal = (soundType == 2 || soundType == 6);
+    const bool isTom = (soundType == 7);
     const std::string text = normalizeAsciiLower(prompt).toStdString();
     juce::StringArray cues;
 
     if (containsAny(text, { "sec", "tight", "court", "short", "snappy", "precis", "clean", "propre" }))
     {
-        p.bodyDecayMs = static_cast<int>(p.durationMs * 0.46);
+        p.bodyDecayMs = static_cast<int>(p.durationMs * (isHiHatClosed ? 0.14 : (isSnare ? 0.26 : (isTom ? 0.36 : 0.46))));
         p.pitchDecayMs = static_cast<int>(p.pitchDecayMs * 0.65);
-        p.subHarmonicBoost = juce::jmin(p.subHarmonicBoost, 0.24);
+        p.subHarmonicBoost = juce::jmin(p.subHarmonicBoost, isTom ? 0.32 : 0.24);
         p.driveAmount *= 0.72;
         p.tailShape = TailShape::Tight;
         cues.add("enveloppe seche");
@@ -405,8 +407,8 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     }
     if (containsAny(text, { "brillant", "bright", "airy", "ouvert", "open" }))
     {
-        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, isCymbal ? 9600.0 : (isSnare ? 8600.0 : 3100.0));
-        p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 550.0);
+        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, isCymbal ? 9200.0 : (isSnare ? 6200.0 : 3000.0));
+        p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 450.0);
         cues.add("brillance ouverte");
     }
 
@@ -626,4 +628,66 @@ std::array<float, 128> PromptConditioner::encodeConditioningVector(
         vec[64 + i] = emb[i];
 
     return vec;
+}
+
+juce::String PromptConditioner::generateRandomPrompt(int soundType, uint64_t seed)
+{
+    uint64_t state = seed ^ (static_cast<uint64_t>(soundType + 1) * 0x9E3779B97F4A7C15ull) ^ 0xA5A55A5Au;
+    auto pick = [&state](const std::vector<const char*>& options) -> juce::String {
+        state = state * 6364136223846793005ull + 1442695040888963407ull;
+        const size_t idx = static_cast<size_t>((state >> 32) % options.size());
+        return juce::String(options[idx]);
+    };
+
+    const std::vector<const char*> sharedTextures = {
+        "saturation analogique chaleureuse",
+        "chaleur vintage tape",
+        "grain lo-fi vinyl 12-bit",
+        "compression studio punchy",
+        "caractere 909 precis",
+        "timbre raw industriel",
+        "son organique naturel",
+        "couleur sombre filtree",
+        "presence mix ready moderne"
+    };
+
+    if (soundType == 1) // Snare
+    {
+        const std::vector<const char*> bases = { "Snare", "Caisse claire", "Snare studio", "Rim snare" };
+        const std::vector<const char*> bodies = { "sec et snappy", "court et nerveux", "compresse et tight", "acoustique nature", "bois et creux", "gated punchy" };
+        const std::vector<const char*> attacks = { "click de baguette tres present", "attaque claquante nette", "frappe pointue et boisee", "snap transitoire marque", "attaque douce vintage" };
+        const std::vector<const char*> tails = { "timbre chaud maitrise", "caisse equilibree", "sans aigu agressif", "queue courte et propre", "frappe club" };
+        return pick(bases) + " " + pick(bodies) + ", " + pick(attacks) + ", " + pick(sharedTextures) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 2) // Hi-Hat
+    {
+        const std::vector<const char*> bases = { "Hi-Hat ferme", "Hi-Hat", "Closed hat", "Hat studio" };
+        const std::vector<const char*> bodies = { "ultra sec et court", "tight et precis", "snappy nerveux", "acoustique ferme", "micro minimal" };
+        const std::vector<const char*> attacks = { "click net de baguette", "attaque tranchante", "transitoire fine et propre", "frappe organique rapide" };
+        const std::vector<const char*> tails = { "extinction immediate", "aigus propres", "grain lo-fi controle", "bronze subtil" };
+        return pick(bases) + " " + pick(bodies) + ", " + pick(attacks) + ", " + pick(sharedTextures) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 6) // OpenHat
+    {
+        const std::vector<const char*> bases = { "OpenHat", "Hi-Hat ouvert", "Cymbale OpenHat", "OpenHat acoustique" };
+        const std::vector<const char*> bodies = { "organique et aere", "brillant et naturel", "fluide et vivant", "vintage chaleureux", "equilibre et large" };
+        const std::vector<const char*> attacks = { "attaque de baguette naturelle", "transitoire souple en bronze", "frappe ouverte expressive", "impact net et doux" };
+        const std::vector<const char*> tails = { "shimmer bronze naturel", "tenue aeree", "queue progressive sans durete", "souffle acoustique" };
+        return pick(bases) + " " + pick(bodies) + ", " + pick(attacks) + ", " + pick(sharedTextures) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 7) // Tom
+    {
+        const std::vector<const char*> bases = { "Tom acoustique", "Rack tom", "Floor tom", "Tom de batterie" };
+        const std::vector<const char*> bodies = { "bois et creux", "naturel et percutant", "rond et organique", "sec et frappe", "profond et tendu" };
+        const std::vector<const char*> attacks = { "frappe de mailloche boisee", "attaque nette de peau", "click modere et chaud", "transitoire acoustique punchy" };
+        const std::vector<const char*> tails = { "resonance naturelle du fut", "peau detendue chaude", "chute propre sans sub artificiel", "timbre live" };
+        return pick(bases) + " " + pick(bodies) + ", " + pick(attacks) + ", " + pick(sharedTextures) + " et " + pick(tails) + ".";
+    }
+
+    // Kick (0)
+    const std::vector<const char*> bases = { "Kick", "Kick studio", "Gros kick", "Kick club" };
+    const std::vector<const char*> bodies = { "tres sec et percutant", "lourd et rond", "court et propre", "boomy 808", "gated puissant", "warehouse rumble" };
+    const std::vector<const char*> attacks = { "attaque claquante", "click precis medium-aigu", "attaque douce feutree", "beater pointu", "attaque laser haute" };
+    const std::vector<const char*> subs = { "sub profond", "sub propre 50Hz", "grave tendu", "coffre punchy", "basse ronde" };
+    return pick(bases) + " " + pick(bodies) + ", " + pick(subs) + ", " + pick(attacks) + " et " + pick(sharedTextures) + ".";
 }

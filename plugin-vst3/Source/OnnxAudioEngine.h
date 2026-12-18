@@ -94,7 +94,9 @@ private:
                           std::vector<float>& outMonoSamples,
                           std::vector<float>& outFullRawMono);
 
-    void synthesizePhysicalKick(const KickDspParams& params, std::vector<float>& outMonoSamples) const;
+    void synthesizePhysicalKick(const KickDspParams& params,
+                                std::vector<float>& outMonoSamples,
+                                uint64_t variationSeed = 0) const;
     void synthesizePhysicalPercussion(int soundType, const KickDspParams& params,
                                       std::vector<float>& outMonoSamples, uint64_t seed) const;
     void synthesizePhysicalSnare(const KickDspParams& params, std::vector<float>& outMonoSamples,
@@ -105,7 +107,8 @@ private:
                                uint64_t seed) const;
     void applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
                                       const KickDspParams& params,
-                                      bool blendSubOnly) const;
+                                      bool blendSubOnly,
+                                      uint64_t variationSeed = 0) const;
     KickRenderResult buildStereoResult(const std::vector<float>& mono,
                                        bool usedOnnx,
                                        const juce::String& statusMsg,

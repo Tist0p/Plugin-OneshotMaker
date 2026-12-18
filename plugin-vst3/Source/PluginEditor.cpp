@@ -20,23 +20,6 @@ const std::array<const char*, 10> kDspTitles = {
     "Click Transitoire", "Timbre Click (Hz)", "Drive Saturation", "Sub Harmonique",
     "Filtre Passe-Bas (Hz)", "Punch 105 Hz (dB)"
 };
-
-struct PromptPresetDef
-{
-    const char* label;
-    int genreIndex;
-    int keyIndex;
-    int durationMs;
-    const char* prompt;
-};
-
-const std::array<PromptPresetDef, 5> kPresets = {{
-    { "Techno Indus",  0, 0, 360, "Kick techno industriel tres sec et percutant, sub propre a 50Hz, attaque claquante et saturation analogique." },
-    { "Trap 808 F1",   1, 6, 780, "Gros kick trap lourd avec sub profond accorde en F1, longue tenue ronde et attaque douce." },
-    { "House G1",      2, 8, 320, "Kick house club tres punchy accorde en G1, court et propre, click precis dans le medium-aigu." },
-    { "Hardstyle Raw", 3, 0, 520, "Kick hardstyle raw agressif et distordu avec attaque laser tres haute, corps sature et queue gated." },
-    { "Boom Bap LoFi", 6, 0, 280, "Kick boom bap lo-fi chaud et feutre style sampler 12-bit, basse ronde, aigus filtres sans click agressif." }
-}};
 } // namespace
 
 OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeAudioProcessor& p)
@@ -164,14 +147,10 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     addAndMakeVisible(loadOnnxButton);
     loadOnnxButton.onClick = [this]() { chooseAndLoadOnnxModel(); };
 
-    for (size_t i = 0; i < presetButtons.size(); ++i)
-    {
-        presetButtons[i].setButtonText(kPresets[i].label);
-        presetButtons[i].setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1f242c));
-        presetButtons[i].setColour(juce::TextButton::textColourOffId, juce::Colour(0xffcbd2de));
-        presetButtons[i].onClick = [this, i]() { applyPreset(static_cast<int>(i)); };
-        addAndMakeVisible(presetButtons[i]);
-    }
+    randomPromptButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1f242c));
+    randomPromptButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    randomPromptButton.onClick = [this]() { applyRandomPrompt(); };
+    addAndMakeVisible(randomPromptButton);
 
     statusLabel.setText(audioProcessor.getLastEngineStatus(), juce::dontSendNotification);
     statusLabel.setColour(juce::Label::textColourId, kTextMuted);
@@ -318,28 +297,18 @@ OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
     setLookAndFeel(nullptr);
 }
 
-void OneShotForgeAudioProcessorEditor::applyPreset(int presetIndex)
+void OneShotForgeAudioProcessorEditor::applyRandomPrompt()
 {
-    const auto& preset = kPresets[static_cast<size_t>(juce::jlimit(0, 4, presetIndex))];
     auto& apvts = audioProcessor.getApvts();
+    const bool isDrums = juce::roundToInt(apvts.getRawParameterValue("category")->load()) == 0;
+    const int curType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
+    const int targetType = isDrums ? curType : 0;
 
-    if (auto* cat = apvts.getParameter("category"))
-        cat->setValueNotifyingHost(0.0f);
-    if (auto* st = apvts.getParameter("soundType"))
-        st->setValueNotifyingHost(st->convertTo0to1(0.0f));
-    updateSoundTypeDropdown();
-
-    if (auto* gp = apvts.getParameter("genreIndex"))
-        gp->setValueNotifyingHost(gp->convertTo0to1(static_cast<float>(preset.genreIndex)));
-    if (auto* kp = apvts.getParameter("lockedKeyIndex"))
-        kp->setValueNotifyingHost(kp->convertTo0to1(static_cast<float>(preset.keyIndex)));
-    if (auto* dp = apvts.getParameter("durationMs"))
-        dp->setValueNotifyingHost(dp->convertTo0to1(static_cast<float>(preset.durationMs)));
-
-    promptEditor.setText(preset.prompt, juce::dontSendNotification);
-    const auto& gList = PromptConditioner::getGenres();
-    audioProcessor.requestGenerateFromPrompt(
-        preset.prompt, gList[static_cast<size_t>(preset.genreIndex)], preset.durationMs, preset.keyIndex, 0);
+    const uint64_t seed = static_cast<uint64_t>(juce::Time::getHighResolutionTicks())
+                        ^ (++randomPromptCounter * 2654435761ull);
+    const auto newPrompt = PromptConditioner::generateRandomPrompt(targetType, seed);
+    promptEditor.setText(newPrompt, juce::dontSendNotification);
+    audioProcessor.setCurrentPrompt(newPrompt);
 }
 
 void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
@@ -666,21 +635,15 @@ void OneShotForgeAudioProcessorEditor::resized()
     if (v0NoticeLabel.isVisible())
         v0NoticeLabel.setBounds(area.removeFromTop(24));
 
-    // Prompt row
-    auto promptRow = area.removeFromTop(52);
-    loadOnnxButton.setBounds(promptRow.removeFromRight(120).reduced(4, 6));
-    generateButton.setBounds(promptRow.removeFromRight(175).reduced(4, 6));
+    // Prompt + Generer + Random directement en dessous de Generer
+    auto promptRow = area.removeFromTop(78);
+    auto rightActions = promptRow.removeFromRight(300);
+    auto topActionRow = rightActions.removeFromTop(42);
+    generateButton.setBounds(topActionRow.removeFromLeft(175).reduced(4, 3));
+    loadOnnxButton.setBounds(topActionRow.reduced(4, 3));
+    rightActions.removeFromTop(4);
+    randomPromptButton.setBounds(rightActions.removeFromLeft(175).reduced(4, 2));
     promptEditor.setBounds(promptRow.reduced(0, 2));
-
-    area.removeFromTop(6);
-
-    // Quick preset buttons
-    auto presetRow = area.removeFromTop(26);
-    const int pWidth = 118;
-    for (auto& btn : presetButtons)
-    {
-        btn.setBounds(presetRow.removeFromLeft(pWidth).reduced(2, 0));
-    }
 
     area.removeFromTop(6);
     statusLabel.setBounds(area.removeFromTop(20));
