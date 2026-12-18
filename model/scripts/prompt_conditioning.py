@@ -183,13 +183,38 @@ def compute_fallback_text_embedding(token_ids: np.ndarray) -> np.ndarray:
     return emb
 
 
+def parse_sound_type_id(raw_sound_type: int | str | None) -> int:
+    if raw_sound_type is None:
+        return 0
+    if isinstance(raw_sound_type, (int, float)):
+        return int(raw_sound_type)
+    val = normalize_text(str(raw_sound_type)).strip()
+    if val.isdigit():
+        return int(val)
+    name_map = {
+        "kick": 0,
+        "snare": 1,
+        "hihat": 2,
+        "hi-hat": 2,
+        "hat": 2,
+        "synth": 3,
+        "vocal": 4,
+        "bass": 5,
+        "openhat": 6,
+        "open-hat": 6,
+        "open hat": 6,
+        "tom": 7,
+    }
+    return name_map.get(val, 0)
+
+
 def encode_prompt_conditioning(
     prompt: str,
     genre: str,
     duration_ms: int,
     locked_sub_hz: float = 0.0,
     text_embedding: np.ndarray | None = None,
-    sound_type: int = 0,
+    sound_type: int | str = 0,
 ) -> np.ndarray:
     vec = np.zeros(128, dtype=np.float32)
 
@@ -211,9 +236,10 @@ def encode_prompt_conditioning(
             vec[11 + k_idx] = 1.0
 
     # [35..40] encodage V.1 soundType (0.0 en V.0 Kick pour rétrocompatibilité)
+    sound_type_id = parse_sound_type_id(sound_type)
     sound_type_slots = {1: 35, 2: 36, 6: 37, 7: 38}
-    if sound_type in sound_type_slots:
-        vec[sound_type_slots[sound_type]] = 1.0
+    if sound_type_id in sound_type_slots:
+        vec[sound_type_slots[sound_type_id]] = 1.0
 
     for ext_idx, synonyms in enumerate(EXTENDED_KEYWORD_GROUPS):
         if any(word in norm_prompt for word in synonyms):

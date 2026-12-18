@@ -32,7 +32,7 @@ from losses import (
     latent_diversity_loss,
     weighted_l1_loss,
 )
-from prompt_conditioning import encode_prompt_conditioning
+from prompt_conditioning import encode_prompt_conditioning, parse_sound_type_id
 from text_encoder import (
     LightweightPromptTextEncoder,
     compute_text_embeddings_batch,
@@ -84,7 +84,7 @@ class OneShotKickDataset(Dataset):
                 duration_ms=int(item.get("duration_ms", 380)),
                 locked_sub_hz=float(item.get("sub_hz", 50.0)),
                 text_embedding=emb,
-                sound_type=int(item.get("sound_type", 0)),
+                sound_type=parse_sound_type_id(item.get("sound_type", 0)),
             )
             self.conds.append(torch.from_numpy(cond_np))
 

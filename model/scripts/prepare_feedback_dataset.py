@@ -14,6 +14,8 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from prompt_conditioning import parse_sound_type_id
+
 TARGET_SR = 44100
 TARGET_LEN = 52920  # 1.20 s @ 44.1 kHz
 
@@ -188,7 +190,7 @@ def main() -> None:
         out_wav = args.prepared_dir / f"{rec_id}.wav"
         sf.write(str(out_wav), norm_audio, TARGET_SR, subtype="PCM_16")
 
-        sound_type = int(item.get("sound_type", 0))
+        sound_type = parse_sound_type_id(item.get("sound_type", item.get("sound_type_name", 0)))
         dsp_params = item.get("dsp_params") if isinstance(item.get("dsp_params"), dict) else {}
         ai_base = item.get("ai_baseline_dsp_params") if isinstance(item.get("ai_baseline_dsp_params"), dict) else dsp_params
 
