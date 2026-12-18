@@ -400,16 +400,38 @@ def main() -> None:
         )
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=False)
 
-    if args.arch == "compact":
-        gen: nn.Module = CompactKickGenerator().to(device)
-    else:
-        gen = StudioKickGANGenerator().to(device)
+    effective_arch = args.arch
+    ckpt_state: dict | None = None
+    model_cfg: dict = {}
 
     if args.init_ckpt is not None and args.init_ckpt.exists():
         ckpt_payload = torch.load(args.init_ckpt, map_location=device)
-        state = ckpt_payload["state_dict"] if isinstance(ckpt_payload, dict) and "state_dict" in ckpt_payload else ckpt_payload
-        gen.load_state_dict(state, strict=True)
-        print(f"Poids générateur rechargés pour fine-tuning : {args.init_ckpt}")
+        if isinstance(ckpt_payload, dict) and "state_dict" in ckpt_payload:
+            ckpt_state = ckpt_payload["state_dict"]
+            model_cfg = ckpt_payload.get("model_cfg", {}) or {}
+            if ckpt_payload.get("arch") == "compact":
+                effective_arch = "compact"
+        else:
+            ckpt_state = ckpt_payload
+            if isinstance(ckpt_state, dict) and "proj.0.weight" in ckpt_state:
+                effective_arch = "compact"
+
+    if effective_arch == "compact":
+        gen: nn.Module = CompactKickGenerator().to(device)
+    else:
+        inferred_base_ch = (
+            256
+            if (isinstance(ckpt_state, dict) and "init_proj.2.weight" in ckpt_state and ckpt_state["init_proj.2.weight"].shape[0] == 256 * 133)
+            else 192
+        )
+        base_ch = int(model_cfg.get("base_ch", inferred_base_ch))
+        default_kernels = (3, 7, 11) if base_ch == 256 else (3, 7)
+        mrf_kernels = tuple(model_cfg.get("mrf_kernels", default_kernels))
+        gen = StudioKickGANGenerator(base_ch=base_ch, mrf_kernels=mrf_kernels).to(device)
+
+    if ckpt_state is not None:
+        gen.load_state_dict(ckpt_state, strict=True)
+        print(f"Poids générateur rechargés pour fine-tuning ({effective_arch}) : {args.init_ckpt}")
 
     l1_loss = nn.L1Loss()
     stft_loss = MultiResolutionSTFTLoss().to(device)
@@ -417,7 +439,7 @@ def main() -> None:
     env_loss = EnvelopeLoss().to(device)
     hf_tilt_loss = HighFreqTiltLoss().to(device)
 
-    if args.arch == "compact":
+    if effective_arch == "compact":
         opt_g = torch.optim.AdamW(gen.parameters(), lr=3e-4, weight_decay=1e-4)
         sched_g = torch.optim.lr_scheduler.CosineAnnealingLR(opt_g, T_max=max(1, args.epochs))
         for epoch in range(1, args.epochs + 1):
