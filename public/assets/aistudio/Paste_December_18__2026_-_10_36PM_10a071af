@@ -1,0 +1,264 @@
+tom@tom-IdeaPad-Slim-3-15AMN8:~/Desktop/Vst/Plugin-OneshotMaker$ ./pull.sh && ./compile.sh && ./execute.sh
+remote: Enumerating objects: 45, done.
+remote: Counting objects: 100% (45/45), done.
+remote: Compressing objects: 100% (22/22), done.
+remote: Total 23 (delta 18), reused 0 (delta 0), pack-reused 0 (from 0)
+Unpacking objects: 100% (23/23), 41.73 KiB | 344.00 KiB/s, done.
+From github.com:Tist0p/Plugin-OneshotMaker
+ * branch            main       -> FETCH_HEAD
+   43901c2..6bfbc3e  main       -> origin/main
+Updating 43901c2..6bfbc3e
+Fast-forward
+ PROJECT_STATE.txt                        |  50 +++++++
+ plugin-vst3/Source/FeedbackStore.cpp     |   7 +
+ plugin-vst3/Source/OnnxAudioEngine.cpp   | 398 +++++++++++++++++++++++++++++++++++++++++++++++++++++
+ plugin-vst3/Source/OnnxAudioEngine.h     |   2 +
+ plugin-vst3/Source/PluginEditor.cpp      | 483 ++++++++++++++++++++++++++++++++++++++++++++++++----------------
+ plugin-vst3/Source/PluginEditor.h        | 223 +++++++++++++++++++++++++++++-
+ plugin-vst3/Source/PluginProcessor.cpp   | 470 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++-----
+ plugin-vst3/Source/PluginProcessor.h     |  51 +++++++
+ plugin-vst3/Source/PromptConditioner.cpp | 159 ++++++++++++++++++++-
+ ui/src/App.tsx                           | 709 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-------------------
+ ui/src/audio/kickEngine.ts               | 452 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ ui/src/audio/localPromptEngine.ts        | 197 +++++++++++++++++++++++++-
+ ui/src/components/ParameterRack.tsx      | 318 +++++++++++++++++++++++++++++++++++++++---
+ ui/src/types/plugin.ts                   |  30 +++-
+ 14 files changed, 3206 insertions(+), 343 deletions(-)
+[OneShot Forge] Compilation VST3 + Standalone + Tests (8 threads)...
+[  5%] Built target juce_vst3_helper
+[ 25%] Built target shine_mp3
+[ 28%] Building CXX object CMakeFiles/OneShotForgeTests.dir/Source/OnnxAudioEngine.cpp.o
+[ 28%] Building CXX object CMakeFiles/OneShotForgeTests.dir/Source/FeedbackStore.cpp.o
+[ 29%] Building CXX object CMakeFiles/OneShotForgeTests.dir/Source/PromptConditioner.cpp.o
+[ 31%] Building CXX object CMakeFiles/OneShotForgeTests.dir/Source/SampleHistory.cpp.o
+[ 32%] Building CXX object CMakeFiles/OneShotForgeTests.dir/Tests/EngineTests.cpp.o
+[ 35%] Building CXX object CMakeFiles/OneShotForge.dir/Source/PluginEditor.cpp.o
+[ 35%] Building CXX object CMakeFiles/OneShotForge.dir/Source/PluginProcessor.cpp.o
+[ 36%] Building CXX object CMakeFiles/OneShotForge.dir/Source/StudioLookAndFeel.cpp.o
+In file included from /home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:8:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: PCM_MONO is deprecated: use 1
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:33:20: note: in expansion of macro ‘SHINE_3X_WARN’
+   33 | #define PCM_MONO   SHINE_3X_WARN(GCC warning "PCM_MONO is deprecated: use 1") 1
+      |                    ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1629:49: note: in expansion of macro ‘PCM_MONO’
+ 1629 |     config.wave.channels = (numChannels == 1) ? PCM_MONO : PCM_STEREO;
+      |                                                 ^~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: PCM_STEREO is deprecated: use 2
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:34:20: note: in expansion of macro ‘SHINE_3X_WARN’
+   34 | #define PCM_STEREO SHINE_3X_WARN(GCC warning "PCM_STEREO is deprecated: use 2") 2
+      |                    ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1629:60: note: in expansion of macro ‘PCM_STEREO’
+ 1629 |     config.wave.channels = (numChannels == 1) ? PCM_MONO : PCM_STEREO;
+      |                                                            ^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: bitr is deprecated: use bitrate
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:37:14: note: in expansion of macro ‘SHINE_3X_WARN’
+   37 | #define bitr SHINE_3X_WARN(GCC warning "bitr is deprecated: use bitrate") bitrate
+      |              ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1630:17: note: in expansion of macro ‘bitr’
+ 1630 |     config.mpeg.bitr = bitrateKbps;
+      |                 ^~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: MONO is deprecated: use SHINE_MONO
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:23:22: note: in expansion of macro ‘SHINE_3X_WARN’
+   23 | #define MONO         SHINE_3X_WARN(GCC warning "MONO is deprecated: use SHINE_MONO") SHINE_MONO
+      |                      ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1631:45: note: in expansion of macro ‘MONO’
+ 1631 |     config.mpeg.mode = (numChannels == 1) ? MONO : STEREO;
+      |                                             ^~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: STEREO is deprecated: use SHINE_STEREO
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:20:22: note: in expansion of macro ‘SHINE_3X_WARN’
+   20 | #define STEREO       SHINE_3X_WARN(GCC warning "STEREO is deprecated: use SHINE_STEREO") SHINE_STEREO
+      |                      ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1631:52: note: in expansion of macro ‘STEREO’
+ 1631 |     config.mpeg.mode = (numChannels == 1) ? MONO : STEREO;
+      |                                                    ^~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: bitr is deprecated: use bitrate
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:37:14: note: in expansion of macro ‘SHINE_3X_WARN’
+   37 | #define bitr SHINE_3X_WARN(GCC warning "bitr is deprecated: use bitrate") bitrate
+      |              ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1633:64: note: in expansion of macro ‘bitr’
+ 1633 |     if (shine_check_config(config.wave.samplerate, config.mpeg.bitr) < 0)
+      |                                                                ^~~~
+[ 37%] Building CXX object CMakeFiles/OneShotForge.dir/Source/WaveformComponent.cpp.o
+[ 39%] Building CXX object CMakeFiles/OneShotForge.dir/Source/OnnxAudioEngine.cpp.o
+In file included from /home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:8:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: PCM_MONO is deprecated: use 1
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:33:20: note: in expansion of macro ‘SHINE_3X_WARN’
+   33 | #define PCM_MONO   SHINE_3X_WARN(GCC warning "PCM_MONO is deprecated: use 1") 1
+      |                    ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1629:49: note: in expansion of macro ‘PCM_MONO’
+ 1629 |     config.wave.channels = (numChannels == 1) ? PCM_MONO : PCM_STEREO;
+      |                                                 ^~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: PCM_STEREO is deprecated: use 2
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:34:20: note: in expansion of macro ‘SHINE_3X_WARN’
+   34 | #define PCM_STEREO SHINE_3X_WARN(GCC warning "PCM_STEREO is deprecated: use 2") 2
+      |                    ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1629:60: note: in expansion of macro ‘PCM_STEREO’
+ 1629 |     config.wave.channels = (numChannels == 1) ? PCM_MONO : PCM_STEREO;
+      |                                                            ^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: bitr is deprecated: use bitrate
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:37:14: note: in expansion of macro ‘SHINE_3X_WARN’
+   37 | #define bitr SHINE_3X_WARN(GCC warning "bitr is deprecated: use bitrate") bitrate
+      |              ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1630:17: note: in expansion of macro ‘bitr’
+ 1630 |     config.mpeg.bitr = bitrateKbps;
+      |                 ^~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: MONO is deprecated: use SHINE_MONO
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:23:22: note: in expansion of macro ‘SHINE_3X_WARN’
+   23 | #define MONO         SHINE_3X_WARN(GCC warning "MONO is deprecated: use SHINE_MONO") SHINE_MONO
+      |                      ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1631:45: note: in expansion of macro ‘MONO’
+ 1631 |     config.mpeg.mode = (numChannels == 1) ? MONO : STEREO;
+      |                                             ^~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: STEREO is deprecated: use SHINE_STEREO
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:20:22: note: in expansion of macro ‘SHINE_3X_WARN’
+   20 | #define STEREO       SHINE_3X_WARN(GCC warning "STEREO is deprecated: use SHINE_STEREO") SHINE_STEREO
+      |                      ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1631:52: note: in expansion of macro ‘STEREO’
+ 1631 |     config.mpeg.mode = (numChannels == 1) ? MONO : STEREO;
+      |                                                    ^~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:14:32: warning: bitr is deprecated: use bitrate
+   14 | #define SHINE_3X_WARN(message) _Pragma(#message)
+      |                                ^~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build-onnx/_deps/shine-src/src/lib/layer3.h:37:14: note: in expansion of macro ‘SHINE_3X_WARN’
+   37 | #define bitr SHINE_3X_WARN(GCC warning "bitr is deprecated: use bitrate") bitrate
+      |              ^~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:1633:64: note: in expansion of macro ‘bitr’
+ 1633 |     if (shine_check_config(config.wave.samplerate, config.mpeg.bitr) < 0)
+      |                                                                ^~~~
+[ 40%] Building CXX object CMakeFiles/OneShotForge.dir/Source/PromptConditioner.cpp.o
+[ 41%] Building CXX object CMakeFiles/OneShotForge.dir/Source/SampleHistory.cpp.o
+In file included from /home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.cpp:1:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h: In constructor ‘VerticalModeToggleButton::VerticalModeToggleButton(std::function<void(bool)>)’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h:51:9: error: ‘setTooltip’ was not declared in this scope
+   51 |         setTooltip("Basculer entre termes techniques (Pro) et controles contextuels (Style)");
+      |         ^~~~~~~~~~
+In file included from /home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:2:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h: In constructor ‘VerticalModeToggleButton::VerticalModeToggleButton(std::function<void(bool)>)’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h:51:9: error: ‘setTooltip’ was not declared in this scope
+   51 |         setTooltip("Basculer entre termes techniques (Pro) et controles contextuels (Style)");
+      |         ^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h: In constructor ‘TailRotaryKnob::TailRotaryKnob(std::function<void(int)>)’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h:162:9: error: ‘setTooltip’ was not declared in this scope
+  162 |         setTooltip("Tourner au-dessus entre Tight, Round, Boomy et Gated (butee mecanique en bas)");
+      |         ^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h: In constructor ‘TailRotaryKnob::TailRotaryKnob(std::function<void(int)>)’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h:162:9: error: ‘setTooltip’ was not declared in this scope
+  162 |         setTooltip("Tourner au-dessus entre Tight, Round, Boomy et Gated (butee mecanique en bas)");
+      |         ^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h: In constructor ‘LockPadlockButton::LockPadlockButton(std::function<void(bool)>)’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h:407:9: error: ‘setTooltip’ was not declared in this scope
+  407 |         setTooltip("Verrouiller ce parametre (protege lors de Generer / Random / XY)");
+      |         ^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h: In constructor ‘LockPadlockButton::LockPadlockButton(std::function<void(bool)>)’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h:407:9: error: ‘setTooltip’ was not declared in this scope
+  407 |         setTooltip("Verrouiller ce parametre (protege lors de Generer / Random / XY)");
+      |         ^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h: In constructor ‘MacroXyPad::MacroXyPad(std::function<void(float, float, bool)>, std::function<void()>)’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h:484:9: error: ‘setTooltip’ was not declared in this scope
+  484 |         setTooltip("Macro Pad XY : glisser le point (double-clic pour recentrer)");
+      |         ^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h: In constructor ‘MacroXyPad::MacroXyPad(std::function<void(float, float, bool)>, std::function<void()>)’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginEditor.h:484:9: error: ‘setTooltip’ was not declared in this scope
+  484 |         setTooltip("Macro Pad XY : glisser le point (double-clic pour recentrer)");
+      |         ^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp: In member function ‘void OneShotForgeAudioProcessor::applyXyMacro(const KickDspParams&, float, float)’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:557:44: error: no matching function for call to ‘jlimit(float, float, double)’
+  557 |         next.lowpassCutoffHz = juce::jlimit(280.0f, 10000.0f, std::round((baseParams.lowpassCutoffHz * std::pow(2.4f, dx)) / 20.0f) * 20.0f);
+      |                                ~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:557:44: note: there is 1 candidate
+In file included from /home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build/_deps/juce-src/modules/juce_core/juce_core.h:240,
+                 from /home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PromptConditioner.h:3,
+                 from /home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/FeedbackStore.h:3,
+                 from /home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.h:3,
+                 from /home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:1:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build/_deps/juce-src/modules/juce_core/maths/juce_MathsFunctions.h:520:6: note: candidate 1: ‘template<class Type> Type juce::jlimit(Type, Type, Type)’
+  520 | Type jlimit (Type lowerLimit,
+      |      ^~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build/_deps/juce-src/modules/juce_core/maths/juce_MathsFunctions.h:520:6: note: template argument deduction/substitution failed:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:557:44: note:   deduced conflicting types for parameter ‘Type’ (‘float’ and ‘double’)
+  557 |         next.lowpassCutoffHz = juce::jlimit(280.0f, 10000.0f, std::round((baseParams.lowpassCutoffHz * std::pow(2.4f, dx)) / 20.0f) * 20.0f);
+      |                                ~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:559:44: error: no matching function for call to ‘jlimit(float, float, double)’
+  559 |         next.transientToneHz = juce::jlimit(650.0f, 6500.0f, std::round((baseParams.transientToneHz + dx * 1800.0f) / 50.0f) * 50.0f);
+      |                                ~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:559:44: note: there is 1 candidate
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build/_deps/juce-src/modules/juce_core/maths/juce_MathsFunctions.h:520:6: note: candidate 1: ‘template<class Type> Type juce::jlimit(Type, Type, Type)’
+  520 | Type jlimit (Type lowerLimit,
+      |      ^~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build/_deps/juce-src/modules/juce_core/maths/juce_MathsFunctions.h:520:6: note: template argument deduction/substitution failed:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:559:44: note:   deduced conflicting types for parameter ‘Type’ (‘float’ and ‘double’)
+  559 |         next.transientToneHz = juce::jlimit(650.0f, 6500.0f, std::round((baseParams.transientToneHz + dx * 1800.0f) / 50.0f) * 50.0f);
+      |                                ~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:561:40: error: no matching function for call to ‘jlimit(float, float, double)’
+  561 |         next.driveAmount = juce::jlimit(0.0f, 1.0f, baseParams.driveAmount + dx * 0.25f);
+      |                            ~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:561:40: note: there is 1 candidate
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build/_deps/juce-src/modules/juce_core/maths/juce_MathsFunctions.h:520:6: note: candidate 1: ‘template<class Type> Type juce::jlimit(Type, Type, Type)’
+  520 | Type jlimit (Type lowerLimit,
+      |      ^~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build/_deps/juce-src/modules/juce_core/maths/juce_MathsFunctions.h:520:6: note: template argument deduction/substitution failed:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:561:40: note:   deduced conflicting types for parameter ‘Type’ (‘float’ and ‘double’)
+  561 |         next.driveAmount = juce::jlimit(0.0f, 1.0f, baseParams.driveAmount + dx * 0.25f);
+      |                            ~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:567:45: error: no matching function for call to ‘jlimit(float, float, double)’
+  567 |         next.subHarmonicBoost = juce::jlimit(0.0f, 1.0f, baseParams.subHarmonicBoost + dy * 0.22f);
+      |                                 ~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:567:45: note: there is 1 candidate
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build/_deps/juce-src/modules/juce_core/maths/juce_MathsFunctions.h:520:6: note: candidate 1: ‘template<class Type> Type juce::jlimit(Type, Type, Type)’
+  520 | Type jlimit (Type lowerLimit,
+      |      ^~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/build/_deps/juce-src/modules/juce_core/maths/juce_MathsFunctions.h:520:6: note: template argument deduction/substitution failed:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PluginProcessor.cpp:567:45: note:   deduced conflicting types for parameter ‘Type’ (‘float’ and ‘double’)
+  567 |         next.subHarmonicBoost = juce::jlimit(0.0f, 1.0f, baseParams.subHarmonicBoost + dy * 0.22f);
+      |                                 ~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PromptConditioner.cpp: In static member function ‘static juce::String PromptConditioner::generateRandomPrompt(int, uint64_t)’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/PromptConditioner.cpp:782:30: warning: conversion to ‘long long unsigned int’ from ‘uint64_t’ {aka ‘long unsigned int’} may change the sign of the result [-Wsign-conversion]
+  782 |     uint64_t state = seed ^ (static_cast<uint64_t>(soundType + 1) * 0x9E3779B97F4A7C15ull) ^ 0xA5A55A5Au;
+      |                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp: In member function ‘void OnnxAudioEngine::synthesizePhysicalSnare(const KickDspParams&, std::vector<float>&, uint64_t) const’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:401:80: warning: conversion to ‘unsigned int’ from ‘int’ may change the sign of the result [-Wsign-conversion]
+  401 |     uint32_t seed = static_cast<uint32_t>(variationSeed * 2654435761u + params.durationMs * 313u + 0x51A7u);
+      |                                                                         ~~~~~~~^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp: In member function ‘void OnnxAudioEngine::synthesizePhysicalHiHat(const KickDspParams&, std::vector<float>&, uint64_t, bool) const’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:501:80: warning: conversion to ‘unsigned int’ from ‘int’ may change the sign of the result [-Wsign-conversion]
+  501 |     uint32_t seed = static_cast<uint32_t>(variationSeed * 2654435761u + params.durationMs * 419u + (isOpen ? 0x0FE4u : 0x4A71u));
+      |                                                                         ~~~~~~~^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp: In member function ‘void OnnxAudioEngine::synthesizePhysicalTom(const KickDspParams&, std::vector<float>&, uint64_t) const’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:635:80: warning: conversion to ‘unsigned int’ from ‘int’ may change the sign of the result [-Wsign-conversion]
+  635 |     uint32_t seed = static_cast<uint32_t>(variationSeed * 2654435761u + params.durationMs * 257u + 0x70A1u);
+      |                                                                         ~~~~~~~^~~~~~~~~~
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp: In member function ‘void OnnxAudioEngine::synthesizePhysicalBass(const KickDspParams&, std::vector<float>&, uint64_t) const’:
+/home/tom/Desktop/Vst/Plugin-OneshotMaker/plugin-vst3/Source/OnnxAudioEngine.cpp:743:80: warning: conversion to ‘unsigned int’ from ‘int’ may change the sign of the result [-Wsign-conversion]
+  743 |     uint32_t seed = static_cast<uint32_t>(variationSeed * 2654435761u + params.durationMs * 509u + 0xBA55u);
+      |                                                                         ~~~~~~~^~~~~~~~~~
+[ 43%] Building CXX object CMakeFiles/OneShotForge.dir/Source/FeedbackStore.cpp.o
+gmake[2]: *** [CMakeFiles/OneShotForge.dir/build.make:79: CMakeFiles/OneShotForge.dir/Source/PluginProcessor.cpp.o] Error 1
+gmake[2]: *** Waiting for unfinished jobs....
+gmake[2]: *** [CMakeFiles/OneShotForge.dir/build.make:93: CMakeFiles/OneShotForge.dir/Source/PluginEditor.cpp.o] Error 1
+gmake[1]: *** [CMakeFiles/Makefile2:218: CMakeFiles/OneShotForge.dir/all] Error 2
+gmake[1]: *** Waiting for unfinished jobs....
+[ 44%] Linking CXX executable OneShotForgeTests_artefacts/Release/OneShotForgeTests
+[ 51%] Built target OneShotForgeTests
+gmake: *** [Makefile:146: all] Error 2

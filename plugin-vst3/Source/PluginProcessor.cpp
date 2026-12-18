@@ -549,22 +549,22 @@ bool OneShotForgeAudioProcessor::canRedo() const
 void OneShotForgeAudioProcessor::applyXyMacro(const KickDspParams& baseParams, float normX, float normY)
 {
     const KickDspParams current = readDspParamsFromApvts();
-    const float dx = (juce::jlimit(0.0f, 1.0f, normX) - 0.5f) * 2.0f; // -1 (Sombre) .. +1 (Brillant)
-    const float dy = (juce::jlimit(0.0f, 1.0f, normY) - 0.5f) * 2.0f; // -1 (Sec) .. +1 (Long)
+    const double dx = static_cast<double>(juce::jlimit(0.0f, 1.0f, normX) - 0.5f) * 2.0; // -1 (Sombre) .. +1 (Brillant)
+    const double dy = static_cast<double>(juce::jlimit(0.0f, 1.0f, normY) - 0.5f) * 2.0; // -1 (Sec) .. +1 (Long)
 
     KickDspParams next = current;
     if (!isParamLocked(8))
-        next.lowpassCutoffHz = juce::jlimit(280.0f, 10000.0f, std::round((baseParams.lowpassCutoffHz * std::pow(2.4f, dx)) / 20.0f) * 20.0f);
+        next.lowpassCutoffHz = juce::jlimit(280.0, 10000.0, std::round((baseParams.lowpassCutoffHz * std::pow(2.4, dx)) / 20.0) * 20.0);
     if (!isParamLocked(5))
-        next.transientToneHz = juce::jlimit(650.0f, 6500.0f, std::round((baseParams.transientToneHz + dx * 1800.0f) / 50.0f) * 50.0f);
+        next.transientToneHz = juce::jlimit(650.0, 6500.0, std::round((baseParams.transientToneHz + dx * 1800.0) / 50.0) * 50.0);
     if (!isParamLocked(6))
-        next.driveAmount = juce::jlimit(0.0f, 1.0f, baseParams.driveAmount + dx * 0.25f);
+        next.driveAmount = juce::jlimit(0.0, 1.0, baseParams.driveAmount + dx * 0.25);
     if (!isParamLocked(3))
-        next.bodyDecayMs = juce::jlimit(90, 1150, juce::roundToInt(static_cast<float>(baseParams.bodyDecayMs) * std::pow(1.9f, dy)));
+        next.bodyDecayMs = juce::jlimit(90, 1150, juce::roundToInt(static_cast<double>(baseParams.bodyDecayMs) * std::pow(1.9, dy)));
     if (!isParamLocked(2))
-        next.pitchDecayMs = juce::jlimit(14, 160, baseParams.pitchDecayMs + juce::roundToInt(dy * 35.0f));
+        next.pitchDecayMs = juce::jlimit(14, 160, baseParams.pitchDecayMs + juce::roundToInt(dy * 35.0));
     if (!isParamLocked(7))
-        next.subHarmonicBoost = juce::jlimit(0.0f, 1.0f, baseParams.subHarmonicBoost + dy * 0.22f);
+        next.subHarmonicBoost = juce::jlimit(0.0, 1.0, baseParams.subHarmonicBoost + dy * 0.22);
 
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);

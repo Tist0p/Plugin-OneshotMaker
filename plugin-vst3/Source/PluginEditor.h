@@ -41,7 +41,7 @@ private:
 };
 
 // Heavy-duty recessed analog vertical slide switch (Pro / Style — fixed width, zero layout shift!)
-class VerticalModeToggleButton : public juce::Component
+class VerticalModeToggleButton : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit VerticalModeToggleButton(std::function<void(bool)> onToggled)
@@ -152,7 +152,7 @@ private:
 // 4-position rotary selector knob for Tail Shape with HARD mechanical end stops
 // Top-arc order (clockwise): Tight (0, -124°) -> Round (1, -38°) -> Boomy (2, +38°) -> Gated (3, +124°)
 // Cannot wrap underneath between Tight and Gated!
-class TailRotaryKnob : public juce::Component
+class TailRotaryKnob : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit TailRotaryKnob(std::function<void(int)> onShapeSelected)
@@ -397,7 +397,7 @@ private:
 };
 
 // Tiny analog padlock Lock button placed strictly beside each fader label and Tail knob
-class LockPadlockButton : public juce::Component
+class LockPadlockButton : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit LockPadlockButton(std::function<void(bool)> onToggled)
@@ -474,7 +474,7 @@ private:
 };
 
 // 2D Macro XY Pad (Sombre <-> Brillant / Sec <-> Long), default center (0.5, 0.5)
-class MacroXyPad : public juce::Component
+class MacroXyPad : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     MacroXyPad(std::function<void(float, float, bool)> onChange, std::function<void()> onReset)
