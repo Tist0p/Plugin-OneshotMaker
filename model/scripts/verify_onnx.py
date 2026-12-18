@@ -26,6 +26,7 @@ def main() -> None:
     parser.add_argument("--text-onnx", type=Path, default=Path("exported/oneshot_text_encoder_int8.onnx"))
     parser.add_argument("--prompt", type=str, default="Kick 909 techno warehouse rumble sec et compresse")
     parser.add_argument("--genre", type=str, default="Techno")
+    parser.add_argument("--sound-type", type=str, default="kick")
     parser.add_argument("--duration-ms", type=int, default=380)
     parser.add_argument("--sub-hz", type=float, default=49.0)
     parser.add_argument("--out-wav", type=Path, default=Path("exported/test_preview.wav"))
@@ -52,7 +53,12 @@ def main() -> None:
     z1 = rng.standard_normal((1, 64), dtype=np.float32)
     z2 = rng.standard_normal((1, 64), dtype=np.float32)
     cond = encode_prompt_conditioning(
-        args.prompt, args.genre, args.duration_ms, args.sub_hz, text_embedding=text_emb
+        args.prompt,
+        args.genre,
+        args.duration_ms,
+        args.sub_hz,
+        text_embedding=text_emb,
+        sound_type=args.sound_type,
     )[None, :]
 
     t0 = time.perf_counter()

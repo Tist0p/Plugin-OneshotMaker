@@ -7,6 +7,7 @@ Export des modèles PyTorch vers ONNX + quantification dynamique INT8 :
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import torch
 from onnxruntime.quantization import QuantType, quantize_dynamic
@@ -69,7 +70,21 @@ def export_audio_generator(ckpt_path: Path, out_dir: Path, arch_override: str = 
         model_output=str(int8_path),
         weight_type=QuantType.QInt8,
     )
-    print(f"Export ONNX audio ({arch}) terminé : {int8_path}")
+    supported_types = model_cfg.get("supported_sound_types", [0])
+    if not isinstance(supported_types, list) or not supported_types:
+        supported_types = [0]
+    supported_types = sorted({int(t) for t in supported_types})
+    multi_instrument = bool(model_cfg.get("multi_instrument", len(supported_types) > 1 or any(t != 0 for t in supported_types)))
+
+    meta_path = out_dir / "oneshot_model_meta.json"
+    meta_payload = {
+        "arch": arch,
+        "multi_instrument": multi_instrument,
+        "supported_sound_types": supported_types,
+    }
+    meta_path.write_text(json.dumps(meta_payload, indent=2) + "\n", encoding="utf-8")
+    print(f"Export ONNX audio ({arch}, multi={multi_instrument}, types={supported_types}) terminé : {int8_path}")
+    print(f"Métadonnées écrites : {meta_path}")
     return int8_path
 
 

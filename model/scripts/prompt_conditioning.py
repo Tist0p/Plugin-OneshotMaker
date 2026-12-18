@@ -6,9 +6,9 @@ Produit un vecteur float32 de dimension 128 :
   [1]      : sub_hz_norm   ((sub_hz - 30.0) / 60.0, ou 0.333 si libre)
   [2..10]  : one-hot genre (9 genres)
   [11..34] : 24 indicateurs de mots-clés acoustiques historiques (FR/EN)
-  [35..40] : encodage one-hot V.1 soundType (0 = Kick V.0 tout à zéro ;
-             35 = Snare [1], 36 = Hi-Hat [2], 37 = OpenHat [6], 38 = Tom [7] ;
-             39..40 réservés V.2)
+  [35..40] : encodage one-hot V.1/V.2 soundType (0 = Kick V.0 tout à zéro ;
+             35 = Snare [1], 36 = Hi-Hat [2], 37 = OpenHat [6], 38 = Tom [7],
+             39 = Bass [5] ; 40 réservé Synth/Vocal V.2)
   [41..63] : 23 indicateurs de mots-clés acoustiques enrichis (matériel, texture, dynamique)
   [64..127]: embedding texte sémantique 64-D normalisé L2 (encodeur ONNX ou repli déterministe)
 """
@@ -235,9 +235,9 @@ def encode_prompt_conditioning(
         if any(word in norm_prompt for word in synonyms):
             vec[11 + k_idx] = 1.0
 
-    # [35..40] encodage V.1 soundType (0.0 en V.0 Kick pour rétrocompatibilité)
+    # [35..40] encodage V.1/V.2 soundType (0.0 en V.0 Kick pour rétrocompatibilité)
     sound_type_id = parse_sound_type_id(sound_type)
-    sound_type_slots = {1: 35, 2: 36, 6: 37, 7: 38}
+    sound_type_slots = {1: 35, 2: 36, 5: 39, 6: 37, 7: 38}
     if sound_type_id in sound_type_slots:
         vec[sound_type_slots[sound_type_id]] = 1.0
 

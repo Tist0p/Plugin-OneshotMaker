@@ -39,6 +39,82 @@ private:
     bool dragTriggered = false;
 };
 
+class VerticalModeToggleButton : public juce::Component
+{
+public:
+    explicit VerticalModeToggleButton(std::function<void(bool)> onToggled)
+        : toggleCallback(std::move(onToggled))
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip("Basculer entre termes techniques (Pro) et controles contextuels (Style)");
+    }
+
+    void setStyleMode(bool isStyle)
+    {
+        if (styleMode != isStyle)
+        {
+            styleMode = isStyle;
+            repaint();
+        }
+    }
+
+    bool isStyleMode() const noexcept { return styleMode; }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto bounds = getLocalBounds().toFloat();
+        const float labelH = 13.0f;
+        const float pillW = 16.0f;
+        const float pillH = juce::jmax(22.0f, bounds.getHeight() - labelH - 3.0f);
+        const float pillX = (bounds.getWidth() - pillW) * 0.5f;
+        const float pillY = 1.0f;
+        const juce::Rectangle<float> pill(pillX, pillY, pillW, pillH);
+
+        const juce::Colour orange { 0xffff8c24 };
+        const juce::Colour dark   { 0xff111419 };
+
+        if (styleMode)
+        {
+            g.setColour(orange);
+            g.fillRoundedRectangle(pill, pillW * 0.5f);
+            g.setColour(juce::Colours::white.withAlpha(0.28f));
+            g.drawRoundedRectangle(pill.reduced(0.5f), pillW * 0.5f, 1.0f);
+        }
+        else
+        {
+            g.setColour(dark);
+            g.fillRoundedRectangle(pill, pillW * 0.5f);
+            g.setColour(orange.withAlpha(0.92f));
+            g.drawRoundedRectangle(pill.reduced(0.75f), pillW * 0.5f, 1.5f);
+        }
+
+        const float thumbSize = pillW - 5.0f;
+        const float thumbX = pillX + (pillW - thumbSize) * 0.5f;
+        const float thumbY = styleMode ? (pill.getBottom() - thumbSize - 2.5f) : (pill.getY() + 2.5f);
+        g.setColour(styleMode ? dark : orange);
+        g.fillEllipse(thumbX, thumbY, thumbSize, thumbSize);
+
+        g.setColour(orange);
+        g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+        g.drawText(styleMode ? "Style" : "Pro",
+                   juce::Rectangle<float>(0.0f, pill.getBottom() + 2.0f, bounds.getWidth(), labelH),
+                   juce::Justification::centred,
+                   false);
+    }
+
+    void mouseDown(const juce::MouseEvent&) override
+    {
+        styleMode = !styleMode;
+        repaint();
+        if (toggleCallback)
+            toggleCallback(styleMode);
+    }
+
+private:
+    std::function<void(bool)> toggleCallback;
+    bool styleMode = false;
+};
+
 class StarRatingBar : public juce::Component
 {
 public:
@@ -166,6 +242,7 @@ private:
     void timerCallback() override;
 
     void updateSoundTypeDropdown();
+    void updateDspControlLabels();
     void applyRandomPrompt();
     void refreshOscilloscope();
     void refreshHistoryComboBox();
@@ -179,6 +256,7 @@ private:
     StudioLookAndFeel studioLookAndFeel;
 
     // Top bar
+    VerticalModeToggleButton uiModeToggle;
     juce::Label brandLabel;
     juce::TextButton drumsTabButton { "Drums" };
     juce::TextButton melodicTabButton { "Melodies" };
@@ -242,6 +320,7 @@ private:
     bool updatingFromKeyLock = false;
     bool updatingHistoryBox = false;
     bool updatingSoundTypeUi = false;
+    bool simpleStyleMode = false;
     uint64_t lastSyncedHistoryRevision = 0;
     uint64_t randomPromptCounter = 1;
 

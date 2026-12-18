@@ -872,4 +872,31 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
         adaptees au soundType actif dans PromptConditioner / localPromptEngine).
   - Tests EngineTests.cpp : ajout du test #10 (Random prompts, diversite variationSeed,
     extinction courte Hi-Hat ferme).
+[2026-12-18 - Etape 20] Bouton vertical Pro/Style contextuel, IA ONNX multi-instruments (Point 5) & Bass (V.2) :
+  - UI VST3 (PluginEditor.h/.cpp) & Web (ui/src/App.tsx, ParameterRack.tsx) :
+      * Ajout du bouton vertical allonge orange tout en haut a gauche avant Drums et Melodies
+        avec libelle en dessous ("Pro" / "Style"). Reste/devient orange pour activer et revenir.
+      * Bascule dynamique des 10 labels DSP entre termes techniques (Pro) et micro-controles
+        de style de jeu contextuels selon l'instrument (Kick, Snare, Hi-Hat/OpenHat, Tom, Bass).
+  - Pipeline IA Multi-Instruments (model/scripts/ + train_ai.sh) :
+      * prompt_conditioning.py : ajout du slot vec[39] pour Bass (soundType == 5).
+      * generate_synthetic_seed_dataset.py : extension a 6 instruments equilibres
+        (kick, snare, hihat, openhat, tom, bass ; 600 samples par defaut).
+      * train_kick_model.py & export_onnx.py : sauvegarde de model_cfg.multi_instrument /
+        supported_sound_types et emission de exported/oneshot_model_meta.json.
+      * verify_onnx.py : ajout de --sound-type.
+      * train_ai.sh : generation auto du seed multi-instruments si absent ou kick-only,
+        verification kick/snare/bass et copie de oneshot_model_meta.json vers
+        ~/Documents/OneShotForge/models/.
+      * OnnxAudioEngine.h/.cpp : lecture de oneshot_model_meta.json (retro-compatible
+        avec les anciens modeles kick-only), supportsSoundType(), conditionnement soundType
+        dans runOnnxInference() et applyNonKickOnnxPostDsp() pour les non-kicks.
+  - Premiere feature V.2 - Bass (soundType == 5 dans l'onglet Melodies) :
+      * C++ & Web : calibration prompt (analog/808, acid 303, reese detuned, fm growl, pluck),
+        prefixe bass_, pool Random dedie, synthese physique SVF 12 dB/oct resonante
+        + suivi MIDI du pitch dans PluginProcessor::processBlock() (transposition Piano Roll
+        active uniquement pour Bass, Drums figes).
+      * Synth & Vocal restent affiches en V.2 desactives.
+  - Tests EngineTests.cpp : ajout du test #11 (slot 39, calibration Bass, random prompt,
+    synthese SVF, diversite seed, garde supportsSoundType).
 ================================================================================

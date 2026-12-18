@@ -120,6 +120,7 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     // 1. Déclenchement manuel depuis l'UI (bouton Écouter / clic oscilloscope)
     if (manualTriggerRequested.exchange(false))
     {
+        lastMidiNote.store(-1);
         playheadPos = 0.0;
         isPlayingSample = true;
     }
@@ -127,8 +128,10 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     // 2. Déclenchement MIDI (Channel Rack / Piano Roll FL Studio)
     for (const auto metadata : midiMessages)
     {
-        if (metadata.getMessage().isNoteOn())
+        const auto msg = metadata.getMessage();
+        if (msg.isNoteOn())
         {
+            lastMidiNote.store(msg.getNoteNumber());
             playheadPos = 0.0;
             isPlayingSample = true;
         }
@@ -163,7 +166,15 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
 
     const int totalSampleLen = localBuf->getNumSamples();
     const int channels = juce::jmin(buffer.getNumChannels(), localBuf->getNumChannels());
-    const double playbackStep = 44100.0 / currentSampleRate;
+    double playbackStep = 44100.0 / currentSampleRate;
+    const int midiNote = lastMidiNote.load();
+    if (activeSoundType.load() == 5 && midiNote >= 0)
+    {
+        const int keyIdx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
+        const int refNote = (keyIdx > 0) ? (23 + keyIdx) : 36; // C1=24..C2=36
+        const int semis = juce::jlimit(-24, 24, midiNote - refNote);
+        playbackStep *= std::pow(2.0, static_cast<double>(semis) / 12.0);
+    }
 
     for (int i = 0; i < numOutSamples; ++i)
     {
@@ -269,7 +280,8 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
         if (myJobId != jobSequenceId.load())
             return;
         auto parsed = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex, soundType);
-        auto result = onnxEngine.renderFromDspParams(prompt, genre, parsed, soundType == 0, varSeed, soundType);
+        const bool tryOnnx = onnxEngine.supportsSoundType(soundType);
+        auto result = onnxEngine.renderFromDspParams(prompt, genre, parsed, tryOnnx, varSeed, soundType);
 
         if (myJobId == jobSequenceId.load())
         {
@@ -307,8 +319,8 @@ void OneShotForgeAudioProcessor::requestRenderFromCurrentDsp()
     workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, promptCopy, genre, dsp, soundType, baselineCopy, rawCopy = std::move(rawCopy)]() {
         if (myJobId != jobSequenceId.load())
             return;
-        auto result = soundType == 0 && !rawCopy.empty()
-            ? onnxEngine.reprocessRawMonoWithDsp(rawCopy, dsp)
+        auto result = (!rawCopy.empty() && onnxEngine.supportsSoundType(soundType))
+            ? onnxEngine.reprocessRawMonoWithDsp(rawCopy, dsp, soundType)
             : onnxEngine.renderFromDspParams(promptCopy, genre, dsp, false, 0, soundType);
 
         if (myJobId == jobSequenceId.load())

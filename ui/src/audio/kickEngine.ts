@@ -1,5 +1,4 @@
-import type { KickDspParams } from "../types/plugin";
-import type { DrumSoundType } from "../types/plugin";
+import type { KickDspParams, SoundType } from "../types/plugin";
 
 const SAMPLE_RATE = 44100;
 
@@ -11,9 +10,9 @@ export interface RenderedKickResult {
   durationSec: number;
 }
 
-/** Local procedural one-shot renderer for the V1 non-kick percussion set (Snare, Hi-Hat, OpenHat, Tom). */
+/** Local procedural one-shot renderer for non-kick drums (Snare, Hi-Hat, OpenHat, Tom) and V2 Bass. */
 export async function renderPercussionOneShot(
-  type: Exclude<DrumSoundType, "kick">,
+  type: Exclude<SoundType, "kick" | "synth" | "vocal">,
   params: KickDspParams,
   variationSeed = 0
 ): Promise<RenderedKickResult> {
@@ -281,6 +280,101 @@ export async function renderPercussionOneShot(
     masterLpf.connect(offline.destination);
     metalSrc.start(0);
     bronzeSrc.start(0);
+  } else if (type === "bass") {
+    // V.2 Bass synthesizer (Analog/808, Acid 303, Reese Detuned, FM Growl) with resonant SVF filter envelope
+    const rawBass = new Float32Array(length);
+    const rootHz = Math.max(32, Math.min(98, params.endFreqHz));
+    const startHz = Math.max(rootHz, Math.min(260, params.startFreqHz * 0.75 * (1 + 0.02 * vA)));
+    const pitchTau = Math.max(0.004, Math.min(0.065, params.pitchDecayMs / 1000 / 3.0));
+    const toneHz = params.transientToneHz;
+    const isAcid = toneHz >= 1700 && toneHz < 2900;
+    const isReese = toneHz >= 2900 && toneHz < 4400;
+    const isFm = toneHz >= 4400;
+
+    const baseCutoff = Math.max(85, Math.min(4200, params.lowpassCutoffHz * 0.55));
+    const peakCutoff = Math.max(baseCutoff, Math.min(9200, baseCutoff + clickGain * (isAcid ? 4200 : 2800)));
+    const filterTau = Math.max(0.028, Math.min(0.36, bodySec * (isAcid ? 0.38 : 0.3) * (1 + 0.06 * vB)));
+    const reso = Math.max(0.08, Math.min(0.8, (isAcid ? 0.42 : 0.14) + (params.punchBoostDb / 9) * 0.32));
+    const detune = isReese ? 0.009 + 0.007 * (0.5 + 0.5 * vA) + harmLevel * 0.008 : 0;
+
+    let phase = 0;
+    let phaseL = 0;
+    let phaseR = 0;
+    let lp1 = 0;
+    let lp2 = 0;
+
+    for (let i = 0; i < length; i++) {
+      const t = i / SAMPLE_RATE;
+      const instHz = rootHz + (startHz - rootHz) * Math.exp(-t / pitchTau);
+      const inc = (2 * Math.PI * instHz) / SAMPLE_RATE;
+      phase += inc;
+
+      const subSine = Math.sin(phase);
+      let osc = 0;
+      if (isReese) {
+        phaseL += inc * (1 - detune);
+        phaseR += inc * (1 + detune);
+        const sawL = 2 * ((phaseL / (2 * Math.PI)) % 1) - 1;
+        const sawR = 2 * ((phaseR / (2 * Math.PI)) % 1) - 1;
+        osc = 0.58 * subSine + (0.34 + 0.36 * harmLevel) * 0.5 * (sawL + sawR);
+      } else if (isAcid) {
+        const saw = 2 * ((phase / (2 * Math.PI)) % 1) - 1;
+        osc = 0.36 * subSine + (0.64 + 0.22 * harmLevel) * saw;
+      } else if (isFm) {
+        const modIndex = (1.1 + harmLevel * 2.2) * (0.45 + 0.55 * Math.exp(-t / (bodySec * 0.42)));
+        osc = 0.5 * subSine + 0.58 * Math.sin(phase + modIndex * Math.sin(phase * 2)) + Math.sin(phase * 3) * (0.14 * harmLevel);
+      } else {
+        const saw = 2 * ((phase / (2 * Math.PI)) % 1) - 1;
+        const tri = 2 * Math.abs(saw) - 1;
+        osc = 0.76 * subSine + 0.28 * harmLevel * tri + 0.18 * harmLevel * saw + 0.16 * harmLevel * Math.sin(phase * 2 + 0.12);
+      }
+
+      const cutHz = baseCutoff + (peakCutoff - baseCutoff) * Math.exp(-t / filterTau);
+      const f = Math.max(0.01, Math.min(0.72, 2 * Math.sin((Math.PI * Math.min(cutHz, SAMPLE_RATE * 0.28)) / SAMPLE_RATE)));
+      const q = Math.max(0.18, 1 - reso * 0.84);
+      const hp = osc - lp2 - q * (lp1 - lp2);
+      lp1 += f * hp;
+      lp2 += f * lp1;
+
+      const progress = t / Math.max(0.05, bodySec);
+      let ampEnv = 1;
+      if (params.tailShape === "tight") {
+        ampEnv = Math.exp(-t / (bodySec * 0.52));
+      } else if (params.tailShape === "round") {
+        ampEnv = progress < 0.28 ? 1 : Math.exp(-(t - 0.28 * bodySec) / (bodySec * 0.55));
+      } else if (params.tailShape === "boomy") {
+        ampEnv = progress < 0.48 ? 1 : Math.exp(-(t - 0.48 * bodySec) / (bodySec * 0.85));
+      } else {
+        ampEnv = t < bodySec * 0.9 ? 1 - 0.15 * progress : 0.85 * Math.exp(-(t - bodySec * 0.9) / 0.008);
+      }
+      const attack = t < 0.0025 ? t / 0.0025 : 1;
+      rawBass[i] = lp2 * ampEnv * attack;
+    }
+
+    const bassBuf = offline.createBuffer(1, length, SAMPLE_RATE);
+    bassBuf.copyToChannel(rawBass, 0);
+    const bassSrc = offline.createBufferSource();
+    bassSrc.buffer = bassBuf;
+
+    const shaper = offline.createWaveShaper();
+    shaper.curve = createSaturationCurve(drive * 0.82);
+    shaper.oversample = "4x";
+
+    const subBodyEq = offline.createBiquadFilter();
+    subBodyEq.type = "peaking";
+    subBodyEq.frequency.value = Math.max(50, Math.min(120, rootHz * 1.5));
+    subBodyEq.Q.value = 1.1;
+    subBodyEq.gain.value = Math.max(0, Math.min(9, params.punchBoostDb * 0.6));
+
+    const dcHpf = offline.createBiquadFilter();
+    dcHpf.type = "highpass";
+    dcHpf.frequency.value = 26;
+
+    bassSrc.connect(shaper);
+    shaper.connect(subBodyEq);
+    subBodyEq.connect(dcHpf);
+    dcHpf.connect(offline.destination);
+    bassSrc.start(0);
   } else {
     // Acoustic Tom: circular Bessel membrane modes + wooden shell + mallet strike
     const rawBody = new Float32Array(length);

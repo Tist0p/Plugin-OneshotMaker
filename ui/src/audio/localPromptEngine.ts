@@ -232,6 +232,18 @@ export function generateLocalKickParams(input: {
     subHarmonicBoost = 0.42;
     lowpassCutoffHz = clamp(lowpassCutoffHz * 1.8, 2100, 3800);
     tailShape = "tight";
+  } else if (soundType === "bass") {
+    startFreqHz = clamp(startFreqHz * 0.68, 110, 220);
+    endFreqHz = clamp(endFreqHz, 32.7, 65.41);
+    pitchDecayMs = 22;
+    bodyRatio = 0.78;
+    transientClickGain = 0.36;
+    transientToneHz = 1550;
+    driveAmount = clamp(driveAmount, 0.14, 0.5);
+    subHarmonicBoost = 0.62;
+    lowpassCutoffHz = clamp(lowpassCutoffHz * 0.95, 480, 2600);
+    punchBoostDb = clamp(punchBoostDb, 2.0, 6.0);
+    tailShape = "round";
   }
 
   let bodyDecayMs = Math.round(targetDuration * bodyRatio);
@@ -239,6 +251,7 @@ export function generateLocalKickParams(input: {
   const isHiHatClosed = soundType === "hihat";
   const isCymbal = soundType === "hihat" || soundType === "openhat";
   const isTom = soundType === "tom";
+  const isBass = soundType === "bass";
 
   const detectedCues: string[] = [];
 
@@ -360,6 +373,41 @@ export function generateLocalKickParams(input: {
     transientToneHz = clamp(transientToneHz + 450, 650, 6500);
     detectedCues.push("brillance ouverte");
   }
+  if (isBass) {
+    if (hasAny(text, ["reese", "detune", "unison", "wide", "epais"])) {
+      transientToneHz = clamp(3400, 2800, 4200);
+      subHarmonicBoost = Math.max(subHarmonicBoost, 0.72);
+      driveAmount = clamp(Math.max(driveAmount, 0.42), 0.28, 0.78);
+      lowpassCutoffHz = clamp(lowpassCutoffHz, 750, 2200);
+      detectedCues.push("basse reese detuned");
+    }
+    if (hasAny(text, ["acid", "acide", "303", "reso", "resonant", "squelch"])) {
+      transientToneHz = clamp(2300, 1900, 2700);
+      transientClickGain = Math.max(transientClickGain, 0.78);
+      punchBoostDb = clamp(punchBoostDb + 2.8, 5.5, 9.0);
+      lowpassCutoffHz = clamp(Math.max(lowpassCutoffHz, 1750), 900, 3600);
+      driveAmount = clamp(Math.max(driveAmount, 0.48), 0.32, 0.85);
+      detectedCues.push("filtre acid 303");
+    }
+    if (hasAny(text, ["fm", "growl", "gronde", "metallique", "metal", "wobble"])) {
+      transientToneHz = clamp(5200, 4600, 6500);
+      driveAmount = clamp(Math.max(driveAmount, 0.62), 0.45, 0.92);
+      transientClickGain = Math.max(transientClickGain, 0.62);
+      lowpassCutoffHz = clamp(Math.max(lowpassCutoffHz, 2200), 1400, 4800);
+      detectedCues.push("growl FM");
+    }
+    if (hasAny(text, ["pluck", "staccato", "slap", "funk", "rebond"])) {
+      bodyDecayMs = Math.round(targetDuration * 0.34);
+      transientClickGain = Math.max(transientClickGain, 0.74);
+      tailShape = "tight";
+      detectedCues.push("basse pluck nerveuse");
+    }
+    if (hasAny(text, ["moog", "analogique", "analog", "ronde", "rond", "warm", "chaud", "808"])) {
+      transientToneHz = clamp(transientToneHz, 650, 1450);
+      subHarmonicBoost = Math.max(subHarmonicBoost, 0.7);
+      detectedCues.push("sub analogique rond");
+    }
+  }
 
   // 5. Explicit Hz extraction from prompt (e.g. "50Hz", "48 Hz", "43.65Hz") if key is free
   const hzMatch = text.match(/(\d{2}(?:[.,]\d{1,2})?)\s*hz/);
@@ -478,6 +526,13 @@ export function generateRandomPrompt(soundType: SoundType): string {
     const attacks = ["frappe de mailloche boisée", "attaque nette de peau", "click modéré et chaud", "transitoire acoustique punchy"];
     const tails = ["résonance naturelle du fût", "peau détendue chaude", "chute propre sans sub artificiel", "timbre live"];
     return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(attacks)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "bass") {
+    const bases = ["Bass", "Sub bass", "Basse reese", "Bass acid 303", "Bass pluck", "Bass FM"];
+    const bodies = ["profonde et ronde", "grasse detuned", "nerveuse et punchy", "sombre et dense", "808 tenue longue", "growl agressif"];
+    const filters = ["filtre résonant mordant", "lowpass chaud analogique", "ouverture dynamique", "médiums creusés propres", "harmoniques riches"];
+    const tails = ["sub verrouillé stable", "glide léger à l'attaque", "extinction nette staccato", "sustain club puissant"];
+    return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(filters)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
   }
 
   const bases = ["Kick", "Kick studio", "Gros kick", "Kick club"];

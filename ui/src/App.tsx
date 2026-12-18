@@ -37,10 +37,12 @@ const DRUM_OPTIONS: { value: DrumSoundType; label: string; available: boolean }[
   { value: "tom", label: "Tom", available: true },
 ];
 
+const STYLE_MODE_STORAGE_KEY = "oneshot_forge_style_mode_v1";
+
 const MELODIC_OPTIONS: { value: MelodicSoundType; label: string; available: boolean }[] = [
+  { value: "bass", label: "Bass", available: true },
   { value: "synth", label: "Synth (V.2)", available: false },
   { value: "vocal", label: "Vocal (V.2)", available: false },
-  { value: "bass", label: "Bass (V.2)", available: false },
 ];
 
 const DEFAULT_INITIAL_PROMPT =
@@ -84,6 +86,13 @@ export default function App() {
   const [lockedKeyId, setLockedKeyId] = useState<string>("free");
   const [durationMs, setDurationMs] = useState<number>(360);
   const [prompt, setPrompt] = useState<string>(DEFAULT_INITIAL_PROMPT);
+  const [simpleStyleMode, setSimpleStyleMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STYLE_MODE_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
 
   // Synthesis & local AI state
   const [aiBaseParams, setAiBaseParams] = useState<KickDspParams>(INITIAL_PARAMS);
@@ -117,7 +126,16 @@ export default function App() {
 
   const isKickMode = category === "drums" && soundType === "kick";
   const isV1Percussion = category === "drums" && soundType !== "kick";
-  const canGenerate = isKickMode || isV1Percussion;
+  const isBassMode = category === "melodic" && soundType === "bass";
+  const canGenerate = isKickMode || isV1Percussion || isBassMode;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STYLE_MODE_STORAGE_KEY, simpleStyleMode ? "1" : "0");
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [simpleStyleMode]);
 
   // Sync localStorage
   useEffect(() => {
@@ -135,14 +153,18 @@ export default function App() {
     }
   }, [params.lockedKeyId, lockedKeyId]);
 
-  // Re-render audio & pre-build temporary WAV URL whenever DSP params or V1 drum soundType change
+  // Re-render audio & pre-build temporary WAV URL whenever DSP params or supported soundType change
   useEffect(() => {
     let cancelled = false;
-    if (category !== "drums") return;
+    if (category !== "drums" && soundType !== "bass") return;
     const renderPromise =
       soundType === "kick"
         ? renderKickOneShot(params, renderSeed)
-        : renderPercussionOneShot(soundType as Exclude<DrumSoundType, "kick">, params, renderSeed);
+        : renderPercussionOneShot(
+            soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+            params,
+            renderSeed
+          );
 
     renderPromise
       .then((res) => {
@@ -249,7 +271,7 @@ export default function App() {
     if (nextCat === "drums") {
       setSoundType("kick");
     } else {
-      setSoundType("synth");
+      setSoundType("bass");
     }
   };
 
@@ -280,7 +302,7 @@ export default function App() {
   };
 
   const handleRandomPrompt = () => {
-    const targetType: SoundType = category === "drums" ? soundType : "kick";
+    const targetType: SoundType = category === "drums" || soundType === "bass" ? soundType : "kick";
     setPrompt(generateRandomPrompt(targetType));
   };
 
@@ -314,7 +336,11 @@ export default function App() {
 
       const rendered = isKickMode
         ? await renderKickOneShot(generatedParams, nextSeed)
-        : await renderPercussionOneShot(soundType as Exclude<DrumSoundType, "kick">, generatedParams, nextSeed);
+        : await renderPercussionOneShot(
+            soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+            generatedParams,
+            nextSeed
+          );
       audioBufferRef.current = rendered.audioBuffer;
       setAudioBuffer(rendered.audioBuffer);
       setWaveform(rendered.waveform);
@@ -404,9 +430,12 @@ export default function App() {
   const handlePlaySample = async (sample: GeneratedSample) => {
     handleLoadSample(sample);
     const rendered =
-      sample.soundType === "kick" || sample.category !== "drums"
+      sample.soundType === "kick" || (sample.category !== "drums" && sample.soundType !== "bass")
         ? await renderKickOneShot(sample.params)
-        : await renderPercussionOneShot(sample.soundType as Exclude<DrumSoundType, "kick">, sample.params);
+        : await renderPercussionOneShot(
+            sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+            sample.params
+          );
     triggerSingleAudition(rendered.audioBuffer);
   };
 
@@ -445,10 +474,10 @@ export default function App() {
 
     try {
       const rendered =
-        sample.soundType === "kick" || sample.category !== "drums"
+        sample.soundType === "kick" || (sample.category !== "drums" && sample.soundType !== "bass")
           ? await renderKickOneShot(effectiveParams)
           : await renderPercussionOneShot(
-              sample.soundType as Exclude<DrumSoundType, "kick">,
+              sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
               effectiveParams
             );
 
@@ -518,6 +547,7 @@ export default function App() {
       kick: 0,
       snare: 1,
       hihat: 2,
+      bass: 5,
       openhat: 6,
       tom: 7,
     };
@@ -625,14 +655,45 @@ export default function App() {
           aria-label="Interface du Plugin VST One-Shot"
           className="bg-[#181B20] border border-white/10 rounded-xl overflow-hidden shadow-2xl"
         >
-          {/* Plugin Top Control Bar: Drums/Mélodies Tabs + Sound Type + Genre + Key Lock + Duration */}
-          <div className="px-6 py-4 bg-[#1D2128] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
-            {/* Category Tabs (Drums / Mélodies) */}
-            <div
-              role="tablist"
-              aria-label="Catégorie sonore"
-              className="flex items-center gap-1 p-1 bg-[#111419] border border-white/10 rounded-lg shrink-0"
-            >
+          {/* Plugin Top Control Bar: Vertical Style/Pro Toggle + Drums/Mélodies Tabs + Sound Type + Genre + Key Lock + Duration */}
+          <div className="px-6 py-3.5 bg-[#1D2128] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 shrink-0">
+              {/* Vertical elongated orange toggle at very top-left before Drums and Mélodies */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={simpleStyleMode}
+                aria-label={simpleStyleMode ? "Passer en mode technique Pro" : "Passer en mode Style de jeu"}
+                title={simpleStyleMode ? "Revenir aux termes techniques (Pro)" : "Afficher les contrôles Style de Jeu contextuels"}
+                onClick={() => setSimpleStyleMode((prev) => !prev)}
+                className="flex flex-col items-center justify-center gap-1 cursor-pointer group shrink-0"
+              >
+                <span
+                  className={`relative w-4 h-9 rounded-full transition-colors border ${
+                    simpleStyleMode
+                      ? "bg-[#FF8C24] border-[#FFB36B]"
+                      : "bg-[#111419] border-[#FF8C24]"
+                  }`}
+                >
+                  <span
+                    className={`absolute left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full transition-all ${
+                      simpleStyleMode
+                        ? "bottom-1 bg-[#111419]"
+                        : "top-1 bg-[#FF8C24]"
+                    }`}
+                  />
+                </span>
+                <span className="text-[10px] font-bold leading-none text-[#FF8C24] tracking-wide">
+                  {simpleStyleMode ? "Style" : "Pro"}
+                </span>
+              </button>
+
+              {/* Category Tabs (Drums / Mélodies) */}
+              <div
+                role="tablist"
+                aria-label="Catégorie sonore"
+                className="flex items-center gap-1 p-1 bg-[#111419] border border-white/10 rounded-lg shrink-0"
+              >
               <button
                 type="button"
                 role="tab"
@@ -659,6 +720,7 @@ export default function App() {
               >
                 Mélodies
               </button>
+            </div>
             </div>
 
             {/* Specific Sound Type + Musical Genre + Key Lock + Target Duration */}
@@ -761,21 +823,21 @@ export default function App() {
               <div className="bg-[#231D15] border border-[#FF8C24]/30 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="text-sm font-semibold text-[#FFB36B]">
-                    Module Mélodies réservé à la V.2
+                    Synth et Vocal réservés à la V.2
                   </h2>
                   <p className="text-xs text-[#D6C7B2] mt-1">
-                    La V.1 couvre l&apos;ensemble des percussions Drums (Kick, Snare, Hi-Hat, OpenHat, Tom). Le module {soundType.toUpperCase()} sera intégré en V.2.
+                    La Bass est déjà disponible dans Mélodies, et toutes les percussions Drums (Kick, Snare, Hi-Hat, OpenHat, Tom) sont actives. Le module {soundType.toUpperCase()} sera intégré ensuite.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
-                    setCategory("drums");
-                    setSoundType("kick");
+                    setCategory("melodic");
+                    setSoundType("bass");
                   }}
                   className="px-4 py-2 text-xs font-semibold bg-[#FF8C24] hover:bg-[#FFA048] text-[#111419] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Revenir aux Drums V.1
+                  Essayer la Bass
                 </button>
               </div>
             )}
@@ -1043,6 +1105,8 @@ export default function App() {
             <div id="dsp-rack">
               <ParameterRack
                 params={params}
+                soundType={soundType}
+                simpleStyleMode={simpleStyleMode}
                 onChange={setParams}
                 onResetToAi={() => setParams(aiBaseParams)}
                 hasAiDiff={hasAiDiff}

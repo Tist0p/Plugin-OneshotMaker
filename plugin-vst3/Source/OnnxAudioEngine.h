@@ -6,6 +6,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 struct KickGenerationRequestParams
 {
@@ -37,6 +38,8 @@ public:
     bool autoDiscoverDefaultModel();
     void unloadModel();
     bool isModelLoaded() const noexcept { return modelLoaded; }
+    bool isMultiInstrumentLoaded() const noexcept { return modelLoaded && multiInstrumentModel; }
+    bool supportsSoundType(int soundType) const noexcept;
     bool isTextEncoderLoaded() const noexcept { return textEncoderLoaded; }
     juce::String getLoadedModelName() const { return loadedModelName; }
     juce::String getLoadedTextEncoderName() const { return loadedTextEncoderName; }
@@ -64,7 +67,8 @@ public:
      * déjà générée, afin de préserver le timbre neural lors des réglages DSP en temps réel.
      */
     KickRenderResult reprocessRawMonoWithDsp(const std::vector<float>& rawOnnxMono,
-                                             const KickDspParams& dspParams) const;
+                                             const KickDspParams& dspParams,
+                                             int soundType = 0) const;
 
     juce::File writeTempWavForDragDrop(const juce::AudioBuffer<float>& buffer,
                                        const juce::String& baseName);
@@ -82,7 +86,9 @@ private:
     std::unique_ptr<Impl> pImpl;
 
     bool modelLoaded = false;
+    bool multiInstrumentModel = false;
     bool textEncoderLoaded = false;
+    std::vector<int> supportedSoundTypes;
     juce::String loadedModelName;
     juce::String loadedTextEncoderName;
     static constexpr double kSampleRate = 44100.0;
@@ -91,6 +97,7 @@ private:
                           const juce::String& genre,
                           const KickDspParams& dspParams,
                           uint64_t variationSeed,
+                          int soundType,
                           std::vector<float>& outMonoSamples,
                           std::vector<float>& outFullRawMono);
 
@@ -105,10 +112,15 @@ private:
                                  uint64_t seed, bool isOpen) const;
     void synthesizePhysicalTom(const KickDspParams& params, std::vector<float>& outMonoSamples,
                                uint64_t seed) const;
+    void synthesizePhysicalBass(const KickDspParams& params, std::vector<float>& outMonoSamples,
+                                uint64_t seed) const;
     void applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
                                       const KickDspParams& params,
                                       bool blendSubOnly,
                                       uint64_t variationSeed = 0) const;
+    void applyNonKickOnnxPostDsp(std::vector<float>& monoSamples,
+                                 const KickDspParams& params,
+                                 int soundType) const;
     KickRenderResult buildStereoResult(const std::vector<float>& mono,
                                        bool usedOnnx,
                                        const juce::String& statusMsg,

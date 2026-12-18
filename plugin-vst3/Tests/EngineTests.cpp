@@ -453,6 +453,46 @@ int main()
         assert(meanL1Diff(*t1.buffer, *t2.buffer) > 0.008);
     }
 
+    // 11. Test V.2 Bass (soundType == 5 : slot 39, synthese SVF multi-couleurs, random prompt, diversite)
+    {
+        const auto bassVec = PromptConditioner::encodeConditioningVector(
+            "bass reese sombre detuned techno", "Techno", 520, 41.20, nullptr, 5);
+        assert(bassVec[39] == 1.0f);
+        assert(bassVec[35] == 0.0f && bassVec[36] == 0.0f && bassVec[37] == 0.0f && bassVec[38] == 0.0f);
+
+        const auto bassDsp = PromptConditioner::parsePromptToDsp(
+            "bass acid 303 resonant mordante", "Techno", 480, 5, 5); // E1 = 41.20 Hz
+        assert(bassDsp.suggestedFilename.startsWith("bass_"));
+        assert(std::abs(bassDsp.endFreqHz - 41.20) < 0.01);
+
+        const auto r1 = PromptConditioner::generateRandomPrompt(5, 11);
+        const auto r2 = PromptConditioner::generateRandomPrompt(5, 22);
+        assert(r1.length() > 16 && r2.length() > 16 && r1 != r2);
+
+        OnnxAudioEngine engine;
+        const auto b1 = engine.renderFromDspParams("bass reese", "Drum & Bass", bassDsp, false, 10, 5);
+        const auto b2 = engine.renderFromDspParams("bass reese", "Drum & Bass", bassDsp, false, 20, 5);
+        assert(b1.buffer != nullptr && !b1.usedOnnxModel);
+        assert(b1.buffer->getNumChannels() == 2);
+        const int bn = b1.buffer->getNumSamples();
+        float maxAbs = 0.0f;
+        double diff = 0.0;
+        for (int i = 0; i < bn; ++i)
+        {
+            const float s1 = b1.buffer->getSample(0, i);
+            const float s2 = b2.buffer->getSample(0, i);
+            assert(std::isfinite(s1) && std::isfinite(s2));
+            maxAbs = std::max(maxAbs, std::abs(s1));
+            diff += std::abs(s1 - s2);
+        }
+        assert(maxAbs > 0.85f && maxAbs <= 0.97f);
+        assert(std::abs(b1.buffer->getSample(0, bn - 1)) < 0.01f);
+        assert((diff / std::max(1, bn)) > 0.005);
+
+        // Sans modele multi-instruments charge, supportsSoundType(5) doit rester false
+        assert(!engine.supportsSoundType(5));
+    }
+
     std::cout << "OneShotForge C++ EngineTests OK\n";
     return 0;
 }

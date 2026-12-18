@@ -1,8 +1,10 @@
 import React from "react";
-import type { KickDspParams, TailShape } from "../types/plugin";
+import type { KickDspParams, SoundType, TailShape } from "../types/plugin";
 
 interface ParameterRackProps {
   params: KickDspParams;
+  soundType: SoundType;
+  simpleStyleMode: boolean;
   onChange: (updated: KickDspParams) => void;
   onResetToAi: () => void;
   hasAiDiff: boolean;
@@ -70,12 +72,57 @@ const TAIL_SHAPES: { value: TailShape; label: string }[] = [
   { value: "gated", label: "Gated" },
 ];
 
+function getStyleLabels(soundType: SoundType): Record<keyof KickDspParams, string> | null {
+  if (soundType === "snare") {
+    return {
+      startFreqHz: "Tension", endFreqHz: "Corps", pitchDecayMs: "Snap", bodyDecayMs: "Ressort",
+      transientClickGain: "Baguette", transientToneHz: "Timbre", driveAmount: "Grain",
+      subHarmonicBoost: "Caisse", lowpassCutoffHz: "Brillance", punchBoostDb: "Punch",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "hihat" || soundType === "openhat") {
+    return {
+      startFreqHz: "Attaque", endFreqHz: "Hauteur", pitchDecayMs: "Morsure", bodyDecayMs: "Ouverture",
+      transientClickGain: "Baguette", transientToneHz: "Bronze", driveAmount: "Saturation",
+      subHarmonicBoost: "Cloche", lowpassCutoffHz: "Air", punchBoostDb: "Présence",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "tom") {
+    return {
+      startFreqHz: "Attaque", endFreqHz: "Note", pitchDecayMs: "Chute", bodyDecayMs: "Résonance",
+      transientClickGain: "Mailloche", transientToneHz: "Peau", driveAmount: "Chaleur",
+      subHarmonicBoost: "Fût", lowpassCutoffHz: "Ouverture", punchBoostDb: "Impact",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "bass") {
+    return {
+      startFreqHz: "Morsure", endFreqHz: "Note", pitchDecayMs: "Glide", bodyDecayMs: "Tenue",
+      transientClickGain: "Pluck", transientToneHz: "Caractère", driveAmount: "Drive",
+      subHarmonicBoost: "Sub", lowpassCutoffHz: "Brillance", punchBoostDb: "Coffre",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  return {
+    startFreqHz: "Attaque", endFreqHz: "Sub", pitchDecayMs: "Chute", bodyDecayMs: "Tenue",
+    transientClickGain: "Clac", transientToneHz: "Grain", driveAmount: "Chaleur",
+    subHarmonicBoost: "Rondeur", lowpassCutoffHz: "Ouverture", punchBoostDb: "Frappe",
+    lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+  };
+}
+
 export const ParameterRack: React.FC<ParameterRackProps> = ({
   params,
+  soundType,
+  simpleStyleMode,
   onChange,
   onResetToAi,
   hasAiDiff,
 }) => {
+  const styleLabels = simpleStyleMode ? getStyleLabels(soundType) : null;
+
   const handleNumericChange = (key: keyof KickDspParams, value: number) => {
     onChange({
       ...params,
@@ -85,14 +132,18 @@ export const ParameterRack: React.FC<ParameterRackProps> = ({
   };
 
   return (
-    <section aria-label="Réglages DSP du Kick">
+    <section aria-label="Réglages DSP">
       <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
         <div>
           <h2 className="text-base font-semibold text-[#E6E9EF]">
-            Synthèse DSP & Ajustements Temps Réel
+            {simpleStyleMode
+              ? `Style de Jeu & Micro-Contrôles (${soundType.toUpperCase()})`
+              : "Synthèse DSP & Ajustements Temps Réel"}
           </h2>
           <p className="text-xs text-[#9AA3B2] mt-0.5">
-            Affinez les paramètres extraits localement : chaque modification recalcule le sample instantanément.
+            {simpleStyleMode
+              ? "Mode simplifié contextuel adapté à l'instrument actif : chaque réglage agit sur la synthèse en temps réel."
+              : "Affinez les paramètres extraits localement : chaque modification recalcule le sample instantanément."}
           </p>
         </div>
 
@@ -141,9 +192,11 @@ export const ParameterRack: React.FC<ParameterRackProps> = ({
               <div className="flex items-baseline justify-between gap-2">
                 <label
                   htmlFor={`dsp-${s.key}`}
-                  className="text-xs font-medium text-[#B8C0CE] truncate"
+                  className={`text-xs font-medium truncate ${
+                    simpleStyleMode ? "text-[#FFB36B]" : "text-[#B8C0CE]"
+                  }`}
                 >
-                  {s.label}
+                  {styleLabels?.[s.key] || s.label}
                   {s.key === "endFreqHz" && params.lockedKeyId !== "free"
                     ? ` (${params.lockedKeyId})`
                     : ""}

@@ -322,17 +322,25 @@ class StudioKickGANGenerator(nn.Module):
         return wav[:, : self.out_samples]
 
 
-def save_generator_checkpoint(model: nn.Module, arch: str, out_ckpt: Path) -> None:
+def save_generator_checkpoint(
+    model: nn.Module,
+    arch: str,
+    out_ckpt: Path,
+    supported_sound_types: list[int] | None = None,
+) -> None:
     out_ckpt.parent.mkdir(parents=True, exist_ok=True)
+    types_list = sorted(set(supported_sound_types or [0]))
     payload: dict = {
         "arch": arch,
         "state_dict": model.state_dict(),
+        "model_cfg": {
+            "supported_sound_types": types_list,
+            "multi_instrument": len(types_list) > 1 or any(t != 0 for t in types_list),
+        },
     }
     if isinstance(model, StudioKickGANGenerator):
-        payload["model_cfg"] = {
-            "base_ch": model.base_ch,
-            "mrf_kernels": list(model.mrf_kernels),
-        }
+        payload["model_cfg"]["base_ch"] = model.base_ch
+        payload["model_cfg"]["mrf_kernels"] = list(model.mrf_kernels)
     torch.save(payload, out_ckpt)
 
 
@@ -398,6 +406,12 @@ def main() -> None:
             f"Erreur : aucun échantillon chargé ({args.manifest} / {args.feedback_manifest}). "
             "Lancez generate_synthetic_seed_dataset.py, prepare_oneshots.py ou prepare_feedback_dataset.py."
         )
+    sound_type_counts: dict[int, int] = {}
+    for item in dataset.items:
+        st_id = parse_sound_type_id(item.get("sound_type", 0))
+        sound_type_counts[st_id] = sound_type_counts.get(st_id, 0) + 1
+    supported_sound_types = sorted(sound_type_counts.keys())
+    print(f"Instruments chargés (sound_type -> nb): {sound_type_counts}")
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=False)
 
     effective_arch = args.arch
@@ -475,7 +489,7 @@ def main() -> None:
                 total_loss += float(loss.item())
             sched_g.step()
             print(f"[Compact] Epoch {epoch}/{args.epochs} - Loss: {total_loss / max(1, len(loader)):.5f}")
-        save_generator_checkpoint(gen, "compact", args.out_ckpt)
+        save_generator_checkpoint(gen, "compact", args.out_ckpt, supported_sound_types=supported_sound_types)
         print(f"Checkpoint sauvegardé : {args.out_ckpt}")
         return
 
@@ -607,7 +621,7 @@ def main() -> None:
             f"G: {g_acc / n_batches:.4f} | Recon: {recon_acc / n_batches:.4f} | D: {d_acc / n_batches:.4f}"
         )
 
-    save_generator_checkpoint(gen, "gan_mrf_film", args.out_ckpt)
+    save_generator_checkpoint(gen, "gan_mrf_film", args.out_ckpt, supported_sound_types=supported_sound_types)
     print(f"Checkpoint GAN sauvegardé : {args.out_ckpt}")
 
 

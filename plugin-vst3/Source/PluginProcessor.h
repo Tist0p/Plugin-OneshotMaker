@@ -63,6 +63,7 @@ public:
 
     bool loadOnnxModelFile(const juce::File& file);
     bool isOnnxModelLoaded() const noexcept { return onnxEngine.isModelLoaded(); }
+    bool isMultiInstrumentOnnxLoaded() const noexcept { return onnxEngine.isMultiInstrumentLoaded(); }
     juce::String getLoadedOnnxModelName() const { return onnxEngine.getLoadedModelName(); }
 
     juce::File exportCurrentTempWav();
@@ -131,6 +132,7 @@ private:
     std::atomic<uint64_t> generationVariationSeed { 0 };
     std::atomic<uint64_t> historyRevision { 0 };
     std::atomic<int> activeSoundType { 0 };
+    std::atomic<int> lastMidiNote { -1 };
     std::shared_ptr<std::atomic<bool>> aliveFlag { std::make_shared<std::atomic<bool>>(true) };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OneShotForgeAudioProcessor)
