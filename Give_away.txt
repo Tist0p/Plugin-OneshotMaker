@@ -1,0 +1,128 @@
+================================================================================
+ONESHOT FORGE — GUIDE DE PARTAGE & RÉCUPÉRATION DES RETOURS HUMAINS (FEEDBACK)
+================================================================================
+
+Ce document explique :
+1. Le minimum à copier pour partager OneShot Forge à d'autres testeurs.
+2. Où se trouvent leurs notes (étoiles /5 + WAV) et comment les récupérer en personne.
+3. Comment fusionner tous les retours reçus pour ré-entraîner / adapter votre IA.
+
+--------------------------------------------------------------------------------
+1. QUE DONNER AU MINIMUM À VOS TESTEURS ?
+--------------------------------------------------------------------------------
+
+A. OPTION 1 — TEST VIA LE PLUGIN VST3 / STANDALONE (le plus simple)
+   Le testeur n'a besoin ni de Python, ni de Node.js, ni de compiler quoi que ce soit.
+
+   Fichiers minimum à copier :
+   1) Le binaire Standalone :
+      plugin-vst3/build-onnx/OneShotForge_artefacts/Release/Standalone/OneShot Forge
+      ET/OU le plugin VST3 pour FL Studio :
+      ~/.vst3/OneShot Forge.vst3
+
+   2) Les 2 modèles ONNX INT8 (indispensables si le binaire a été compilé avec ONNX) :
+      - oneshot_kick_int8.onnx
+      - oneshot_text_encoder_int8.onnx
+
+      Où les placer chez le testeur ?
+      -> Soit dans : ~/Documents/OneShotForge/models/   (recommandé)
+      -> Soit dans le même dossier que l'exécutable Standalone.
+      (Le plugin détecte ces emplacements automatiquement au démarrage.)
+
+   3) Point important sous Linux (si compilé avec ONNX Runtime) :
+      Le binaire cherche la bibliothèque partagée `libonnxruntime.so*` au chemin
+      configuré lors de votre compilation.
+      - Solution simple : copiez `libonnxruntime.so*` (depuis ~/onnxruntime/.../lib/)
+        dans un dossier avec le binaire, puis faites lancer par le testeur :
+        LD_LIBRARY_PATH=. ./"OneShot Forge"
+      - Alternative sans dépendance ONNX : compilez une version DSP autonome dans
+        `plugin-vst3/build` (cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j)
+        et donnez ce binaire qui n'a besoin d'aucune bibliothèque externe.
+
+B. OPTION 2 — TEST VIA L'INTERFACE WEB LOCALE
+   Utile si vous voulez aussi partager le prototype navigateur et son serveur Node.
+
+   Fichiers minimum à copier (NE PAS copier node_modules/, build*/ ni model/.venv/) :
+   - package.json
+   - package-lock.json (si présent)
+   - server.ts
+   - index.html
+   - vite.config.ts
+   - tsconfig.json
+   - le dossier ui/
+
+   Sur le PC du testeur (avec Node.js installé) :
+   1) npm install
+   2) npm run dev
+   3) Ouvrir http://localhost:3000 dans le navigateur.
+
+--------------------------------------------------------------------------------
+2. OÙ SONT ENREGISTRÉES LES NOTATIONS & COMMENT LES RÉCUPÉRER EN PERSONNE ?
+--------------------------------------------------------------------------------
+
+Pour chaque son évalué (1 à 5 étoiles + bouton "Submit"), OneShot Forge sauvegarde :
+- La demande (prompt, genre, type de son, durée, tonalité sub)
+- La note (1 à 5 étoiles)
+- Le produit audio exact (fichier .wav) + les réglages DSP initiaux et ajustés
+
+À récupérer auprès de chaque testeur (sur clé USB ou archive .zip) :
+
+- S'il a utilisé le plugin VST3 / Standalone :
+  Récupérer tout le dossier :
+  ~/Documents/OneShotForge/feedback/
+  (Ce dossier contient `feedback.jsonl` et le sous-dossier `audio/*.wav`.)
+
+- S'il a utilisé l'interface Web (`npm run dev`) :
+  Récupérer tout le dossier :
+  model/data/human_feedback/
+  (Ce dossier contient `feedback.jsonl` et le sous-dossier `audio/*.wav`.)
+
+IMPORTANT :
+Ne fusionnez jamais deux fichiers `feedback.jsonl` à la main en écrasant l'un par
+l'autre, et gardez bien le sous-dossier `audio/` à côté de chaque `feedback.jsonl`.
+Donnez simplement un dossier séparé par testeur sur votre machine, par exemple :
+- model/data/retours_alice/   (contenant son feedback.jsonl + son dossier audio/)
+- model/data/retours_bob/     (contenant son feedback.jsonl + son dossier audio/)
+
+--------------------------------------------------------------------------------
+3. COMMENT FUSIONNER TOUS LES RETOURS ET RÉ-ENTRAÎNER L'IA SUR VOTRE PC ?
+--------------------------------------------------------------------------------
+
+Une fois les dossiers de vos testeurs copiés dans `model/data/` (aucune connexion
+Internet n'est nécessaire) :
+
+1) Agréger vos propres notes + celles de tous les testeurs dans un manifeste unique :
+
+   cd model
+   source .venv/bin/activate
+   python scripts/prepare_feedback_dataset.py --inputs \
+     ~/Documents/OneShotForge/feedback/feedback.jsonl \
+     data/human_feedback/feedback.jsonl \
+     data/retours_alice/feedback.jsonl \
+     data/retours_bob/feedback.jsonl
+
+   (Ajoutez ou retirez des chemins `--inputs` selon le nombre de testeurs.
+   Le script vérifie chaque WAV, associe automatiquement les bons rendus 4-5★ aux
+   mauvais rendus 1-2★ comparables, et crée `data/feedback_manifest.jsonl`.)
+
+2) Adapter (fine-tuner) votre modèle existant à partir des retours humains :
+
+   python scripts/train_kick_model.py \
+     --arch gan \
+     --epochs 15 \
+     --warmup-epochs 2 \
+     --batch-size 4 \
+     --feedback-oversample 6 \
+     --init-ckpt checkpoints/kick_gen.pt \
+     --feedback-manifest data/feedback_manifest.jsonl
+
+   Note : si vous avez beaucoup de retours (ex: 30+ notes) et voulez un impact
+   plus marqué sur le style, passez `--feedback-oversample 8` et `--epochs 25`.
+
+3) Ré-exporter les modèles ONNX INT8, vérifier et mettre à jour le plugin local :
+
+   python scripts/export_onnx.py
+   python scripts/verify_onnx.py
+   cp exported/oneshot_kick_int8.onnx exported/oneshot_text_encoder_int8.onnx ~/Documents/OneShotForge/models/
+
+================================================================================
