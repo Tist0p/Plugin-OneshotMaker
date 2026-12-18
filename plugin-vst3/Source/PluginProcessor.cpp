@@ -1,6 +1,9 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+#include <cmath>
+#include <cstdint>
+
 namespace
 {
 class GenerationJob : public juce::ThreadPoolJob
@@ -20,6 +23,81 @@ private:
     uint64_t jobId;
     std::function<void()> workFn;
 };
+
+struct LoopStepEntry
+{
+    uint8_t step;
+    float gain;
+    int8_t semitones;
+};
+
+bool lookupLoopStep(int soundType, int step, float& outGain, int& outSemitones) noexcept
+{
+    static constexpr LoopStepEntry kKick[] = {
+        { 0, 0.95f, 0 }, { 4, 0.92f, 0 }, { 8, 0.95f, 0 }, { 12, 0.92f, 0 }
+    };
+    static constexpr LoopStepEntry kSnare[] = {
+        { 4, 0.96f, 0 }, { 12, 0.94f, 0 }
+    };
+    static constexpr LoopStepEntry kHiHat[] = {
+        { 0, 0.92f, 0 }, { 2, 0.56f, 0 }, { 4, 0.88f, 0 }, { 6, 0.58f, 0 },
+        { 8, 0.92f, 0 }, { 10, 0.56f, 0 }, { 12, 0.88f, 0 }, { 14, 0.72f, 0 }
+    };
+    static constexpr LoopStepEntry kOpenHat[] = {
+        { 2, 0.86f, 0 }, { 6, 0.82f, 0 }, { 10, 0.88f, 0 }, { 14, 0.82f, 0 }
+    };
+    static constexpr LoopStepEntry kTom[] = {
+        { 0, 0.94f, 0 }, { 6, 0.76f, 2 }, { 10, 0.84f, -2 }, { 14, 0.74f, 0 }
+    };
+    static constexpr LoopStepEntry kBass[] = {
+        { 0, 0.95f, 0 }, { 3, 0.82f, 0 }, { 6, 0.90f, 3 },
+        { 10, 0.86f, 5 }, { 12, 0.92f, 0 }, { 14, 0.80f, -2 }
+    };
+    static constexpr LoopStepEntry kArp[] = {
+        { 0, 0.90f, 0 }, { 2, 0.78f, 3 }, { 4, 0.84f, 7 }, { 6, 0.82f, 12 },
+        { 8, 0.88f, 7 }, { 10, 0.76f, 5 }, { 12, 0.82f, 3 }, { 14, 0.74f, 0 }
+    };
+    static constexpr LoopStepEntry kMelody[] = {
+        { 0, 0.90f, 0 }, { 4, 0.84f, 3 }, { 8, 0.88f, 7 }, { 12, 0.82f, 5 }
+    };
+
+    const LoopStepEntry* ptr = kKick;
+    size_t count = sizeof(kKick) / sizeof(kKick[0]);
+    switch (soundType)
+    {
+        case 1:  ptr = kSnare;   count = sizeof(kSnare) / sizeof(kSnare[0]); break;
+        case 2:  ptr = kHiHat;   count = sizeof(kHiHat) / sizeof(kHiHat[0]); break;
+        case 6:  ptr = kOpenHat; count = sizeof(kOpenHat) / sizeof(kOpenHat[0]); break;
+        case 7:  ptr = kTom;     count = sizeof(kTom) / sizeof(kTom[0]); break;
+        case 5:  ptr = kBass;    count = sizeof(kBass) / sizeof(kBass[0]); break;
+        case 8:
+        case 10:
+        case 12:
+        case 13: ptr = kArp;     count = sizeof(kArp) / sizeof(kArp[0]); break;
+        case 9:
+        case 11:
+        case 14: ptr = kMelody;  count = sizeof(kMelody) / sizeof(kMelody[0]); break;
+        default: break;
+    }
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (static_cast<int>(ptr[i].step) == step)
+        {
+            outGain = ptr[i].gain;
+            outSemitones = static_cast<int>(ptr[i].semitones);
+            return true;
+        }
+    }
+    return false;
+}
+
+float snapNormTargetDb(float db) noexcept
+{
+    if (db <= -4.5f) return -6.0f;
+    if (db <= -1.5f) return -3.0f;
+    return -0.1f;
+}
 } // namespace
 
 juce::AudioProcessorValueTreeState::ParameterLayout OneShotForgeAudioProcessor::createParameterLayout()
@@ -27,9 +105,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneShotForgeAudioProcessor::
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
 
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
-        "category", "Categorie", juce::StringArray { "Drums", "Melodies" }, 0));
+        "category", "Categorie", juce::StringArray { "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth", "Vocals" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
-        "soundType", "Type de son", juce::StringArray { "Kick", "Snare", "Hi-Hat", "Synth", "Vocal", "Bass", "OpenHat", "Tom" }, 0));
+        "soundType", "Type de son",
+        juce::StringArray { "Kick", "Snare", "Hi-Hat", "Synth", "Vocal", "Bass", "OpenHat", "Tom",
+                            "Bell", "Flute traversiere", "Harpe", "Violon", "Piano", "Guitare", "Accordeon" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         "genreIndex", "Genre", 0, static_cast<int>(PromptConditioner::getGenres().size()) - 1, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
@@ -72,6 +152,9 @@ OneShotForgeAudioProcessor::OneShotForgeAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "OneShotForgeState", createParameterLayout())
 {
+    for (auto& lockFlag : paramLocks)
+        lockFlag.store(false);
+
     onnxEngine.autoDiscoverDefaultModel();
 
     KickGenerationRequestParams initReq;
@@ -99,6 +182,9 @@ void OneShotForgeAudioProcessor::prepareToPlay(double sampleRate, int)
     playheadPos = 0.0;
     isPlayingSample = false;
     loopSampleAccumulator = 0.0;
+    loopStepIndex = 0;
+    currentTriggerGain = 1.0f;
+    currentLoopSemitones = 0;
     playingFlag.store(false);
     playheadProgress.store(0.0f);
 }
@@ -116,11 +202,14 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     buffer.clear();
 
     const int numOutSamples = buffer.getNumSamples();
+    const int st = activeSoundType.load();
 
     // 1. Déclenchement manuel depuis l'UI (bouton Écouter / clic oscilloscope)
     if (manualTriggerRequested.exchange(false))
     {
         lastMidiNote.store(-1);
+        currentTriggerGain = 1.0f;
+        currentLoopSemitones = 0;
         playheadPos = 0.0;
         isPlayingSample = true;
     }
@@ -132,21 +221,36 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         if (msg.isNoteOn())
         {
             lastMidiNote.store(msg.getNoteNumber());
+            currentTriggerGain = 1.0f;
+            currentLoopSemitones = 0;
             playheadPos = 0.0;
             isPlayingSample = true;
         }
     }
 
-    // 3. Séquenceur boucle 4 temps piloté par le slider loopBpm (60-180 BPM)
+    // 3. Séquenceur boucle contextuelle 16 pas (1 mesure 4/4) piloté par loopBpm (60-180 BPM)
     const bool loopOn = apvts.getRawParameterValue("loopEnabled")->load() >= 0.5f;
     const float bpm = juce::jlimit(60.0f, 180.0f, apvts.getRawParameterValue("loopBpm")->load());
-    const double samplesPerBeat = (currentSampleRate * 60.0) / static_cast<double>(bpm);
+    const double samplesPerSixteenth = (currentSampleRate * 60.0) / (static_cast<double>(bpm) * 4.0);
 
     if (loopOn && !prevLoopEnabled)
     {
+        lastMidiNote.store(-1);
         loopSampleAccumulator = 0.0;
-        playheadPos = 0.0;
-        isPlayingSample = true;
+        loopStepIndex = 0;
+        float g = 1.0f;
+        int semi = 0;
+        if (lookupLoopStep(st, 0, g, semi))
+        {
+            currentTriggerGain = g;
+            currentLoopSemitones = semi;
+            playheadPos = 0.0;
+            isPlayingSample = true;
+        }
+        else
+        {
+            isPlayingSample = false;
+        }
     }
     prevLoopEnabled = loopOn;
 
@@ -166,41 +270,58 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
 
     const int totalSampleLen = localBuf->getNumSamples();
     const int channels = juce::jmin(buffer.getNumChannels(), localBuf->getNumChannels());
-    double playbackStep = 44100.0 / currentSampleRate;
+    const double baseStep = 44100.0 / currentSampleRate;
     const int midiNote = lastMidiNote.load();
-    if (activeSoundType.load() == 5 && midiNote >= 0)
-    {
-        const int keyIdx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
-        const int refNote = (keyIdx > 0) ? (23 + keyIdx) : 36; // C1=24..C2=36
-        const int semis = juce::jlimit(-24, 24, midiNote - refNote);
-        playbackStep *= std::pow(2.0, static_cast<double>(semis) / 12.0);
-    }
+    const bool isPitchTracked = (st == 5 || (st >= 8 && st <= 14));
+    const int keyIdx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
+    const int refNote = (st == 5) ? ((keyIdx > 0) ? (23 + keyIdx) : 36)
+                                  : ((keyIdx > 0) ? (47 + keyIdx) : 60);
 
     for (int i = 0; i < numOutSamples; ++i)
     {
         if (loopOn)
         {
             loopSampleAccumulator += 1.0;
-            if (loopSampleAccumulator >= samplesPerBeat)
+            if (loopSampleAccumulator >= samplesPerSixteenth)
             {
-                loopSampleAccumulator -= samplesPerBeat;
-                playheadPos = 0.0;
-                isPlayingSample = true;
+                loopSampleAccumulator -= samplesPerSixteenth;
+                loopStepIndex = (loopStepIndex + 1) % 16;
+                float g = 1.0f;
+                int semi = 0;
+                if (lookupLoopStep(st, loopStepIndex, g, semi))
+                {
+                    currentTriggerGain = g;
+                    currentLoopSemitones = semi;
+                    playheadPos = 0.0;
+                    isPlayingSample = true;
+                }
             }
         }
 
         if (isPlayingSample)
         {
+            double playbackStep = baseStep;
+            if (isPitchTracked && midiNote >= 0)
+            {
+                const int semis = juce::jlimit(-24, 24, midiNote - refNote);
+                playbackStep *= std::pow(2.0, static_cast<double>(semis) / 12.0);
+            }
+            else if (loopOn && currentLoopSemitones != 0)
+            {
+                playbackStep *= std::pow(2.0, static_cast<double>(currentLoopSemitones) / 12.0);
+            }
+
             const int idx0 = static_cast<int>(playheadPos);
             if (idx0 >= 0 && idx0 < totalSampleLen)
             {
                 const int idx1 = juce::jmin(idx0 + 1, totalSampleLen - 1);
                 const float frac = static_cast<float>(playheadPos - static_cast<double>(idx0));
+                const float gain = loopOn ? currentTriggerGain : 1.0f;
                 for (int ch = 0; ch < channels; ++ch)
                 {
                     const float s0 = localBuf->getSample(ch, idx0);
                     const float s1 = localBuf->getSample(ch, idx1);
-                    buffer.setSample(ch, i, s0 + frac * (s1 - s0));
+                    buffer.setSample(ch, i, (s0 + frac * (s1 - s0)) * gain);
                 }
             }
 
@@ -219,6 +340,240 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         : 0.0f);
 }
 
+std::shared_ptr<const juce::AudioBuffer<float>> OneShotForgeAudioProcessor::applyPostTransformToBuffer(
+    const juce::AudioBuffer<float>& src, bool reverse, float targetPeakDb,
+    float& outPeakDb, float& outRmsDb)
+{
+    const int numCh = src.getNumChannels();
+    const int numSamples = src.getNumSamples();
+    auto dst = std::make_shared<juce::AudioBuffer<float>>(numCh, numSamples);
+
+    if (numCh <= 0 || numSamples <= 0)
+    {
+        outPeakDb = -60.0f;
+        outRmsDb = -60.0f;
+        return dst;
+    }
+
+    float maxAbs = 0.0f;
+    for (int ch = 0; ch < numCh; ++ch)
+    {
+        const float* inPtr = src.getReadPointer(ch);
+        for (int i = 0; i < numSamples; ++i)
+            maxAbs = juce::jmax(maxAbs, std::abs(inPtr[i]));
+    }
+
+    const float targetLin = std::pow(10.0f, snapNormTargetDb(targetPeakDb) / 20.0f);
+    const float gain = (maxAbs > 1.0e-5f) ? (targetLin / maxAbs) : 1.0f;
+
+    double sumSq = 0.0;
+    float finalPeak = 0.0f;
+    for (int ch = 0; ch < numCh; ++ch)
+    {
+        const float* inPtr = src.getReadPointer(ch);
+        float* outPtr = dst->getWritePointer(ch);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const int srcIdx = reverse ? (numSamples - 1 - i) : i;
+            const float s = juce::jlimit(-1.0f, 1.0f, inPtr[srcIdx] * gain);
+            outPtr[i] = s;
+            if (ch == 0)
+            {
+                finalPeak = juce::jmax(finalPeak, std::abs(s));
+                sumSq += static_cast<double>(s) * static_cast<double>(s);
+            }
+        }
+    }
+
+    const float rms = static_cast<float>(std::sqrt(sumSq / static_cast<double>(numSamples)));
+    outPeakDb = 20.0f * std::log10(juce::jmax(finalPeak, 1.0e-4f));
+    outRmsDb = 20.0f * std::log10(juce::jmax(rms, 1.0e-4f));
+    return dst;
+}
+
+void OneShotForgeAudioProcessor::refreshPostProcessedBuffer(bool autoPlay)
+{
+    std::shared_ptr<const juce::AudioBuffer<float>> rawCopy;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        rawCopy = rawRenderedBuffer;
+    }
+    if (!rawCopy)
+        return;
+
+    float peakDb = -0.1f;
+    float rmsDb = -10.0f;
+    auto transformed = applyPostTransformToBuffer(
+        *rawCopy, reverseEnabled.load(), normTargetDb.load(), peakDb, rmsDb);
+
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        activeBuffer = transformed;
+        if (activeHistoryId > 0)
+            sampleHistory.updateEntryRender(activeHistoryId, cachedDspParams, rawCopy, peakDb, rmsDb);
+    }
+    lastPeakDb.store(peakDb);
+    lastRmsDb.store(rmsDb);
+    historyRevision.fetch_add(1);
+    if (autoPlay)
+        manualTriggerRequested.store(true);
+}
+
+void OneShotForgeAudioProcessor::setParamLocked(int index, bool locked)
+{
+    if (index >= 0 && index < kNumLockableParams)
+        paramLocks[static_cast<size_t>(index)].store(locked);
+}
+
+bool OneShotForgeAudioProcessor::isParamLocked(int index) const noexcept
+{
+    if (index >= 0 && index < kNumLockableParams)
+        return paramLocks[static_cast<size_t>(index)].load();
+    return false;
+}
+
+KickDspParams OneShotForgeAudioProcessor::mergeDspWithLocks(const KickDspParams& incoming, const KickDspParams& current) const
+{
+    KickDspParams m = incoming;
+    if (isParamLocked(0)) m.startFreqHz = current.startFreqHz;
+    if (isParamLocked(1)) { m.endFreqHz = current.endFreqHz; m.lockedKeyIndex = current.lockedKeyIndex; }
+    if (isParamLocked(2)) m.pitchDecayMs = current.pitchDecayMs;
+    if (isParamLocked(3)) m.bodyDecayMs = current.bodyDecayMs;
+    if (isParamLocked(4)) m.transientClickGain = current.transientClickGain;
+    if (isParamLocked(5)) m.transientToneHz = current.transientToneHz;
+    if (isParamLocked(6)) m.driveAmount = current.driveAmount;
+    if (isParamLocked(7)) m.subHarmonicBoost = current.subHarmonicBoost;
+    if (isParamLocked(8)) m.lowpassCutoffHz = current.lowpassCutoffHz;
+    if (isParamLocked(9)) m.punchBoostDb = current.punchBoostDb;
+    if (isParamLocked(10)) m.tailShape = current.tailShape;
+    return m;
+}
+
+void OneShotForgeAudioProcessor::setReverseEnabled(bool enabled)
+{
+    if (reverseEnabled.load() == enabled)
+        return;
+    pushUndoSnapshot();
+    reverseEnabled.store(enabled);
+    refreshPostProcessedBuffer(true);
+}
+
+void OneShotForgeAudioProcessor::setNormTargetDb(float targetDb)
+{
+    const float snapped = snapNormTargetDb(targetDb);
+    if (std::abs(normTargetDb.load() - snapped) < 0.05f)
+        return;
+    pushUndoSnapshot();
+    normTargetDb.store(snapped);
+    refreshPostProcessedBuffer(false);
+}
+
+void OneShotForgeAudioProcessor::pushUndoSnapshot()
+{
+    UndoSnapshot snap;
+    snap.dsp = readDspParamsFromApvts();
+    snap.reverse = reverseEnabled.load();
+    snap.normDb = normTargetDb.load();
+
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        undoStack.push_back(snap);
+        while (undoStack.size() > kMaxUndoSteps)
+            undoStack.pop_front();
+        redoStack.clear();
+    }
+    undoRevision.fetch_add(1);
+}
+
+void OneShotForgeAudioProcessor::applyUndoSnapshot(const UndoSnapshot& snap)
+{
+    reverseEnabled.store(snap.reverse);
+    normTargetDb.store(snapNormTargetDb(snap.normDb));
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        cachedDspParams = snap.dsp;
+    }
+    applyDspParamsToApvtsSafe(snap.dsp, -1, -1);
+    requestRenderFromCurrentDsp();
+    undoRevision.fetch_add(1);
+}
+
+bool OneShotForgeAudioProcessor::undo()
+{
+    UndoSnapshot target;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        if (undoStack.empty())
+            return false;
+        UndoSnapshot current { readDspParamsFromApvts(), reverseEnabled.load(), normTargetDb.load() };
+        redoStack.push_back(current);
+        while (redoStack.size() > kMaxUndoSteps)
+            redoStack.pop_front();
+        target = undoStack.back();
+        undoStack.pop_back();
+    }
+    applyUndoSnapshot(target);
+    return true;
+}
+
+bool OneShotForgeAudioProcessor::redo()
+{
+    UndoSnapshot target;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        if (redoStack.empty())
+            return false;
+        UndoSnapshot current { readDspParamsFromApvts(), reverseEnabled.load(), normTargetDb.load() };
+        undoStack.push_back(current);
+        while (undoStack.size() > kMaxUndoSteps)
+            undoStack.pop_front();
+        target = redoStack.back();
+        redoStack.pop_back();
+    }
+    applyUndoSnapshot(target);
+    return true;
+}
+
+bool OneShotForgeAudioProcessor::canUndo() const
+{
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    return !undoStack.empty();
+}
+
+bool OneShotForgeAudioProcessor::canRedo() const
+{
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    return !redoStack.empty();
+}
+
+void OneShotForgeAudioProcessor::applyXyMacro(const KickDspParams& baseParams, float normX, float normY)
+{
+    const KickDspParams current = readDspParamsFromApvts();
+    const float dx = (juce::jlimit(0.0f, 1.0f, normX) - 0.5f) * 2.0f; // -1 (Sombre) .. +1 (Brillant)
+    const float dy = (juce::jlimit(0.0f, 1.0f, normY) - 0.5f) * 2.0f; // -1 (Sec) .. +1 (Long)
+
+    KickDspParams next = current;
+    if (!isParamLocked(8))
+        next.lowpassCutoffHz = juce::jlimit(280.0f, 10000.0f, std::round((baseParams.lowpassCutoffHz * std::pow(2.4f, dx)) / 20.0f) * 20.0f);
+    if (!isParamLocked(5))
+        next.transientToneHz = juce::jlimit(650.0f, 6500.0f, std::round((baseParams.transientToneHz + dx * 1800.0f) / 50.0f) * 50.0f);
+    if (!isParamLocked(6))
+        next.driveAmount = juce::jlimit(0.0f, 1.0f, baseParams.driveAmount + dx * 0.25f);
+    if (!isParamLocked(3))
+        next.bodyDecayMs = juce::jlimit(90, 1150, juce::roundToInt(static_cast<float>(baseParams.bodyDecayMs) * std::pow(1.9f, dy)));
+    if (!isParamLocked(2))
+        next.pitchDecayMs = juce::jlimit(14, 160, baseParams.pitchDecayMs + juce::roundToInt(dy * 35.0f));
+    if (!isParamLocked(7))
+        next.subHarmonicBoost = juce::jlimit(0.0f, 1.0f, baseParams.subHarmonicBoost + dy * 0.22f);
+
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        cachedDspParams = next;
+    }
+    applyDspParamsToApvtsSafe(next, -1, -1);
+    requestRenderFromCurrentDsp();
+}
+
 void OneShotForgeAudioProcessor::commitRenderedResult(const KickRenderResult& result,
                                                       bool autoPlay,
                                                       bool pushToHistory,
@@ -228,14 +583,26 @@ void OneShotForgeAudioProcessor::commitRenderedResult(const KickRenderResult& re
                                                       const KickDspParams& aiBaselineUsed,
                                                       int soundTypeUsed)
 {
+    float finalPeakDb = result.peakDb;
+    float finalRmsDb = result.rmsDb;
+    std::shared_ptr<const juce::AudioBuffer<float>> rawBuf = result.buffer;
+    std::shared_ptr<const juce::AudioBuffer<float>> processedBuf = rawBuf;
+
+    if (rawBuf != nullptr && rawBuf->getNumSamples() > 0)
+    {
+        processedBuf = applyPostTransformToBuffer(
+            *rawBuf, reverseEnabled.load(), normTargetDb.load(), finalPeakDb, finalRmsDb);
+    }
+
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
-        activeBuffer = result.buffer;
+        rawRenderedBuffer = rawBuf;
+        activeBuffer = processedBuf;
         activeRawOnnxMono = result.rawOnnxMono;
         currentGenre = genreUsed;
         lastEngineStatus = result.statusMessage;
 
-        if (pushToHistory && result.buffer != nullptr)
+        if (pushToHistory && rawBuf != nullptr)
         {
             SampleHistoryEntry entry;
             entry.soundType = soundTypeUsed;
@@ -243,23 +610,23 @@ void OneShotForgeAudioProcessor::commitRenderedResult(const KickRenderResult& re
             entry.genre = genreUsed;
             entry.dspParams = dspUsed;
             entry.aiBaselineDspParams = aiBaselineUsed;
-            entry.buffer = result.buffer;
+            entry.buffer = rawBuf;
             entry.rawOnnxMono = result.rawOnnxMono;
-            entry.peakDb = result.peakDb;
-            entry.rmsDb = result.rmsDb;
+            entry.peakDb = finalPeakDb;
+            entry.rmsDb = finalRmsDb;
             entry.usedOnnxModel = result.usedOnnxModel;
             entry.statusMessage = result.statusMessage;
             activeHistoryId = sampleHistory.push(std::move(entry));
             historyRevision.fetch_add(1);
         }
-        else if (!pushToHistory && activeHistoryId > 0 && result.buffer != nullptr)
+        else if (!pushToHistory && activeHistoryId > 0 && rawBuf != nullptr)
         {
-            if (sampleHistory.updateEntryRender(activeHistoryId, dspUsed, result.buffer, result.peakDb, result.rmsDb))
+            if (sampleHistory.updateEntryRender(activeHistoryId, dspUsed, rawBuf, finalPeakDb, finalRmsDb))
                 historyRevision.fetch_add(1);
         }
     }
-    lastPeakDb.store(result.peakDb);
-    lastRmsDb.store(result.rmsDb);
+    lastPeakDb.store(finalPeakDb);
+    lastRmsDb.store(finalRmsDb);
     if (autoPlay)
         manualTriggerRequested.store(true);
 }
@@ -270,16 +637,19 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
                                                            int lockedKeyIndex,
                                                            int soundType)
 {
+    pushUndoSnapshot();
+    const KickDspParams currentDsp = readDspParamsFromApvts();
     setCurrentPrompt(prompt);
     activeSoundType.store(soundType);
     const uint64_t myJobId = ++jobSequenceId;
     const uint64_t varSeed = ++generationVariationSeed;
     generatingFlag.store(true);
 
-    workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, varSeed, prompt, genre, durationMs, lockedKeyIndex, soundType]() {
+    workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, varSeed, prompt, genre, durationMs, lockedKeyIndex, soundType, currentDsp]() {
         if (myJobId != jobSequenceId.load())
             return;
-        auto parsed = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex, soundType);
+        auto rawParsed = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex, soundType);
+        auto parsed = mergeDspWithLocks(rawParsed, currentDsp);
         const bool tryOnnx = onnxEngine.supportsSoundType(soundType);
         auto result = onnxEngine.renderFromDspParams(prompt, genre, parsed, tryOnnx, varSeed, soundType);
 
@@ -288,10 +658,10 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
             {
                 const juce::SpinLock::ScopedLockType lock(stateLock);
                 cachedDspParams = parsed;
-                aiBaselineDspParams = parsed;
+                aiBaselineDspParams = rawParsed;
             }
             applyDspParamsToApvtsSafe(parsed, -1, soundType);
-            commitRenderedResult(result, true, true, prompt, genre, parsed, parsed, soundType);
+            commitRenderedResult(result, true, true, prompt, genre, parsed, rawParsed, soundType);
             generatingFlag.store(false);
         }
     }), true);
@@ -337,6 +707,7 @@ void OneShotForgeAudioProcessor::requestRenderFromCurrentDsp()
 
 void OneShotForgeAudioProcessor::resetDspToAiBaseline()
 {
+    pushUndoSnapshot();
     KickDspParams baseline;
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
@@ -366,6 +737,8 @@ uint64_t OneShotForgeAudioProcessor::getActiveHistoryId() const
 bool OneShotForgeAudioProcessor::recallHistoryEntry(uint64_t id)
 {
     std::optional<SampleHistoryEntry> found;
+    float finalPeakDb = -0.1f;
+    float finalRmsDb = -10.0f;
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
         found = sampleHistory.getById(id);
@@ -373,7 +746,18 @@ bool OneShotForgeAudioProcessor::recallHistoryEntry(uint64_t id)
             return false;
 
         activeHistoryId = found->id;
-        activeBuffer = found->buffer;
+        rawRenderedBuffer = found->buffer;
+        if (found->buffer != nullptr && found->buffer->getNumSamples() > 0)
+        {
+            activeBuffer = applyPostTransformToBuffer(
+                *found->buffer, reverseEnabled.load(), normTargetDb.load(), finalPeakDb, finalRmsDb);
+        }
+        else
+        {
+            activeBuffer = found->buffer;
+            finalPeakDb = found->peakDb;
+            finalRmsDb = found->rmsDb;
+        }
         activeRawOnnxMono = found->rawOnnxMono;
         cachedDspParams = found->dspParams;
         aiBaselineDspParams = found->aiBaselineDspParams;
@@ -385,8 +769,8 @@ bool OneShotForgeAudioProcessor::recallHistoryEntry(uint64_t id)
     ++jobSequenceId;
     activeSoundType.store(found->soundType);
     generatingFlag.store(false);
-    lastPeakDb.store(found->peakDb);
-    lastRmsDb.store(found->rmsDb);
+    lastPeakDb.store(finalPeakDb);
+    lastRmsDb.store(finalRmsDb);
 
     int genreIdx = -1;
     const auto& genres = PromptConditioner::getGenres();
@@ -614,8 +998,14 @@ void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p, i
 
     if (soundTypeOverride >= 0)
     {
-        const bool isMelodic = (soundTypeOverride == 3 || soundTypeOverride == 4 || soundTypeOverride == 5);
-        setParam("category", isMelodic ? 1.0f : 0.0f);
+        int catIdx = 0; // Drums
+        if (soundTypeOverride == 5)                                                       catIdx = 1; // Basse
+        else if (soundTypeOverride == 10 || soundTypeOverride == 11 || soundTypeOverride == 13) catIdx = 2; // Cordes
+        else if (soundTypeOverride == 9 || soundTypeOverride == 14)                       catIdx = 3; // Vent
+        else if (soundTypeOverride == 8 || soundTypeOverride == 12)                       catIdx = 4; // Claviers
+        else if (soundTypeOverride == 3)                                                  catIdx = 5; // Synth (V.3)
+        else if (soundTypeOverride == 4)                                                  catIdx = 6; // Vocals (V.3)
+        setParam("category", static_cast<float>(catIdx));
         setParam("soundType", static_cast<float>(soundTypeOverride));
     }
 
@@ -711,6 +1101,8 @@ void OneShotForgeAudioProcessor::getStateInformation(juce::MemoryBlock& destData
 {
     auto state = apvts.copyState();
     state.setProperty("promptText", getCurrentPrompt(), nullptr);
+    state.setProperty("reverseEnabled", reverseEnabled.load(), nullptr);
+    state.setProperty("normTargetDb", static_cast<double>(normTargetDb.load()), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
 }
@@ -725,6 +1117,10 @@ void OneShotForgeAudioProcessor::setStateInformation(const void* data, int sizeI
             const auto savedPrompt = tree.getProperty("promptText").toString();
             if (savedPrompt.isNotEmpty())
                 setCurrentPrompt(savedPrompt);
+            if (tree.hasProperty("reverseEnabled"))
+                reverseEnabled.store(static_cast<bool>(tree.getProperty("reverseEnabled")));
+            if (tree.hasProperty("normTargetDb"))
+                normTargetDb.store(snapNormTargetDb(static_cast<float>(static_cast<double>(tree.getProperty("normTargetDb")))));
             apvts.replaceState(tree);
             historyRevision.fetch_add(1);
             requestRenderFromCurrentDsp();

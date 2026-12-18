@@ -21,6 +21,13 @@ juce::String FeedbackStore::soundTypeToName(int soundType)
         case 5: return "bass";
         case 6: return "openhat";
         case 7: return "tom";
+        case 8: return "bell";
+        case 9: return "flute";
+        case 10: return "harp";
+        case 11: return "violin";
+        case 12: return "piano";
+        case 13: return "guitar";
+        case 14: return "accordion";
         default: return "kick";
     }
 }

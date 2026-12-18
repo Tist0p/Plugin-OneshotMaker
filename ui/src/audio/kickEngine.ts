@@ -375,6 +375,401 @@ export async function renderPercussionOneShot(
     subBodyEq.connect(dcHpf);
     dcHpf.connect(offline.destination);
     bassSrc.start(0);
+  } else if (
+    type === "bell" ||
+    type === "flute" ||
+    type === "harp" ||
+    type === "violin" ||
+    type === "piano" ||
+    type === "guitar" ||
+    type === "accordion"
+  ) {
+    // V.2 Melodic physical models: acoustically refined Bell, Flûte traversière, Harpe, Violon, Piano, Guitare, Accordéon
+    const rawTone = new Float32Array(length);
+    const rootSub = Math.max(32.7, Math.min(65.41, params.endFreqHz));
+    const octScale =
+      type === "guitar"
+        ? 3.0
+        : type === "piano" || type === "accordion"
+        ? 4.0
+        : type === "harp"
+        ? 5.0
+        : type === "violin"
+        ? 6.0
+        : 8.0; // bell & flute
+    const f0 = rootSub * octScale * (1 + 0.002 * vA);
+    const vibratoDelaySec = Math.max(0.05, Math.min(0.28, params.pitchDecayMs / 500));
+
+    const shapeEnv = (t: number, tau: number) => {
+      if (params.tailShape === "tight") return Math.exp(-t / Math.max(0.032, tau * 0.52));
+      if (params.tailShape === "boomy") return Math.exp(-t / Math.max(0.11, tau * 1.32));
+      if (params.tailShape === "gated") {
+        const g = Math.max(0.09, bodySec * 0.85);
+        return t < g ? 1 - 0.14 * (t / g) : 0.86 * Math.exp(-(t - g) / 0.009);
+      }
+      return Math.exp(-t / Math.max(0.05, tau));
+    };
+
+    if (type === "bell") {
+      // Hybrid percussive/melodic bell: strong metallic clapper strike + short FM splash + fast-damped bronze partials
+      const partials = [1.0, 2.0, 2.404, 2.756, 3.0, 4.07];
+      const amps = [0.78, 0.44, 0.36, 0.24, 0.20, 0.12];
+      const decays = [0.72, 0.48, 0.36, 0.28, 0.24, 0.16];
+      const beatDetune = 1.0 + 0.0022 + harmLevel * 0.0026;
+      const bellTauBase = Math.min(0.42, bodySec * 0.68);
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        let sum = 0;
+        for (let k = 0; k < partials.length; k++) {
+          const fk = f0 * partials[k];
+          const env = shapeEnv(t, bellTauBase * decays[k]);
+          sum +=
+            (Math.sin(2 * Math.PI * fk * t) +
+              (k < 3 ? 0.32 * Math.sin(2 * Math.PI * fk * beatDetune * t) : 0)) *
+            amps[k] *
+            env;
+        }
+        // Percussive mallet/clapper knock (gives drum-like impact)
+        const fmSplash =
+          t < 0.055
+            ? Math.sin(
+                2 * Math.PI * f0 * 1.414 * t +
+                  (1.8 + clickGain * 2.2) * Math.exp(-t / 0.009) * Math.sin(2 * Math.PI * f0 * 3.17 * t)
+              ) *
+              Math.exp(-t / 0.016) *
+              (0.28 + clickGain * 0.35)
+            : 0;
+        const bodyKnock =
+          t < 0.018 ? Math.sin(2 * Math.PI * (240 + 180 * clickGain) * t) * Math.exp(-t / 0.0042) * (0.28 + 0.34 * clickGain) : 0;
+        const clapper =
+          t < 0.010
+            ? (0.35 + clickGain * 0.65) *
+              Math.exp(-t / 0.0019) *
+              (nextRand() * 0.55 + Math.sin(2 * Math.PI * params.transientToneHz * t) * 0.45)
+            : 0;
+        const atk = t < 0.0005 ? t / 0.0005 : 1;
+        rawTone[i] = (sum * 0.46 + fmSplash + bodyKnock + clapper) * atk;
+      }
+    } else if (type === "flute") {
+      // Open-open cylindrical pipe air-jet model: pure fundamental, pitched bandpass breath noise, organic chiff + AM/FM vibrato
+      const randA = 0.5 + 0.5 * vA;
+      const randB = 0.5 + 0.5 * vB;
+      const vibHz = 4.6 + 1.4 * randA;
+      const breathAmount = 0.06 + 0.07 * randB + clickGain * 0.08;
+      const chiffDur = 0.022 + 0.022 * randA;
+      const h2Ratio = 0.08 + harmLevel * 0.14 + 0.05 * randB;
+      const h3Ratio = 0.015 + harmLevel * 0.04;
+      const scoopDepth = 0.012 + 0.016 * randA;
+      const atkSec = 0.048 + 0.036 * randB;
+
+      // Resonant 2-pole bandpass filters tracking f0 and 2*f0 for aeroacoustic jet turbulence (NOT raw hiss!)
+      const bpCoeff = (fc: number, q: number) => {
+        const w0 = (2 * Math.PI * Math.min(fc, SAMPLE_RATE * 0.4)) / SAMPLE_RATE;
+        const alpha = Math.sin(w0) / (2 * q);
+        const a0 = 1 + alpha;
+        return { b0: alpha / a0, b2: -alpha / a0, a1: (-2 * Math.cos(w0)) / a0, a2: (1 - alpha) / a0 };
+      };
+      const jet1 = bpCoeff(f0 * (1.02 + 0.04 * vA), 4.8);
+      const jet2 = bpCoeff(f0 * (2.0 + 0.06 * vB), 3.6);
+      const airHigh = bpCoeff(Math.min(3400, f0 * 3.8), 1.8);
+      let x1a = 0, x2a = 0, y1a = 0, y2a = 0;
+      let x1b = 0, x2b = 0, y1b = 0, y2b = 0;
+      let x1c = 0, x2c = 0, y1c = 0, y2c = 0;
+
+      let phase = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        const vibEnv = t > vibratoDelaySec ? Math.min(1, (t - vibratoDelaySec) / 0.22) : 0;
+        const vibWave = Math.sin(2 * Math.PI * vibHz * t);
+        // Real flute vibrato is strongly amplitude-modulated with subtle pitch wobble
+        const pitchVib = 1 + vibEnv * (0.0022 + harmLevel * 0.002) * vibWave;
+        const ampVib = 1 + vibEnv * (0.065 + 0.045 * randA) * vibWave;
+        const scoop = 1 - scoopDepth * Math.exp(-t / 0.036);
+        phase += (2 * Math.PI * f0 * pitchVib * scoop) / SAMPLE_RATE;
+
+        const w = nextRand();
+        const n1 = jet1.b0 * w + jet1.b2 * x2a - jet1.a1 * y1a - jet1.a2 * y2a;
+        x2a = x1a; x1a = w; y2a = y1a; y1a = n1;
+        const n2 = jet2.b0 * w + jet2.b2 * x2b - jet2.a1 * y1b - jet2.a2 * y2b;
+        x2b = x1b; x1b = w; y2b = y1b; y1b = n2;
+        const n3 = airHigh.b0 * w + airHigh.b2 * x2c - airHigh.a1 * y1c - airHigh.a2 * y2c;
+        x2c = x1c; x1c = w; y2c = y1c; y1c = n3;
+
+        // Smooth air-column onset + gradual release
+        const atk = t < atkSec ? 0.5 - 0.5 * Math.cos((Math.PI * t) / atkSec) : 1;
+        const env = params.tailShape === "gated" ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.25);
+
+        // Delicate embouchure chiff (brief turbulent air burst resolving into standing wave)
+        const chiffEnv = Math.exp(-t / chiffDur) * (t < 0.003 ? t / 0.003 : 1);
+        const chiff = chiffEnv * (0.55 * n2 + 0.35 * n1 + 0.25 * n3) * (0.55 + clickGain * 0.85);
+        const steadyBreath = breathAmount * env * atk * (0.65 * n1 + 0.28 * n2 + 0.14 * n3);
+
+        // Pure fundamental swells smoothly; 2nd & 3rd harmonics bloom slightly later (open pipe physics)
+        const h2Bloom = Math.min(1, t / (atkSec * 1.4));
+        const tone =
+          Math.sin(phase) * 0.88 +
+          Math.sin(phase * 2) * h2Ratio * h2Bloom +
+          Math.sin(phase * 3) * h3Ratio * h2Bloom;
+
+        rawTone[i] = tone * env * atk * ampVib + chiff + steadyBreath;
+      }
+    } else if (type === "harp") {
+      // Deep concert harp: dual sympathetic Karplus-Strong strings + spruce soundboard modes + warm finger pluck
+      const delayLen = Math.max(24, Math.min(2048, Math.round(SAMPLE_RATE / f0)));
+      const sympLen = Math.max(12, Math.min(1024, Math.round(delayLen * 0.5))); // sympathetic octave
+      const ring = new Float32Array(delayLen);
+      const symp = new Float32Array(sympLen);
+      let lpState = 0;
+      const bright = Math.max(0.18, Math.min(0.86, 0.28 + clickGain * 0.45));
+      for (let k = 0; k < delayLen; k++) {
+        const w = nextRand();
+        lpState = lpState * (1 - bright) + w * bright;
+        // Soft rounded finger-pluck shape (no harsh plectrum bite)
+        const tri = Math.sin((Math.PI * k) / delayLen);
+        ring[k] = lpState * (0.45 + 0.55 * tri);
+      }
+      // Subtle pluck-point shaping at ~1/3 string length for rich woody harp timbre
+      const pluckOffset = Math.max(2, Math.floor(delayLen * 0.34));
+      const copy = ring.slice();
+      for (let k = 0; k < delayLen; k++) {
+        ring[k] = copy[k] - 0.18 * copy[(k + pluckOffset) % delayLen];
+      }
+
+      const fbMain = params.tailShape === "tight" ? 0.991 : params.tailShape === "boomy" ? 0.9982 : 0.9968;
+      const fbSymp = 0.9962;
+      const damp = 0.18 + (1 - harmLevel) * 0.16;
+      let idx = 0, sIdx = 0, prevOut = 0;
+      let bodyLp1 = 0, bodyLp2 = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        const cur = ring[idx];
+        const nextIdx = (idx + 1) % delayLen;
+        ring[idx] = (cur * (1 - damp) + ring[nextIdx] * damp) * fbMain;
+        idx = nextIdx;
+
+        // Sympathetic octave string softly excited by the bridge
+        const sCur = symp[sIdx];
+        const sNext = (sIdx + 1) % sympLen;
+        symp[sIdx] = (sCur * 0.72 + symp[sNext] * 0.28) * fbSymp + cur * (0.045 + harmLevel * 0.04);
+        sIdx = sNext;
+
+        // Multi-mode wooden concert harp soundboard resonance (deep warm low-mids)
+        const board =
+          0.16 * Math.sin(2 * Math.PI * 165 * t) * Math.exp(-t / 0.26) +
+          0.11 * Math.sin(2 * Math.PI * 308 * t) * Math.exp(-t / 0.18) +
+          0.07 * Math.sin(2 * Math.PI * 585 * t) * Math.exp(-t / 0.12) +
+          0.18 * Math.sin(2 * Math.PI * f0 * t) * Math.exp(-t / (bodySec * 1.15));
+        const fingerAtk = t < 0.010 ? clickGain * 0.18 * Math.exp(-t / 0.0028) * (nextRand() * 0.5 + 0.5 * Math.sin(2 * Math.PI * 820 * t)) : 0;
+        const envGate = params.tailShape === "gated" && t > bodySec * 0.78 ? Math.exp(-(t - bodySec * 0.78) / 0.012) : 1;
+        const mixed = 0.76 * cur + 0.22 * sCur + board * (0.55 + harmLevel * 0.45) + fingerAtk;
+        bodyLp1 += 0.32 * (mixed - bodyLp1);
+        bodyLp2 += 0.12 * (bodyLp1 - bodyLp2);
+        const warmOut = 0.68 * mixed + 0.32 * (bodyLp1 - 0.35 * bodyLp2);
+        rawTone[i] = (0.86 * warmOut + 0.14 * prevOut) * envGate;
+        prevOut = rawTone[i];
+      }
+    } else if (type === "guitar") {
+      // Natural acoustic guitar: crisp pick impact + tension pitch bend + damped fractional Karplus-Strong + dreadnought body
+      const baseDelay = SAMPLE_RATE / f0;
+      const bufSize = Math.max(64, Math.min(2048, Math.ceil(baseDelay) + 16));
+      const ring = new Float32Array(bufSize);
+      let lpState = 0;
+      const bright = Math.max(0.28, Math.min(0.95, 0.46 + clickGain * 0.46));
+      const initLen = Math.floor(baseDelay);
+      for (let k = 0; k < initLen; k++) {
+        const w = nextRand();
+        lpState = lpState * (1 - bright) + w * bright;
+        ring[k] = lpState;
+      }
+      // Realistic pick position comb notch (near bridge/soundhole ~19%)
+      const notchOffset = Math.max(2, Math.floor(initLen * 0.19));
+      const copy = ring.slice();
+      for (let k = 0; k < initLen; k++) {
+        ring[k] = copy[k] - 0.42 * copy[(k + notchOffset) % initLen];
+      }
+
+      const feedback = params.tailShape === "tight" ? 0.983 : params.tailShape === "boomy" ? 0.9935 : 0.9885;
+      const damp = 0.44 + (1 - harmLevel) * 0.14;
+      let writeIdx = 0;
+      let lpLoop = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        // Hard-pluck pitch tension drop (+16 cents -> 0 over 28ms)
+        const pitchMult = 1 + (0.009 + 0.007 * clickGain) * Math.exp(-t / 0.028);
+        const curDelay = Math.max(12, Math.min(bufSize - 2, baseDelay / pitchMult));
+        let readPos = writeIdx - curDelay;
+        while (readPos < 0) readPos += bufSize;
+        const idx0 = Math.floor(readPos);
+        const idx1 = (idx0 + 1) % bufSize;
+        const frac = readPos - idx0;
+        const delayed = ring[idx0] * (1 - frac) + ring[idx1] * frac;
+
+        lpLoop = lpLoop * damp + delayed * (1 - damp);
+        ring[writeIdx] = lpLoop * feedback;
+        writeIdx = (writeIdx + 1) % bufSize;
+
+        // Sharp plectrum attack + wooden fret/palm thump
+        const pickClick =
+          t < 0.009
+            ? (0.38 + clickGain * 0.62) *
+              Math.exp(-t / 0.0017) *
+              (0.6 * nextRand() + 0.4 * Math.sin(2 * Math.PI * (2400 + clickGain * 1400) * t))
+            : 0;
+        const fretThump =
+          t < 0.024 ? Math.sin(2 * Math.PI * 165 * t) * Math.exp(-t / 0.0065) * (0.24 + 0.22 * clickGain) : 0;
+        // Dreadnought acoustic body modes (air hole ~105Hz, spruce top ~212Hz, mid ~460Hz)
+        const bodyRes =
+          0.16 * Math.sin(2 * Math.PI * 105 * t) * Math.exp(-t / 0.075) +
+          0.10 * Math.sin(2 * Math.PI * 212 * t) * Math.exp(-t / 0.055) +
+          0.06 * Math.sin(2 * Math.PI * 460 * t) * Math.exp(-t / 0.038);
+        const envGate = params.tailShape === "gated" && t > bodySec * 0.68 ? Math.exp(-(t - bodySec * 0.68) / 0.009) : 1;
+        // Crisp exponential pick-fade envelope so guitar stays tight & percussive
+        const strFade = Math.exp(-t / Math.max(0.14, bodySec * 0.85));
+        rawTone[i] = (delayed * strFade + pickClick + fretThump + bodyRes) * envGate;
+      }
+    } else if (type === "violin") {
+      let phase = 0;
+      const vibHz = 5.4 + 0.55 * vA;
+      let lpA = 0, bpB = 0, bpC = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        const vibEnv = t > vibratoDelaySec ? Math.min(1, (t - vibratoDelaySec) / 0.19) : 0;
+        const vibW = Math.sin(2 * Math.PI * vibHz * t);
+        const vib = 1 + vibEnv * (0.0055 + harmLevel * 0.0045) * vibW;
+        const ampVib = 1 + vibEnv * 0.045 * vibW;
+        phase += (2 * Math.PI * f0 * vib) / SAMPLE_RATE;
+        const saw = 2 * ((phase / (2 * Math.PI)) % 1) - 1;
+        // Helmholtz bowed wave with softer upper buzz + rosin grit only during bow catch
+        const bowed = 0.52 * saw + 0.30 * Math.sin(phase) + 0.18 * Math.sin(phase * 2);
+        const rosin =
+          t < 0.095
+            ? clickGain * 0.22 * Math.exp(-t / 0.032) * nextRand()
+            : clickGain * 0.025 * nextRand();
+        const atk = t < 0.09 ? 0.5 - 0.5 * Math.cos((Math.PI * t) / 0.09) : 1;
+        const env = shapeEnv(t, bodySec * 1.38);
+        // Violin body formants (air cavity + bridge hill)
+        lpA += 0.15 * (bowed + rosin - lpA);
+        bpB += 0.048 * (lpA - bpB);
+        bpC += 0.24 * (bowed - bpC);
+        const body = 0.58 * lpA + 0.48 * (lpA - bpB) + 0.18 * (bowed - bpC);
+        rawTone[i] = body * atk * env * ampVib;
+      }
+    } else if (type === "piano") {
+      // Acoustic Grand Piano: nonlinear felt hammer thump + octave-scaled steel inharmonicity + 2-stage string decay + soundboard
+      const B = 0.00042 + Math.pow(f0 / 440, 2) * 0.00035;
+      const detunes = [-0.0011, 0.0, 0.0013];
+      const pOffsets = [0.0, 0.42, 0.91];
+      const maxH = 10;
+      const phases = new Float32Array(maxH * 3);
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        // Two-stage decay: fast initial hammer bloom + warm singing sustain
+        const fastDrop = Math.exp(-t / Math.max(0.08, bodySec * 0.28));
+        const slowHold = Math.exp(-t / Math.max(0.22, bodySec * 1.05));
+        let sum = 0;
+        for (let h = 1; h <= maxH; h++) {
+          const fh = f0 * h * Math.sqrt(1 + B * h * h);
+          if (fh > SAMPLE_RATE * 0.42) break;
+          // Higher steel partials die sharply faster (eliminates synthy buzz!)
+          const hFade = Math.exp(-t / Math.max(0.025, (bodySec * 0.85) / (0.45 + 0.52 * h * h * 0.22)));
+          const hAmp = (1 / Math.pow(h, 1.48)) * (h === 1 ? 1.0 : 0.65 + clickGain * 0.35);
+          const stageMix = (0.58 * fastDrop + 0.42 * slowHold) * hFade;
+          for (let d = 0; d < 3; d++) {
+            const idx = (h - 1) * 3 + d;
+            phases[idx] += (2 * Math.PI * fh * (1 + detunes[d])) / SAMPLE_RATE;
+            sum += Math.sin(phases[idx] + pOffsets[d]) * hAmp * stageMix * 0.33;
+          }
+        }
+        // Nonlinear felt hammer & wooden keybed strike
+        const keyThump =
+          t < 0.026 ? Math.sin(2 * Math.PI * 118 * t) * Math.exp(-t / 0.0068) * (0.26 + 0.20 * clickGain) : 0;
+        const feltImpact =
+          t < 0.015
+            ? clickGain *
+              0.46 *
+              Math.exp(-t / 0.0029) *
+              (0.55 * nextRand() + 0.45 * Math.sin(2 * Math.PI * Math.min(2200, params.transientToneHz) * t))
+            : 0;
+        // Spruce soundboard sympathetic body warmth
+        const board =
+          0.075 * Math.sin(2 * Math.PI * 258 * t) * Math.exp(-t / 0.16) +
+          0.045 * Math.sin(2 * Math.PI * 518 * t) * Math.exp(-t / 0.12);
+        const atk = t < 0.0014 ? t / 0.0014 : 1;
+        rawTone[i] = (sum * 0.52 + keyThump + feltImpact + board) * atk;
+      }
+    } else {
+      // Accordéon musette: zero background white noise! Warm asymmetrical free-reeds + grille formant + valve click
+      const detuneAmt = 0.0052 + harmLevel * 0.0068; // wet musette chorus (~9-20 cents)
+      const ratios = [1 - detuneAmt, 1.0, 1 + detuneAmt * 1.08];
+      const phases = [0, 0, 0];
+      let bassPhase = 0;
+      let fmt1 = 0, fmt2 = 0;
+      let valveLp = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        // Gentle bellows swell (zero static synthetic gate)
+        const bellowSwell = 1.0 + 0.08 * Math.sin(2 * Math.PI * 2.2 * t);
+        let reeds = 0;
+        for (let r = 0; r < 3; r++) {
+          phases[r] += (2 * Math.PI * f0 * ratios[r]) / SAMPLE_RATE;
+          const p = phases[r];
+          // Rounded asymmetrical free-reed pressure pulse (richer low-mids, less organ/synth sine)
+          const saw = ((p / (2 * Math.PI)) % 1) * 2 - 1;
+          const shaped = Math.tanh(saw * 1.35 + 0.35 * Math.sin(p));
+          reeds += (0.58 * shaped + 0.42 * Math.sin(p)) / 3;
+        }
+        // Subtle bass reed sub-octave warmth
+        bassPhase += (2 * Math.PI * f0 * 0.5) / SAMPLE_RATE;
+        const bassReed = (0.18 + 0.14 * harmLevel) * Math.sin(bassPhase);
+
+        // Wooden accordion grille formant shaping (~850–1500 Hz)
+        const rawReed = (reeds * 0.88 + bassReed) * bellowSwell;
+        fmt1 += 0.20 * (rawReed - fmt1);
+        fmt2 += 0.06 * (fmt1 - fmt2);
+        const voiced = 0.52 * fmt1 + 0.56 * (fmt1 - fmt2);
+
+        // Tiny soft-filtered bellows valve puff ONLY in first 20ms (ZERO hiss during sustain!)
+        let valve = 0;
+        if (t < 0.020) {
+          valveLp = valveLp * 0.86 + nextRand() * 0.14;
+          valve = clickGain * 0.14 * Math.exp(-t / 0.0055) * valveLp;
+        }
+        const atk = t < 0.026 ? 0.5 - 0.5 * Math.cos((Math.PI * t) / 0.026) : 1;
+        const env = params.tailShape === "gated" ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.25);
+        rawTone[i] = voiced * atk * env + valve;
+      }
+    }
+
+    const toneBuf = offline.createBuffer(1, length, SAMPLE_RATE);
+    toneBuf.copyToChannel(rawTone, 0);
+    const toneSrc = offline.createBufferSource();
+    toneSrc.buffer = toneBuf;
+
+    const bodyEq = offline.createBiquadFilter();
+    bodyEq.type = "peaking";
+    bodyEq.frequency.value = Math.max(120, Math.min(2400, f0 * (type === "violin" || type === "accordion" ? 1.8 : 1.3)));
+    bodyEq.Q.value = 1.0;
+    bodyEq.gain.value = Math.max(0, Math.min(9, params.punchBoostDb * 0.55));
+
+    const shaper = offline.createWaveShaper();
+    shaper.curve = createSaturationCurve(drive * 0.55);
+    shaper.oversample = "4x";
+
+    const dcHpf = offline.createBiquadFilter();
+    dcHpf.type = "highpass";
+    dcHpf.frequency.value = 35;
+
+    const masterLpf = offline.createBiquadFilter();
+    masterLpf.type = "lowpass";
+    masterLpf.frequency.value = Math.max(450, Math.min(14000, params.lowpassCutoffHz));
+    masterLpf.Q.value = 0.707;
+
+    toneSrc.connect(bodyEq);
+    bodyEq.connect(shaper);
+    shaper.connect(dcHpf);
+    dcHpf.connect(masterLpf);
+    masterLpf.connect(offline.destination);
+    toneSrc.start(0);
   } else {
     // Acoustic Tom: circular Bessel membrane modes + wooden shell + mallet strike
     const rawBody = new Float32Array(length);
@@ -742,6 +1137,56 @@ function downsampleWaveform(samples: Float32Array, bins: number): Float32Array {
   return out;
 }
 
+export function applyPostBufferTransform(
+  source: AudioBuffer,
+  reverse: boolean,
+  targetPeakDb: number
+): { audioBuffer: AudioBuffer; waveform: Float32Array; peakDb: number; rmsDb: number } {
+  const numChannels = source.numberOfChannels;
+  const len = source.length;
+  const out = new AudioBuffer({
+    length: len,
+    numberOfChannels: numChannels,
+    sampleRate: source.sampleRate,
+  });
+
+  let maxAbs = 0;
+  for (let ch = 0; ch < numChannels; ch++) {
+    const srcData = source.getChannelData(ch);
+    for (let i = 0; i < len; i++) {
+      const a = Math.abs(srcData[i]);
+      if (a > maxAbs) maxAbs = a;
+    }
+  }
+
+  const targetLin = Math.pow(10, Math.max(-24, Math.min(0, targetPeakDb)) / 20);
+  const gain = maxAbs > 1e-5 ? targetLin / maxAbs : 1;
+
+  let finalPeak = 0;
+  let squares = 0;
+  for (let ch = 0; ch < numChannels; ch++) {
+    const srcData = source.getChannelData(ch);
+    const dstData = out.getChannelData(ch);
+    for (let i = 0; i < len; i++) {
+      const s = srcData[reverse ? len - 1 - i : i] * gain;
+      dstData[i] = s;
+      if (ch === 0) {
+        const a = Math.abs(s);
+        if (a > finalPeak) finalPeak = a;
+        squares += s * s;
+      }
+    }
+  }
+
+  const rms = Math.sqrt(squares / Math.max(1, len));
+  return {
+    audioBuffer: out,
+    waveform: downsampleWaveform(out.getChannelData(0), 160),
+    peakDb: finalPeak > 0 ? Number((20 * Math.log10(finalPeak)).toFixed(1)) : -60,
+    rmsDb: rms > 0 ? Number((20 * Math.log10(rms)).toFixed(1)) : -60,
+  };
+}
+
 let sharedCtx: AudioContext | null = null;
 
 export function getPlaybackAudioContext(): AudioContext {
@@ -754,10 +1199,15 @@ export function getPlaybackAudioContext(): AudioContext {
   return sharedCtx;
 }
 
-export function playAudioBuffer(buffer: AudioBuffer, gain = 0.92): AudioBufferSourceNode {
+export function playAudioBuffer(
+  buffer: AudioBuffer,
+  gain = 0.92,
+  playbackRate = 1.0
+): AudioBufferSourceNode {
   const ctx = getPlaybackAudioContext();
   const src = ctx.createBufferSource();
   src.buffer = buffer;
+  src.playbackRate.value = Math.max(0.25, Math.min(4.0, playbackRate));
 
   const gainNode = ctx.createGain();
   gainNode.gain.value = gain;

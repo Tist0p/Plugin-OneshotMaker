@@ -244,6 +244,97 @@ export function generateLocalKickParams(input: {
     lowpassCutoffHz = clamp(lowpassCutoffHz * 0.95, 480, 2600);
     punchBoostDb = clamp(punchBoostDb, 2.0, 6.0);
     tailShape = "round";
+  } else if (soundType === "bell") {
+    // Hybrid percussive/melodic: shorter, stronger metallic strike impact
+    startFreqHz = 340;
+    endFreqHz = 55;
+    pitchDecayMs = 14;
+    bodyRatio = 0.56;
+    transientClickGain = 0.88;
+    transientToneHz = 4600;
+    driveAmount = 0.14;
+    subHarmonicBoost = 0.42;
+    lowpassCutoffHz = 9600;
+    punchBoostDb = 4.2;
+    tailShape = "tight";
+  } else if (soundType === "flute") {
+    // Open-open cylindrical pipe: soft air-jet onset, pure fundamental + gentle vibrato
+    startFreqHz = 195;
+    endFreqHz = 55;
+    pitchDecayMs = 42;
+    bodyRatio = 0.88;
+    transientClickGain = 0.46;
+    transientToneHz = 2400;
+    driveAmount = 0.02;
+    subHarmonicBoost = 0.24;
+    lowpassCutoffHz = 4600;
+    punchBoostDb = 1.5;
+    tailShape = "round";
+  } else if (soundType === "harp") {
+    // Deep warm resonant concert harp with sympathetic wooden soundboard
+    startFreqHz = 225;
+    endFreqHz = 49;
+    pitchDecayMs = 18;
+    bodyRatio = 0.92;
+    transientClickGain = 0.58;
+    transientToneHz = 2750;
+    driveAmount = 0.04;
+    subHarmonicBoost = 0.68;
+    lowpassCutoffHz = 6800;
+    punchBoostDb = 3.2;
+    tailShape = "boomy";
+  } else if (soundType === "violin") {
+    // Expressive sustained bowed string (longer default body ratio)
+    startFreqHz = 190;
+    endFreqHz = 55;
+    pitchDecayMs = 68;
+    bodyRatio = 0.94;
+    transientClickGain = 0.48;
+    transientToneHz = 2150;
+    driveAmount = 0.11;
+    subHarmonicBoost = 0.58;
+    lowpassCutoffHz = 4500;
+    punchBoostDb = 3.2;
+    tailShape = "round";
+  } else if (soundType === "piano") {
+    // Acoustic grand: felt hammer transient + two-stage steel string decay
+    startFreqHz = 245;
+    endFreqHz = 49;
+    pitchDecayMs = 15;
+    bodyRatio = 0.82;
+    transientClickGain = 0.72;
+    transientToneHz = 1950;
+    driveAmount = 0.06;
+    subHarmonicBoost = 0.42;
+    lowpassCutoffHz = 5400;
+    punchBoostDb = 2.8;
+    tailShape = "round";
+  } else if (soundType === "guitar") {
+    // Shorter, punchier acoustic plucked guitar with pick attack
+    startFreqHz = 250;
+    endFreqHz = 41.2;
+    pitchDecayMs = 16;
+    bodyRatio = 0.62;
+    transientClickGain = 0.82;
+    transientToneHz = 2900;
+    driveAmount = 0.08;
+    subHarmonicBoost = 0.46;
+    lowpassCutoffHz = 5200;
+    punchBoostDb = 3.6;
+    tailShape = "tight";
+  } else if (soundType === "accordion") {
+    // Warm musette free-reed bank, zero background hiss
+    startFreqHz = 185;
+    endFreqHz = 55;
+    pitchDecayMs = 30;
+    bodyRatio = 0.86;
+    transientClickGain = 0.24;
+    transientToneHz = 1750;
+    driveAmount = 0.1;
+    subHarmonicBoost = 0.62;
+    lowpassCutoffHz = 3600;
+    punchBoostDb = 2.8;
+    tailShape = "round";
   }
 
   let bodyDecayMs = Math.round(targetDuration * bodyRatio);
@@ -252,6 +343,14 @@ export function generateLocalKickParams(input: {
   const isCymbal = soundType === "hihat" || soundType === "openhat";
   const isTom = soundType === "tom";
   const isBass = soundType === "bass";
+  const isTonalV2 =
+    soundType === "bell" ||
+    soundType === "flute" ||
+    soundType === "harp" ||
+    soundType === "violin" ||
+    soundType === "piano" ||
+    soundType === "guitar" ||
+    soundType === "accordion";
 
   const detectedCues: string[] = [];
 
@@ -285,7 +384,7 @@ export function generateLocalKickParams(input: {
   if (hasAny(text, ["sub", "profond", "deep", "grave", "basse", "infra"])) {
     endFreqHz = Math.min(endFreqHz, 42);
     subHarmonicBoost = clamp(subHarmonicBoost + 0.24, 0, 1);
-    if (!isCymbal && !isSnare) {
+    if (!isCymbal && !isSnare && !isTonalV2) {
       lowpassCutoffHz = Math.min(lowpassCutoffHz, 1150);
     }
     detectedCues.push("sub profond");
@@ -323,9 +422,15 @@ export function generateLocalKickParams(input: {
     detectedCues.push("saturation agressive");
   }
   if (hasAny(text, ["lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty"])) {
-    driveAmount = clamp(Math.max(driveAmount, 0.28), 0, 0.55);
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, isCymbal ? 4600 : isSnare ? 3800 : 920);
-    transientToneHz = Math.min(transientToneHz, isCymbal ? 3400 : isSnare ? 2200 : 1100);
+    driveAmount = clamp(Math.max(driveAmount, 0.22), 0, isTonalV2 ? 0.38 : 0.55);
+    lowpassCutoffHz = Math.min(
+      lowpassCutoffHz,
+      isCymbal ? 4600 : isSnare ? 3800 : isTonalV2 ? 3200 : 920
+    );
+    transientToneHz = Math.min(
+      transientToneHz,
+      isCymbal ? 3400 : isSnare ? 2200 : isTonalV2 ? 2600 : 1100
+    );
     detectedCues.push("chaleur analogique / lo-fi");
   }
   if (hasAny(text, ["909", "tr909", "tr-909"])) {
@@ -364,12 +469,15 @@ export function generateLocalKickParams(input: {
     detectedCues.push("compression punchy");
   }
   if (hasAny(text, ["filtre", "filtered", "etouffe", "sombre", "dark"])) {
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, isCymbal ? 3600 : isSnare ? 2400 : 720);
+    lowpassCutoffHz = Math.min(
+      lowpassCutoffHz,
+      isCymbal ? 3600 : isSnare ? 2400 : isTonalV2 ? 1950 : 720
+    );
     transientClickGain *= 0.65;
     detectedCues.push("filtre sombre");
   }
-  if (hasAny(text, ["brillant", "bright", "airy", "ouvert", "open"])) {
-    lowpassCutoffHz = Math.max(lowpassCutoffHz, isCymbal ? 9200 : isSnare ? 6200 : 3000);
+  if (hasAny(text, ["brillant", "bright", "airy", "ouvert", "open", "cristallin", "celeste"])) {
+    lowpassCutoffHz = Math.max(lowpassCutoffHz, isCymbal ? 9200 : isSnare ? 6200 : isTonalV2 ? 8400 : 3000);
     transientToneHz = clamp(transientToneHz + 450, 650, 6500);
     detectedCues.push("brillance ouverte");
   }
@@ -406,6 +514,32 @@ export function generateLocalKickParams(input: {
       transientToneHz = clamp(transientToneHz, 650, 1450);
       subHarmonicBoost = Math.max(subHarmonicBoost, 0.7);
       detectedCues.push("sub analogique rond");
+    }
+  }
+  if (isTonalV2) {
+    if (hasAny(text, ["vibrato", "expressif", "lyrique", "chante"])) {
+      pitchDecayMs = clamp(pitchDecayMs + 28, 30, 140);
+      detectedCues.push("vibrato expressif");
+    }
+    if (hasAny(text, ["musette", "chorus", "detune", "large", "parisien"])) {
+      subHarmonicBoost = clamp(Math.max(subHarmonicBoost, 0.82), 0, 1);
+      detectedCues.push("accordage musette / chorus");
+    }
+    if (hasAny(text, ["staccato", "pizz", "pizzicato", "sec", "short"])) {
+      bodyDecayMs = Math.round(targetDuration * 0.36);
+      transientClickGain = clamp(Math.max(transientClickGain, 0.68), 0, 1);
+      tailShape = "tight";
+      detectedCues.push("jeu staccato");
+    }
+    if (hasAny(text, ["feutre", "intime", "doux", "soft", "nylon", "ballade"])) {
+      lowpassCutoffHz = Math.min(lowpassCutoffHz, 2600);
+      transientClickGain = Math.min(transientClickGain, 0.34);
+      detectedCues.push("timbre feutré doux");
+    }
+    if (hasAny(text, ["cathedrale", "bronze", "glockenspiel", "metal", "cloche", "tubulaire"])) {
+      lowpassCutoffHz = Math.max(lowpassCutoffHz, 8600);
+      subHarmonicBoost = Math.max(subHarmonicBoost, 0.64);
+      detectedCues.push("harmoniques cristallines");
     }
   }
 
@@ -533,6 +667,55 @@ export function generateRandomPrompt(soundType: SoundType): string {
     const filters = ["filtre résonant mordant", "lowpass chaud analogique", "ouverture dynamique", "médiums creusés propres", "harmoniques riches"];
     const tails = ["sub verrouillé stable", "glide léger à l'attaque", "extinction nette staccato", "sustain club puissant"];
     return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(filters)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "bell") {
+    const bases = ["Bell cristalline", "Cloche tubulaire", "Bell en bronze", "Carillon synthétique", "Glockenspiel"];
+    const colors = ["brillante et céleste", "sombre cathédrale", "métallique pure", "vintage lo-fi", "chaleureuse en laiton"];
+    const attacks = ["attaque de battant précise", "impact clair et net", "frappe feutrée douce", "transitoire étincelante"];
+    const tails = ["résonance longue irisée", "partiels scintillants", "chute courte staccato", "halo harmonique ouvert"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(attacks)}, ${pickRandom(tails)}.`;
+  }
+  if (soundType === "flute") {
+    const bases = ["Flûte traversière", "Flûte de concert", "Flûte en bois", "Flûte traversière solo"];
+    const colors = ["aérienne et douce", "chaude et boisée", "brillante et agile", "intime lo-fi", "lyrique expressive"];
+    const breath = ["souffle d'embouchure naturel", "chiff discret à l'attaque", "air velouté", "attaque douce legato"];
+    const vibrato = ["vibrato expressif léger", "tenue stable et pure", "fin de note souple", "couleur de chambre"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(breath)} et ${pickRandom(vibrato)}.`;
+  }
+  if (soundType === "harp") {
+    const bases = ["Harpe celtique", "Harpe de concert", "Harpe acoustique", "Harpe pincée"];
+    const colors = ["cristalline et lumineuse", "douce et feutrée", "boisée et chaleureuse", "éthérée céleste", "intime vintage"];
+    const pluck = ["pincement de doigt délicat", "attaque nette en nylon", "transitoire perlée", "jeu arpégé doux"];
+    const tails = ["résonance de table longue", "extinction propre et ronde", "harmoniques aériennes", "sustain soyeux"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(pluck)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "violin") {
+    const bases = ["Violon solo", "Violon classique", "Violon acoustique", "Violon expressif"];
+    const colors = ["chaud et boisé", "sombre mélancolique", "brillant dramatique", "intime vintage", "lyrique et profond"];
+    const bowing = ["coup d'archet doux", "attaque franche de colophane", "pizzicato sec et précis", "legato chantant"];
+    const tails = ["vibrato expressif naturel", "résonance de caisse équilibrée", "tenue tendue cinéma", "couleur de studio"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(bowing)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "piano") {
+    const bases = ["Piano à queue", "Piano droit feutré", "Piano studio", "Piano acoustique"];
+    const colors = ["chaud et intime", "brillant concert", "doux néo-classique", "vintage lo-fi tape", "sombre cinématique"];
+    const hammer = ["attaque de marteau franche", "feutre doux étouffé", "transitoire précise et claire", "frappe dynamique"];
+    const tails = ["résonance de table d'harmonie", "étouffoir court staccato", "sustain rond naturel", "cordes équilibrées"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(hammer)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "guitar") {
+    const bases = ["Guitare acoustique", "Guitare folk", "Guitare classique nylon", "Guitare studio"];
+    const colors = ["boisée et chaleureuse", "brillante et claquante", "douce et feutrée", "vintage lo-fi", "intime fingerstyle"];
+    const pick = ["attaque de médiator nette", "pincement aux doigts rond", "gratté précis", "transitoire de corde vive"];
+    const tails = ["résonance de caisse naturelle", "extinction sèche staccato", "chaleur des médiums", "tenue acoustique propre"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(pick)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "accordion") {
+    const bases = ["Accordéon musette", "Accordéon parisien", "Accordéon acoustique", "Accordéon chromatique"];
+    const colors = ["chaleureux et festif", "vintage rétro", "mélancolique doux", "riche et expressif", "large chorus musette"];
+    const bellow = ["attaque de soufflet nette", "mise en vibration souple", "jeu détaché staccato", "pression régulière"];
+    const tails = ["anches légèrement désaccordées", "grain boisé naturel", "souffle discret réaliste", "tenue chaleureuse"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(bellow)} et ${pickRandom(tails)}.`;
   }
 
   const bases = ["Kick", "Kick studio", "Gros kick", "Kick club"];

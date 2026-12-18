@@ -5,7 +5,9 @@
 #include "PromptConditioner.h"
 #include "SampleHistory.h"
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <array>
 #include <atomic>
+#include <deque>
 #include <memory>
 
 class OneShotForgeAudioProcessor : public juce::AudioProcessor
@@ -48,6 +50,28 @@ public:
     void resetDspToAiBaseline();
     void triggerSingleAudition();
 
+    // Verrouillage par paramètre (0..9 = faders DSP, 10 = tailShape)
+    static constexpr int kNumLockableParams = 11;
+    void setParamLocked(int index, bool locked);
+    bool isParamLocked(int index) const noexcept;
+
+    // Inversion (Reverse) & Normalisation non destructives (-0.1 / -3 / -6 dB)
+    void setReverseEnabled(bool enabled);
+    bool isReverseEnabled() const noexcept { return reverseEnabled.load(); }
+    void setNormTargetDb(float targetDb);
+    float getNormTargetDb() const noexcept { return normTargetDb.load(); }
+
+    // Undo / Redo (max 20 actions)
+    void pushUndoSnapshot();
+    bool undo();
+    bool redo();
+    bool canUndo() const;
+    bool canRedo() const;
+    uint64_t getUndoRevision() const noexcept { return undoRevision.load(); }
+
+    // Macro Pad / XY (respecte les cadenas Lock)
+    void applyXyMacro(const KickDspParams& baseParams, float normX, float normY);
+
     // Historique de session & comparateur A/B (sans ré-inférence)
     std::vector<SampleHistorySummary> getSampleHistorySummaries() const;
     uint64_t getActiveHistoryId() const;
@@ -84,6 +108,22 @@ public:
     juce::String getLastEngineStatus() const;
 
 private:
+    struct UndoSnapshot
+    {
+        KickDspParams dsp;
+        bool reverse = false;
+        float normDb = -0.1f;
+    };
+
+    static constexpr size_t kMaxUndoSteps = 20;
+
+    static std::shared_ptr<const juce::AudioBuffer<float>> applyPostTransformToBuffer(
+        const juce::AudioBuffer<float>& src, bool reverse, float targetPeakDb,
+        float& outPeakDb, float& outRmsDb);
+    void refreshPostProcessedBuffer(bool autoPlay);
+    KickDspParams mergeDspWithLocks(const KickDspParams& incoming, const KickDspParams& current) const;
+    void applyUndoSnapshot(const UndoSnapshot& snap);
+
     void applyDspParamsToApvts(const KickDspParams& params, int genreIndexOverride = -1, int soundTypeOverride = -1);
     void applyDspParamsToApvtsSafe(const KickDspParams& params, int genreIndexOverride = -1, int soundTypeOverride = -1);
     KickDspParams readDspParamsFromApvts() const;
@@ -101,10 +141,18 @@ private:
     juce::ThreadPool workerPool { 1 };
 
     mutable juce::SpinLock stateLock;
+    std::shared_ptr<const juce::AudioBuffer<float>> rawRenderedBuffer;
     std::shared_ptr<const juce::AudioBuffer<float>> activeBuffer;
     std::vector<float> activeRawOnnxMono;
     SampleHistoryStore sampleHistory;
     uint64_t activeHistoryId = 0;
+
+    std::deque<UndoSnapshot> undoStack;
+    std::deque<UndoSnapshot> redoStack;
+    std::array<std::atomic<bool>, kNumLockableParams> paramLocks {};
+    std::atomic<bool> reverseEnabled { false };
+    std::atomic<float> normTargetDb { -0.1f };
+    std::atomic<uint64_t> undoRevision { 0 };
 
     juce::String currentPrompt {
         "Kick techno industriel tres sec et percutant, sub propre a 50Hz, attaque claquante et saturation analogique."
@@ -119,6 +167,9 @@ private:
     bool isPlayingSample = false;
     double playheadPos = 0.0;
     double loopSampleAccumulator = 0.0;
+    int loopStepIndex = 0;
+    float currentTriggerGain = 1.0f;
+    int currentLoopSemitones = 0;
     bool prevLoopEnabled = false;
 
     std::atomic<bool> manualTriggerRequested { false };

@@ -44,11 +44,75 @@ std::array<const char*, 10> getContextualStyleLabels(int soundType)
         case 7: // Tom
             return { "Attaque", "Note", "Chute", "Resonance", "Mailloche",
                      "Peau", "Chaleur", "Fut", "Ouverture", "Impact" };
+        case 8: // Bell
+            return { "Eclat", "Note", "Scintille", "Resonance", "Battant",
+                     "Metal", "Chaleur", "Partiels", "Cristal", "Corps" };
+        case 9: // Flute traversiere
+            return { "Souffle", "Note", "Vibrato", "Tenue", "Chiff",
+                     "Air", "Grain", "Chaleur", "Clarte", "Presence" };
+        case 10: // Harpe
+            return { "Tension", "Note", "Elan", "Resonance", "Pincement",
+                     "Nylon", "Chaleur", "Table", "Brillance", "Corps" };
+        case 11: // Violon
+            return { "Archet", "Note", "Vibrato", "Tenue", "Colophane",
+                     "Chevalet", "Grain", "Caisse", "Ouverture", "Presence" };
+        case 12: // Piano
+            return { "Attaque", "Note", "Vitesse", "Etouffoir", "Marteau",
+                     "Feutre", "Vintage", "Cordes", "Brillance", "Coffre" };
+        case 13: // Guitare
+            return { "Tension", "Note", "Bend", "Resonance", "Mediator",
+                     "Position", "Drive", "Caisse", "Brillance", "Corps" };
+        case 14: // Accordeon
+            return { "Soufflet", "Note", "Expression", "Tenue", "Air",
+                     "Anche", "Chaleur", "Musette", "Ouverture", "Presence" };
         default: // Kick
             return { "Attaque", "Sub", "Chute", "Tenue", "Clac",
                      "Grain", "Chaleur", "Rondeur", "Ouverture", "Frappe" };
     }
 }
+
+int getDefaultDurationForSound(int soundType) noexcept
+{
+    switch (soundType)
+    {
+        case 1:  return 240; // Snare
+        case 2:  return 150; // Hi-Hat
+        case 6:  return 420; // OpenHat
+        case 7:  return 320; // Tom
+        case 5:  return 520; // Bass
+        case 8:  return 400; // Bell
+        case 9:  return 780; // Flute traversiere
+        case 10: return 760; // Harpe
+        case 11: return 950; // Violon
+        case 12: return 650; // Piano
+        case 13: return 460; // Guitare
+        case 14: return 680; // Accordeon
+        default: return 360; // Kick
+    }
+}
+
+juce::String getContextualLoopButtonText(int soundType)
+{
+    switch (soundType)
+    {
+        case 1:  return "Backbeat Snare";
+        case 2:  return "Groove Hi-Hat";
+        case 6:  return "Off-Beat OpenHat";
+        case 7:  return "Pattern Tom";
+        case 5:  return "Ligne de Basse";
+        case 8:  return "Arpege Bell";
+        case 9:  return "Melodie Flute";
+        case 10: return "Arpege Harpe";
+        case 11: return "Melodie Violon";
+        case 12: return "Arpege Piano";
+        case 13: return "Arpege Guitare";
+        case 14: return "Melodie Accordeon";
+        default: return "Boucle Kick";
+    }
+}
+
+static constexpr std::array<float, 3> kNormTargetsDb = { -0.1f, -3.0f, -6.0f };
+static constexpr std::array<const char*, 3> kNormLabels = { "-0.1 dB", "-3 dB", "-6 dB" };
 
 void drawChassisScrew(juce::Graphics& g, float cx, float cy, float r)
 {
@@ -104,11 +168,30 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
           refreshFeedbackUi();
       }),
       tailRotaryKnob([this](int idx) {
+          audioProcessor.pushUndoSnapshot();
           tailShapeBox.setSelectedId(idx + 1, juce::sendNotificationSync);
-      })
+      }),
+      tailLockButton([this](bool locked) {
+          audioProcessor.setParamLocked(10, locked);
+      }),
+      macroXyPad(
+          [this](float nx, float ny, bool isStart) {
+              if (isStart)
+              {
+                  audioProcessor.pushUndoSnapshot();
+                  xyBaseParams = audioProcessor.getActiveDspParams();
+              }
+              audioProcessor.applyXyMacro(xyBaseParams, nx, ny);
+          },
+          [this]() {
+              audioProcessor.pushUndoSnapshot();
+              audioProcessor.applyXyMacro(xyBaseParams, 0.5f, 0.5f);
+          })
 {
     setLookAndFeel(&studioLookAndFeel);
+    setWantsKeyboardFocus(true);
     auto& apvts = audioProcessor.getApvts();
+    xyBaseParams = audioProcessor.getActiveDspParams();
 
     addAndMakeVisible(uiModeToggle);
 
@@ -118,46 +201,44 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     brandLabel.setColour(juce::Label::textColourId, kNeonBlue);
     addAndMakeVisible(brandLabel);
 
-    addAndMakeVisible(drumsTabButton);
-    addAndMakeVisible(melodicTabButton);
-
-    drumsTabButton.onClick = [this, &apvts]() {
-        const int curType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
-        if (curType == 3 || curType == 4 || curType == 5)
-        {
-            if (auto* st = apvts.getParameter("soundType"))
-                st->setValueNotifyingHost(st->convertTo0to1(0.0f));
-        }
-        if (auto* cat = apvts.getParameter("category"))
-            cat->setValueNotifyingHost(0.0f);
-        updateSoundTypeDropdown();
+    static constexpr std::array<const char*, 7> kCategoryLabels = {
+        "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth V3", "Vocals V3"
+    };
+    static constexpr std::array<int, 7> kCategoryDefaultSound = {
+        0, 5, 10, 9, 12, 3, 4
     };
 
-    melodicTabButton.onClick = [this, &apvts]() {
-        const int curType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
-        if (curType != 3 && curType != 4 && curType != 5)
-        {
+    for (size_t i = 0; i < categoryTabButtons.size(); ++i)
+    {
+        auto& btn = categoryTabButtons[i];
+        btn.setButtonText(kCategoryLabels[i]);
+        addAndMakeVisible(btn);
+        btn.onClick = [this, &apvts, i]() {
+            const int targetSound = kCategoryDefaultSound[i];
             if (auto* st = apvts.getParameter("soundType"))
-                st->setValueNotifyingHost(st->convertTo0to1(5.0f)); // Bass activee par defaut en V.2
-        }
-        if (auto* cat = apvts.getParameter("category"))
-            cat->setValueNotifyingHost(1.0f);
-        updateSoundTypeDropdown();
-    };
+                st->setValueNotifyingHost(st->convertTo0to1(static_cast<float>(targetSound)));
+            if (auto* cat = apvts.getParameter("category"))
+                cat->setValueNotifyingHost(cat->convertTo0to1(static_cast<float>(i)));
+            if (targetSound != 3 && targetSound != 4)
+                applyDefaultDurationForSound(targetSound);
+            updateSoundTypeDropdown();
+        };
+    }
 
     addAndMakeVisible(soundTypeBox);
     soundTypeBox.onChange = [this, &apvts]() {
         if (updatingSoundTypeUi)
             return;
         const int id = soundTypeBox.getSelectedId();
+        const int stIdx = id - 1;
         if (id > 0)
         {
             if (auto* param = apvts.getParameter("soundType"))
-                param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(id - 1)));
+                param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(stIdx)));
+            if (stIdx != 3 && stIdx != 4)
+                applyDefaultDurationForSound(stIdx);
         }
-        const bool isDrums = juce::roundToInt(apvts.getRawParameterValue("category")->load()) == 0;
-        const bool supported = (isDrums && (id == 1 || id == 2 || id == 3 || id == 7 || id == 8))
-                            || (!isDrums && id == 6); // Bass (soundType 5)
+        const bool supported = (id > 0 && stIdx != 3 && stIdx != 4);
         const bool wasVisible = v0NoticeLabel.isVisible();
         v0NoticeLabel.setVisible(!supported);
         generateButton.setEnabled(supported);
@@ -195,7 +276,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         apvts, "durationMs", durationSlider);
 
     v0NoticeLabel.setText(
-        "Synth et Vocal sont reportes a la V.2. Utilisez Bass (Melodies) ou Drums (Kick, Snare, Hi-Hat, OpenHat, Tom).",
+        "Synth et Vocal sont reportes a la V.3. Utilisez Drums, Basse, Cordes, Vent ou Claviers.",
         juce::dontSendNotification);
     v0NoticeLabel.setColour(juce::Label::textColourId, kNeonBright);
     v0NoticeLabel.setFont(juce::Font(juce::FontOptions(12.0f)));
@@ -240,6 +321,31 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     waveformView.setOnClickAudition([this]() { audioProcessor.triggerSingleAudition(); });
     addAndMakeVisible(waveformView);
+
+    reverseButton.setClickingTogglesState(true);
+    reverseButton.setToggleState(audioProcessor.isReverseEnabled(), juce::dontSendNotification);
+    reverseButton.onClick = [this]() {
+        audioProcessor.setReverseEnabled(reverseButton.getToggleState());
+        refreshPostTransformButtons();
+    };
+    addAndMakeVisible(reverseButton);
+
+    normLabel.setColour(juce::Label::textColourId, kTextMuted);
+    normLabel.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+    normLabel.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(normLabel);
+
+    for (size_t i = 0; i < normButtons.size(); ++i)
+    {
+        auto& btn = normButtons[i];
+        btn.setButtonText(kNormLabels[i]);
+        btn.onClick = [this, i]() {
+            audioProcessor.setNormTargetDb(kNormTargetsDb[i]);
+            refreshPostTransformButtons();
+        };
+        addAndMakeVisible(btn);
+    }
+    refreshPostTransformButtons();
 
     playButton.getProperties().set("hwPlayIcon", true);
     playButton.setTooltip("Ecouter One-Shot");
@@ -326,7 +432,14 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         ctrl.slider.setSliderStyle(juce::Slider::LinearVertical);
         ctrl.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 68, 18);
         ctrl.slider.setTextBoxIsEditable(true);
+        ctrl.slider.onDragStart = [this]() { audioProcessor.pushUndoSnapshot(); };
         addAndMakeVisible(ctrl.slider);
+
+        ctrl.lockButton = std::make_unique<LockPadlockButton>([this, i](bool locked) {
+            audioProcessor.setParamLocked(static_cast<int>(i), locked);
+        });
+        ctrl.lockButton->setLocked(audioProcessor.isParamLocked(static_cast<int>(i)));
+        addAndMakeVisible(*ctrl.lockButton);
 
         ctrl.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
             apvts, ctrl.paramId, ctrl.slider);
@@ -341,6 +454,11 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     tailRotaryKnob.setShapeIndex(juce::roundToInt(apvts.getRawParameterValue("tailShape")->load()));
     addAndMakeVisible(tailRotaryKnob);
 
+    tailLockButton.setLocked(audioProcessor.isParamLocked(10));
+    addAndMakeVisible(tailLockButton);
+
+    addAndMakeVisible(macroXyPad);
+
     dspTitleLabel.setText("Synthese DSP & Faders Analogiques", juce::dontSendNotification);
     dspTitleLabel.setColour(juce::Label::textColourId, kTextPrimary);
     dspTitleLabel.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
@@ -350,7 +468,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         "Cliquez sous un fader pour editer la valeur. Butee mecanique sur Tail entre Tight et Gated.",
         juce::dontSendNotification);
     dspSubtitleLabel.setColour(juce::Label::textColourId, kTextMuted);
-    dspSubtitleLabel.setFont(juce::Font(juce::FontOptions(11.5f)));
+    dspSubtitleLabel.setFont(juce::Font(juce::FontOptions(11.0f)));
     addAndMakeVisible(dspSubtitleLabel);
 
     tailShapeLabel.setColour(juce::Label::textColourId, kTextMuted);
@@ -360,6 +478,18 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     resetAiButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     addAndMakeVisible(resetAiButton);
     resetAiButton.onClick = [this]() { audioProcessor.resetDspToAiBaseline(); };
+
+    undoButton.setTooltip("Annuler (Ctrl+Z) - max 20 actions");
+    undoButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    undoButton.onClick = [this]() { audioProcessor.undo(); };
+    undoButton.setEnabled(audioProcessor.canUndo());
+    addAndMakeVisible(undoButton);
+
+    redoButton.setTooltip("Retablir (Ctrl+Y) - max 20 actions");
+    redoButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    redoButton.onClick = [this]() { audioProcessor.redo(); };
+    redoButton.setEnabled(audioProcessor.canRedo());
+    addAndMakeVisible(redoButton);
 
     for (const char* id : kDspIds)
         apvts.addParameterListener(id, this);
@@ -371,10 +501,11 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     refreshHistoryComboBox();
     lastSyncedHistoryRevision = audioProcessor.getHistoryRevision();
+    lastSyncedUndoRevision = audioProcessor.getUndoRevision();
     updateDspControlLabels();
     refreshOscilloscope();
     startTimerHz(30);
-    setSize(1120, 880);
+    setSize(1120, 918);
 }
 
 OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
@@ -394,9 +525,8 @@ OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
 void OneShotForgeAudioProcessorEditor::applyRandomPrompt()
 {
     auto& apvts = audioProcessor.getApvts();
-    const bool isDrums = juce::roundToInt(apvts.getRawParameterValue("category")->load()) == 0;
     const int curType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
-    const int targetType = (isDrums || curType == 5) ? curType : 0;
+    const int targetType = (curType != 3 && curType != 4) ? curType : 0;
 
     const uint64_t seed = static_cast<uint64_t>(juce::Time::getHighResolutionTicks())
                         ^ (++randomPromptCounter * 2654435761ull);
@@ -428,13 +558,57 @@ void OneShotForgeAudioProcessorEditor::updateDspControlLabels()
         juce::dontSendNotification);
     tailShapeLabel.setText(simpleStyleMode ? "STYLE QUEUE" : "COURBE TAIL", juce::dontSendNotification);
     tailShapeLabel.setColour(juce::Label::textColourId, simpleStyleMode ? kNeonBlue : kTextMuted);
+    loopButton.setButtonText(getContextualLoopButtonText(curType));
     repaint();
+}
+
+void OneShotForgeAudioProcessorEditor::refreshPostTransformButtons()
+{
+    const bool rev = audioProcessor.isReverseEnabled();
+    reverseButton.setToggleState(rev, juce::dontSendNotification);
+    reverseButton.getProperties().set("ledActive", rev);
+    reverseButton.setColour(juce::TextButton::textColourOffId, rev ? kNeonBright : kTextPrimary);
+    reverseButton.setColour(juce::TextButton::textColourOnId, kNeonBright);
+    reverseButton.repaint();
+
+    const float curDb = audioProcessor.getNormTargetDb();
+    for (size_t i = 0; i < normButtons.size(); ++i)
+    {
+        const bool active = std::abs(curDb - kNormTargetsDb[i]) < 0.2f;
+        normButtons[i].getProperties().set("ledActive", active);
+        normButtons[i].setColour(juce::TextButton::textColourOffId, active ? kNeonBright : kTextMuted);
+        normButtons[i].repaint();
+    }
+}
+
+void OneShotForgeAudioProcessorEditor::applyDefaultDurationForSound(int soundType)
+{
+    if (auto* durParam = audioProcessor.getApvts().getParameter("durationMs"))
+    {
+        const int targetMs = getDefaultDurationForSound(soundType);
+        durParam->setValueNotifyingHost(durParam->convertTo0to1(static_cast<float>(targetMs)));
+    }
+}
+
+bool OneShotForgeAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
+{
+    if (promptEditor.hasKeyboardFocus(true))
+        return false;
+
+    if (key.getModifiers().isCommandDown())
+    {
+        if (key.isKeyCode('Z') || key.isKeyCode('z'))
+            return key.getModifiers().isShiftDown() ? audioProcessor.redo() : audioProcessor.undo();
+        if (key.isKeyCode('Y') || key.isKeyCode('y'))
+            return audioProcessor.redo();
+    }
+    return false;
 }
 
 void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
 {
     auto& apvts = audioProcessor.getApvts();
-    const bool isDrums = juce::roundToInt(apvts.getRawParameterValue("category")->load()) == 0;
+    const int catIdx = juce::jlimit(0, 6, juce::roundToInt(apvts.getRawParameterValue("category")->load()));
     const int currentSoundType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
 
     auto styleTab = [](juce::TextButton& btn, bool active) {
@@ -442,56 +616,82 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
         btn.setColour(juce::TextButton::textColourOffId, active ? kNeonBright : kTextMuted);
         btn.repaint();
     };
-    styleTab(drumsTabButton, isDrums);
-    styleTab(melodicTabButton, !isDrums);
+    for (size_t i = 0; i < categoryTabButtons.size(); ++i)
+        styleTab(categoryTabButtons[i], static_cast<int>(i) == catIdx);
 
     updatingSoundTypeUi = true;
     soundTypeBox.clear(juce::dontSendNotification);
 
     const bool wasVisible = v0NoticeLabel.isVisible();
-    if (isDrums)
-    {
-        soundTypeBox.addItem("Kick", 1);
-        soundTypeBox.addItem("Snare", 2);
-        soundTypeBox.addItem("Hi-Hat", 3);
-        soundTypeBox.addItem("OpenHat", 7);
-        soundTypeBox.addItem("Tom", 8);
-
-        const bool validDrum = (currentSoundType == 0 || currentSoundType == 1
-                             || currentSoundType == 2 || currentSoundType == 6
-                             || currentSoundType == 7);
-        const int targetId = validDrum ? (currentSoundType + 1) : 1;
-        soundTypeBox.setSelectedId(targetId, juce::dontSendNotification);
-        if (!validDrum)
+    int defaultSound = 0;
+    auto isValidForCategory = [catIdx](int st) -> bool {
+        switch (catIdx)
         {
-            if (auto* st = apvts.getParameter("soundType"))
-                st->setValueNotifyingHost(st->convertTo0to1(0.0f));
+            case 0: return st == 0 || st == 1 || st == 2 || st == 6 || st == 7;
+            case 1: return st == 5;
+            case 2: return st == 10 || st == 11 || st == 13;
+            case 3: return st == 9 || st == 14;
+            case 4: return st == 12 || st == 8;
+            case 5: return st == 3;
+            case 6: return st == 4;
+            default: return false;
         }
+    };
 
-        v0NoticeLabel.setVisible(false);
-        generateButton.setEnabled(true);
-        randomPromptButton.setEnabled(true);
-    }
-    else
+    switch (catIdx)
     {
-        soundTypeBox.addItem("Bass", 6);
-        soundTypeBox.addItem("Synth (V.2)", 4);
-        soundTypeBox.addItem("Vocal (V.2)", 5);
-
-        const bool validMelodic = (currentSoundType == 3 || currentSoundType == 4 || currentSoundType == 5);
-        const int targetId = validMelodic ? (currentSoundType + 1) : 6;
-        soundTypeBox.setSelectedId(targetId, juce::dontSendNotification);
-        if (!validMelodic)
-        {
-            if (auto* st = apvts.getParameter("soundType"))
-                st->setValueNotifyingHost(st->convertTo0to1(5.0f));
-        }
-
-        const bool bassActive = (targetId == 6);
-        v0NoticeLabel.setVisible(!bassActive);
-        generateButton.setEnabled(bassActive);
-        randomPromptButton.setEnabled(bassActive);
+        case 0: // Drums
+            soundTypeBox.addItem("Kick", 1);
+            soundTypeBox.addItem("Snare", 2);
+            soundTypeBox.addItem("Hi-Hat", 3);
+            soundTypeBox.addItem("OpenHat", 7);
+            soundTypeBox.addItem("Tom", 8);
+            defaultSound = 0;
+            break;
+        case 1: // Basse
+            soundTypeBox.addItem("Bass", 6);
+            defaultSound = 5;
+            break;
+        case 2: // Cordes
+            soundTypeBox.addItem("Harpe", 11);
+            soundTypeBox.addItem("Violon", 12);
+            soundTypeBox.addItem("Guitare", 14);
+            defaultSound = 10;
+            break;
+        case 3: // Vent
+            soundTypeBox.addItem("Flute traversiere", 10);
+            soundTypeBox.addItem("Accordeon", 15);
+            defaultSound = 9;
+            break;
+        case 4: // Claviers
+            soundTypeBox.addItem("Piano", 13);
+            soundTypeBox.addItem("Bell", 9);
+            defaultSound = 12;
+            break;
+        case 5: // Synth (V.3)
+            soundTypeBox.addItem("Synth (V.3)", 4);
+            defaultSound = 3;
+            break;
+        case 6: // Vocals (V.3)
+        default:
+            soundTypeBox.addItem("Vocal (V.3)", 5);
+            defaultSound = 4;
+            break;
     }
+
+    const int targetSound = isValidForCategory(currentSoundType) ? currentSoundType : defaultSound;
+    soundTypeBox.setSelectedId(targetSound + 1, juce::dontSendNotification);
+    if (!isValidForCategory(currentSoundType))
+    {
+        if (auto* st = apvts.getParameter("soundType"))
+            st->setValueNotifyingHost(st->convertTo0to1(static_cast<float>(defaultSound)));
+    }
+
+    const bool supported = (targetSound != 3 && targetSound != 4);
+    v0NoticeLabel.setVisible(!supported);
+    generateButton.setEnabled(supported);
+    randomPromptButton.setEnabled(supported);
+
     updatingSoundTypeUi = false;
     updateDspControlLabels();
 
@@ -644,6 +844,15 @@ void OneShotForgeAudioProcessorEditor::timerCallback()
         refreshHistoryComboBox();
     }
 
+    const auto uRev = audioProcessor.getUndoRevision();
+    if (uRev != lastSyncedUndoRevision)
+    {
+        lastSyncedUndoRevision = uRev;
+        undoButton.setEnabled(audioProcessor.canUndo());
+        redoButton.setEnabled(audioProcessor.canRedo());
+        refreshPostTransformButtons();
+    }
+
     const bool loopState = audioProcessor.getApvts().getRawParameterValue("loopEnabled")->load() >= 0.5f;
     if (loopButton.getToggleState() != loopState)
         loopButton.setToggleState(loopState, juce::dontSendNotification);
@@ -785,38 +994,42 @@ void OneShotForgeAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced(26, 22);
 
-    // Top Control Plate: Fixed-width vertical slide switch (Pro/Style) -> Drums/Melodies -> dropdowns + Durée fader
-    headerPlateBounds = area.removeFromTop(72).expanded(4, 2);
-    auto topBar = headerPlateBounds.reduced(16, 6);
+    // Top Control Plate (2 clean rows):
+    // Left: Fixed-width vertical slide switch (Pro/Style — ZERO shift!)
+    // Row 1: Brand + 7 family category tabs (Drums, Basse, Cordes, Vent, Claviers, Synth V3, Vocals V3)
+    // Row 2: Sound | Genre | Key Lock | Duree horizontal fader
+    headerPlateBounds = area.removeFromTop(90).expanded(4, 2);
+    auto topBar = headerPlateBounds.reduced(14, 8);
 
-    uiModeToggle.setBounds(topBar.removeFromLeft(50).reduced(0, 1));
+    uiModeToggle.setBounds(topBar.removeFromLeft(50).withSizeKeepingCentre(50, 60));
     topBar.removeFromLeft(12);
 
-    auto catCol = topBar.removeFromLeft(182);
-    brandLabel.setBounds(catCol.removeFromTop(18));
-    catCol.removeFromTop(4);
-    auto tabsRow = catCol.removeFromTop(34);
-    drumsTabButton.setBounds(tabsRow.removeFromLeft(84).reduced(2, 0));
-    tabsRow.removeFromLeft(6);
-    melodicTabButton.setBounds(tabsRow.removeFromLeft(90).reduced(2, 0));
+    auto row1 = topBar.removeFromTop(30);
+    brandLabel.setBounds(row1.removeFromLeft(138));
+    row1.removeFromLeft(10);
+    const int tabCount = static_cast<int>(categoryTabButtons.size());
+    const int tabGap = 4;
+    const int tabW = (row1.getWidth() - tabGap * (tabCount - 1)) / tabCount;
+    for (int i = 0; i < tabCount; ++i)
+    {
+        categoryTabButtons[static_cast<size_t>(i)].setBounds(row1.removeFromLeft(tabW));
+        if (i < tabCount - 1)
+            row1.removeFromLeft(tabGap);
+    }
 
-    topBar.removeFromLeft(18);
-    auto rightStack = topBar;
-    auto dropRow = rightStack.removeFromTop(28);
-    soundTypeBox.setBounds(dropRow.removeFromLeft(175).reduced(2, 0));
-    dropRow.removeFromLeft(10);
-    genreBox.setBounds(dropRow.removeFromLeft(210).reduced(2, 0));
-    dropRow.removeFromLeft(10);
-    keyLockBox.setBounds(dropRow.reduced(2, 0));
+    topBar.removeFromTop(8);
+    auto row2 = topBar.removeFromTop(28);
+    soundTypeBox.setBounds(row2.removeFromLeft(190).reduced(0, 0));
+    row2.removeFromLeft(8);
+    genreBox.setBounds(row2.removeFromLeft(205).reduced(0, 0));
+    row2.removeFromLeft(8);
+    keyLockBox.setBounds(row2.removeFromLeft(205).reduced(0, 0));
+    row2.removeFromLeft(14);
+    durationLabel.setBounds(row2.removeFromLeft(52));
+    row2.removeFromLeft(4);
+    durationSlider.setBounds(row2);
 
-    rightStack.removeFromTop(6);
-    auto durRow = rightStack.removeFromTop(24);
-    durRow.removeFromLeft(juce::jmax(0, durRow.getWidth() - 320));
-    durationLabel.setBounds(durRow.removeFromLeft(56));
-    durRow.removeFromLeft(6);
-    durationSlider.setBounds(durRow);
-
-    area.removeFromTop(12);
+    area.removeFromTop(10);
 
     if (v0NoticeLabel.isVisible())
         v0NoticeLabel.setBounds(area.removeFromTop(22));
@@ -837,19 +1050,31 @@ void OneShotForgeAudioProcessorEditor::resized()
     statusLabel.setBounds(area.removeFromTop(18));
     area.removeFromTop(6);
 
-    // CRT Oscilloscope
-    waveformView.setBounds(area.removeFromTop(184));
-    area.removeFromTop(10);
+    // CRT Oscilloscope + compact Reverse & Normalization strip directly underneath
+    waveformView.setBounds(area.removeFromTop(170));
+    area.removeFromTop(5);
+    auto waveUtilRow = area.removeFromTop(24);
+    reverseButton.setBounds(waveUtilRow.removeFromLeft(88));
+    waveUtilRow.removeFromLeft(14);
+    normLabel.setBounds(waveUtilRow.removeFromLeft(44));
+    waveUtilRow.removeFromLeft(4);
+    for (size_t i = 0; i < normButtons.size(); ++i)
+    {
+        normButtons[i].setBounds(waveUtilRow.removeFromLeft(66).reduced(1, 0));
+        if (i + 1 < normButtons.size())
+            waveUtilRow.removeFromLeft(3);
+    }
+    area.removeFromTop(8);
 
-    // Transport row: Arrow-only Play button + 4-Beat Loop (+ Tempo fader) + slim glass window + FL Drag & Exports
-    auto transportRow = area.removeFromTop(64);
-    auto leftGroup = transportRow.removeFromLeft(296);
+    // Transport row: Arrow-only Play button + contextual Loop (+ Tempo fader) + FL Drag & Exports
+    auto transportRow = area.removeFromTop(62);
+    auto leftGroup = transportRow.removeFromLeft(316);
     playButton.setBounds(leftGroup.removeFromLeft(48).removeFromTop(34));
     leftGroup.removeFromLeft(10);
-    auto loopCol = leftGroup.removeFromLeft(230);
+    auto loopCol = leftGroup.removeFromLeft(250);
     loopButton.setBounds(loopCol.removeFromTop(34));
-    loopCol.removeFromTop(6);
-    auto bpmRow = loopCol.removeFromTop(24);
+    loopCol.removeFromTop(5);
+    auto bpmRow = loopCol.removeFromTop(23);
     loopBpmLabel.setBounds(bpmRow.removeFromLeft(50));
     loopBpmSlider.setBounds(bpmRow);
 
@@ -874,22 +1099,32 @@ void OneShotForgeAudioProcessorEditor::resized()
     historyRow.removeFromRight(8);
     historyBox.setBounds(historyRow.reduced(0, 1));
 
-    area.removeFromTop(12);
+    area.removeFromTop(10);
 
-    // Middle-left Tail Rotary Knob + compact title/reset (flat matte chassis background on right)
+    // Middle deck: Tail Rotary Knob + Macro XY Pad right beside it + compact title / Undo / Redo / Reset
     auto tailRow = area.removeFromTop(108);
     tailRotaryKnob.setBounds(tailRow.removeFromLeft(238));
     tailRow.removeFromLeft(14);
-    auto titleCol = tailRow.removeFromLeft(340).reduced(0, 6);
-    tailShapeLabel.setBounds(titleCol.removeFromTop(14));
+    macroXyPad.setBounds(tailRow.removeFromLeft(280));
+    tailRow.removeFromLeft(18);
+    auto titleCol = tailRow.reduced(0, 4);
+    auto tailHeaderRow = titleCol.removeFromTop(16);
+    tailLockButton.setBounds(tailHeaderRow.removeFromLeft(16));
+    tailHeaderRow.removeFromLeft(6);
+    tailShapeLabel.setBounds(tailHeaderRow);
     dspTitleLabel.setBounds(titleCol.removeFromTop(22));
-    dspSubtitleLabel.setBounds(titleCol.removeFromTop(32));
-    titleCol.removeFromTop(2);
-    resetAiButton.setBounds(titleCol.removeFromLeft(152).removeFromTop(28));
+    dspSubtitleLabel.setBounds(titleCol.removeFromTop(30));
+    titleCol.removeFromTop(4);
+    auto actionBtnRow = titleCol.removeFromTop(26);
+    resetAiButton.setBounds(actionBtnRow.removeFromLeft(152));
+    actionBtnRow.removeFromLeft(8);
+    undoButton.setBounds(actionBtnRow.removeFromLeft(62));
+    actionBtnRow.removeFromLeft(4);
+    redoButton.setBounds(actionBtnRow.removeFromLeft(62));
 
-    area.removeFromTop(12);
+    area.removeFromTop(10);
 
-    // 2 banks of 5 vertical physical synth faders (5 | gap | 5 — exact Image 1 arrangement!)
+    // 2 banks of 5 vertical physical synth faders (5 | gap | 5) with tiny Lock padlock beside each label
     const int bankGap = 16;
     const int bankW = (area.getWidth() - bankGap) / 2;
     bankABounds = area.removeFromLeft(bankW);
@@ -909,7 +1144,13 @@ void OneShotForgeAudioProcessorEditor::resized()
                 inner.getHeight()).reduced(2, 0);
 
             auto& ctrl = dspControls[startIndex + i];
-            ctrl.label.setBounds(cell.removeFromTop(22));
+            auto labelRow = cell.removeFromTop(20);
+            if (ctrl.lockButton != nullptr)
+            {
+                ctrl.lockButton->setBounds(labelRow.removeFromRight(15).withSizeKeepingCentre(15, 15));
+                labelRow.removeFromRight(2);
+            }
+            ctrl.label.setBounds(labelRow);
             ctrl.slider.setBounds(cell);
         }
     };

@@ -955,4 +955,54 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
         transportWindowBounds dans PluginEditor.h/.cpp.
   - Aucune modification audio/DSP/IA ni suppression d'option.
   - A recompiler localement : ./pull.sh && ./compile.sh && ./execute.sh.
+[2026-12-18 - Etape 24] Nouvelle architecture V.2/V.3, 7 nouveaux instruments V.2 et 7 categories d'instruments (Web & VST3) :
+  - Roadmap mise a jour : Synth (id=3) et Vocal (id=4) deplaces en V.3 et places dans deux categories separees.
+  - 7 categories de familles remplacant "Melodies" (retrocompatible APVTS) :
+      * 0 Drums (V.1) : Kick (0), Snare (1), Hi-Hat (2), OpenHat (6), Tom (7).
+      * 1 Basse (V.2) : Bass (5).
+      * 2 Cordes (V.2) : Harpe (10), Violon (11), Guitare (13).
+      * 3 Vent (V.2) : Flute traversiere (9), Accordeon (14).
+      * 4 Claviers (V.2) : Piano (12), Bell (8).
+      * 5 Synth (V.3 preview) : Synth (3).
+      * 6 Vocals (V.3 preview) : Vocal (4).
+  - Synthese physique DSP ajoutee en parite Web Audio (kickEngine.ts) et C++ VST3 (OnnxAudioEngine::synthesizePhysicalMelodicInstrument) :
+      * Bell (partiels inharmoniques bronze + battement + battant).
+      * Flute traversiere (vibrato differe + chiff et souffle).
+      * Harpe & Guitare (guide d'onde Karplus-Strong + encoche mediator + caisse bois).
+      * Violon (onde archet Helmholtz + colophane + vibrato + formant caisse).
+      * Piano (triple unisson a harmoniques etirees + marteau feutre).
+      * Accordeon (triple anche libre musette + soufflet).
+  - MIDI pitch-tracking active dans PluginProcessor::processBlock pour Basse (5) et les 7 instruments melodiques V.2 (8..14).
+  - Mots-cles du bouton "Random" contextualises par instrument dans localPromptEngine.ts et PromptConditioner.cpp.
+  - Labels "Style de Jeu" contextualises pour les 7 nouveaux instruments dans ParameterRack.tsx et PluginEditor.cpp.
+  - Bandeau superieur passe en 2 lignes propres (Web App.tsx + VST3 PluginEditor.cpp 1120x900) pour accueillir les 7 onglets sans debordement ni decalage de l'interrupteur PRO/STYLE.
+  - A recompiler localement : ./pull.sh && ./compile.sh && ./execute.sh.
+[2026-12-18 - Etape 25] Recalibrage acoustique des 7 instruments V.2 + ajout de 5 nouvelles features (Web & VST3) :
+  - Objectifs integres au projet global (Web + C++ VST3 + feuille de route) :
+      1. Verrouillage par parametre (Lock) : tres petit cadenas uniquement a cote de
+         chaque fader (10) et sur le selecteur Tail, protege lors de Generer, Random et XY.
+      2. Macro Pad / XY : pave 2D (Sombre <-> Brillant / Sec <-> Long, centre par defaut)
+         place juste a cote du potar rotatif Tail dans la zone centrale.
+      3. Undo / Redo : historique de 20 actions max (faders, Tail, XY, generation,
+         Reverse, Normalisation) avec boutons Undo/Redo et raccourcis Ctrl+Z / Ctrl+Y.
+      4. Inversion (Reverse) & Normalisation (-0.1 / -3 / -6 dB) : boutons rapides
+         directement sous l'oscilloscope, non destructifs et appliques a la lecture,
+         a la forme d'onde, aux exports WAV/MP3 et au glisser-deposer FL Studio.
+      5. Pre-ecoute en boucle contextuelle : sequenceur 16 pas adapte a l'instrument actif
+         (Kick 4/4, Snare backbeat, Hi-Hat croches, OpenHat contretemps, Tom tribal,
+         ligne de Basse, arpeges Harpe/Piano/Guitare/Bell, melodie Violon/Flute/Accordeon).
+  - Recalibrage acoustique des 7 instruments V.2 (Web kickEngine.ts / localPromptEngine.ts & VST3 OnnxAudioEngine.cpp / PromptConditioner.cpp) :
+      * Harpe : double corde sympathique Karplus-Strong + table epicea + pincement doigt profond.
+      * Violon : duree moyenne augmentee (~950 ms, bodyRatio=0.94) + formants archet enrichis.
+      * Guitare : plus courte (~460 ms, bodyRatio=0.62), attaque mediator plus franche,
+        tension de corde et resonances caisse dreadnought plus naturelles.
+      * Flute traversiere : modele tube ouvert cylindrique (fondamentale pure + 2f0/3f0 doux,
+        souffle bandpass accorde sur f0/2f0, chiff d'embouchure, vibrato AM+FM, anti-repetition).
+      * Accordeon : suppression complete du bruit blanc continu de fond (seul un micro-souffle
+        de soupape filtre passe-bas sur les 20 premieres ms), anches libres musette plus chaudes.
+      * Piano : extinction double etage, inharmonicite acier selon l'octave, marteau feutre
+        non lineaire, bruit de touche, battement unisson 3 cordes et table d'harmonie epicea.
+      * Bell : plus courte (~400 ms, bodyRatio=0.56) et plus percussive (hybride drum/instrument :
+        splash FM bref, knock de corps, battant net, partiels bronze amortis plus vite).
+  - A recompiler localement : ./pull.sh && ./compile.sh && ./execute.sh.
 ================================================================================

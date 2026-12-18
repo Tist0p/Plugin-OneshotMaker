@@ -1,10 +1,36 @@
-export type PluginCategory = "drums" | "melodic";
+export type PluginCategory = "drums" | "bass" | "strings" | "wind" | "keys" | "synth" | "vocals";
 
 export type DrumSoundType = "kick" | "snare" | "hihat" | "openhat" | "tom";
-export type MelodicSoundType = "synth" | "vocal" | "bass";
+export type BassSoundType = "bass";
+export type StringSoundType = "harp" | "violin" | "guitar";
+export type WindSoundType = "flute" | "accordion";
+export type KeysSoundType = "piano" | "bell";
+export type MelodicSoundType =
+  | BassSoundType
+  | StringSoundType
+  | WindSoundType
+  | KeysSoundType
+  | "synth"
+  | "vocal";
 export type SoundType = DrumSoundType | MelodicSoundType;
 
 export type TailShape = "tight" | "round" | "boomy" | "gated";
+export type NormTargetDb = -0.1 | -3 | -6;
+
+export type LockableParamKey =
+  | "startFreqHz"
+  | "endFreqHz"
+  | "pitchDecayMs"
+  | "bodyDecayMs"
+  | "transientClickGain"
+  | "transientToneHz"
+  | "driveAmount"
+  | "subHarmonicBoost"
+  | "lowpassCutoffHz"
+  | "punchBoostDb"
+  | "tailShape";
+
+export type LockedParams = Partial<Record<LockableParamKey, boolean>>;
 
 export interface MusicalKeyOption {
   id: string;

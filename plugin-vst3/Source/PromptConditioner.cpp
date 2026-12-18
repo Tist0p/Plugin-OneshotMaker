@@ -289,6 +289,55 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
         p.punchBoostDb = juce::jlimit(2.0, 6.0, p.punchBoostDb);
         p.tailShape = TailShape::Round;
     }
+    else if (soundType == 8) // Bell (hybrid drum/instrument: shorter + stronger strike)
+    {
+        p.startFreqHz = 340.0; p.endFreqHz = 55.0; p.pitchDecayMs = 14; bodyRatio = 0.56;
+        p.transientClickGain = 0.88; p.transientToneHz = 4600.0; p.driveAmount = 0.14;
+        p.subHarmonicBoost = 0.42; p.lowpassCutoffHz = 9600.0; p.punchBoostDb = 4.2;
+        p.tailShape = TailShape::Tight;
+    }
+    else if (soundType == 9) // Flute traversiere (open-open pipe aeroacoustic model)
+    {
+        p.startFreqHz = 195.0; p.endFreqHz = 55.0; p.pitchDecayMs = 42; bodyRatio = 0.88;
+        p.transientClickGain = 0.46; p.transientToneHz = 2400.0; p.driveAmount = 0.02;
+        p.subHarmonicBoost = 0.24; p.lowpassCutoffHz = 4600.0; p.punchBoostDb = 1.5;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 10) // Harpe (deep sympathetic concert harp)
+    {
+        p.startFreqHz = 225.0; p.endFreqHz = 49.0; p.pitchDecayMs = 18; bodyRatio = 0.92;
+        p.transientClickGain = 0.58; p.transientToneHz = 2750.0; p.driveAmount = 0.04;
+        p.subHarmonicBoost = 0.68; p.lowpassCutoffHz = 6800.0; p.punchBoostDb = 3.2;
+        p.tailShape = TailShape::Boomy;
+    }
+    else if (soundType == 11) // Violon (expressive sustained bowed string)
+    {
+        p.startFreqHz = 190.0; p.endFreqHz = 55.0; p.pitchDecayMs = 68; bodyRatio = 0.94;
+        p.transientClickGain = 0.48; p.transientToneHz = 2150.0; p.driveAmount = 0.11;
+        p.subHarmonicBoost = 0.58; p.lowpassCutoffHz = 4500.0; p.punchBoostDb = 3.2;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 12) // Piano (grand: felt hammer + two-stage string decay)
+    {
+        p.startFreqHz = 245.0; p.endFreqHz = 49.0; p.pitchDecayMs = 15; bodyRatio = 0.82;
+        p.transientClickGain = 0.72; p.transientToneHz = 1950.0; p.driveAmount = 0.06;
+        p.subHarmonicBoost = 0.42; p.lowpassCutoffHz = 5400.0; p.punchBoostDb = 2.8;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 13) // Guitare (shorter, punchier acoustic plucked string)
+    {
+        p.startFreqHz = 250.0; p.endFreqHz = 41.20; p.pitchDecayMs = 16; bodyRatio = 0.62;
+        p.transientClickGain = 0.82; p.transientToneHz = 2900.0; p.driveAmount = 0.08;
+        p.subHarmonicBoost = 0.46; p.lowpassCutoffHz = 5200.0; p.punchBoostDb = 3.6;
+        p.tailShape = TailShape::Tight;
+    }
+    else if (soundType == 14) // Accordeon (warm musette free-reed bank, zero hiss)
+    {
+        p.startFreqHz = 185.0; p.endFreqHz = 55.0; p.pitchDecayMs = 30; bodyRatio = 0.86;
+        p.transientClickGain = 0.24; p.transientToneHz = 1750.0; p.driveAmount = 0.10;
+        p.subHarmonicBoost = 0.62; p.lowpassCutoffHz = 3600.0; p.punchBoostDb = 2.8;
+        p.tailShape = TailShape::Round;
+    }
 
     p.bodyDecayMs = static_cast<int>(p.durationMs * bodyRatio);
 
@@ -297,6 +346,7 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     const bool isCymbal = (soundType == 2 || soundType == 6);
     const bool isTom = (soundType == 7);
     const bool isBass = (soundType == 5);
+    const bool isTonalV2 = (soundType >= 8 && soundType <= 14);
     const std::string text = normalizeAsciiLower(prompt).toStdString();
     juce::StringArray cues;
 
@@ -331,7 +381,7 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     {
         p.endFreqHz = juce::jmin(p.endFreqHz, 42.0);
         p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.24);
-        if (!isCymbal && !isSnare)
+        if (!isCymbal && !isSnare && !isTonalV2)
             p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1150.0);
         cues.add("sub profond");
     }
@@ -370,9 +420,9 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     }
     if (containsAny(text, { "lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty" }))
     {
-        p.driveAmount = juce::jlimit(0.0, 0.55, juce::jmax(p.driveAmount, 0.28));
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 4600.0 : (isSnare ? 3800.0 : 920.0));
-        p.transientToneHz = juce::jmin(p.transientToneHz, isCymbal ? 3400.0 : (isSnare ? 2200.0 : 1100.0));
+        p.driveAmount = juce::jlimit(0.0, isTonalV2 ? 0.38 : 0.55, juce::jmax(p.driveAmount, 0.22));
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 4600.0 : (isSnare ? 3800.0 : (isTonalV2 ? 3200.0 : 920.0)));
+        p.transientToneHz = juce::jmin(p.transientToneHz, isCymbal ? 3400.0 : (isSnare ? 2200.0 : (isTonalV2 ? 2600.0 : 1100.0)));
         cues.add("chaleur analogique");
     }
     if (containsAny(text, { "909", "tr909", "tr-909" }))
@@ -416,13 +466,13 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     }
     if (containsAny(text, { "filtre", "filtered", "etouffe", "sombre", "dark" }))
     {
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 3600.0 : (isSnare ? 2400.0 : 720.0));
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 3600.0 : (isSnare ? 2400.0 : (isTonalV2 ? 1950.0 : 720.0)));
         p.transientClickGain *= 0.65;
         cues.add("filtre sombre");
     }
-    if (containsAny(text, { "brillant", "bright", "airy", "ouvert", "open" }))
+    if (containsAny(text, { "brillant", "bright", "airy", "ouvert", "open", "cristallin", "celeste" }))
     {
-        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, isCymbal ? 9200.0 : (isSnare ? 6200.0 : 3000.0));
+        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, isCymbal ? 9200.0 : (isSnare ? 6200.0 : (isTonalV2 ? 8400.0 : 3000.0)));
         p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 450.0);
         cues.add("brillance ouverte");
     }
@@ -467,6 +517,38 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
             cues.add("sub analogique rond");
         }
     }
+    if (isTonalV2)
+    {
+        if (containsAny(text, { "vibrato", "expressif", "lyrique", "chante" }))
+        {
+            p.pitchDecayMs = juce::jlimit(30, 140, p.pitchDecayMs + 28);
+            cues.add("vibrato expressif");
+        }
+        if (containsAny(text, { "musette", "chorus", "detune", "large", "parisien" }))
+        {
+            p.subHarmonicBoost = juce::jlimit(0.0, 1.0, juce::jmax(p.subHarmonicBoost, 0.82));
+            cues.add("accordage musette/chorus");
+        }
+        if (containsAny(text, { "staccato", "pizz", "pizzicato", "sec", "short" }))
+        {
+            p.bodyDecayMs = static_cast<int>(p.durationMs * 0.36);
+            p.transientClickGain = juce::jlimit(0.0, 1.0, juce::jmax(p.transientClickGain, 0.68));
+            p.tailShape = TailShape::Tight;
+            cues.add("jeu staccato");
+        }
+        if (containsAny(text, { "feutre", "intime", "doux", "soft", "nylon", "ballade" }))
+        {
+            p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 2600.0);
+            p.transientClickGain = juce::jmin(p.transientClickGain, 0.34);
+            cues.add("timbre feutre");
+        }
+        if (containsAny(text, { "cathedrale", "bronze", "glockenspiel", "metal", "cloche", "tubulaire" }))
+        {
+            p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 8600.0);
+            p.subHarmonicBoost = juce::jmax(p.subHarmonicBoost, 0.64);
+            cues.add("harmoniques cristallines");
+        }
+    }
 
     // Détection explicite d'une fréquence en Hz dans le prompt (ex: "48Hz")
     std::smatch match;
@@ -503,6 +585,13 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     else if (soundType == 5) instrumentPrefix = "bass";
     else if (soundType == 6) instrumentPrefix = "openhat";
     else if (soundType == 7) instrumentPrefix = "tom";
+    else if (soundType == 8) instrumentPrefix = "bell";
+    else if (soundType == 9) instrumentPrefix = "flute";
+    else if (soundType == 10) instrumentPrefix = "harp";
+    else if (soundType == 11) instrumentPrefix = "violin";
+    else if (soundType == 12) instrumentPrefix = "piano";
+    else if (soundType == 13) instrumentPrefix = "guitar";
+    else if (soundType == 14) instrumentPrefix = "accordion";
 
     juce::String slug = genre.toLowerCase().retainCharacters("abcdefghijklmnopqrstuvwxyz0123456789");
     if (slug.isEmpty()) slug = "studio";
@@ -748,6 +837,62 @@ juce::String PromptConditioner::generateRandomPrompt(int soundType, uint64_t see
         const std::vector<const char*> filters = { "filtre resonant mordant", "lowpass chaud analogique", "ouverture dynamique", "mediums creuses propres", "harmoniques riches" };
         const std::vector<const char*> tails = { "sub verrouille stable", "glide leger a l'attaque", "extinction nette staccato", "sustain club puissant" };
         return pick(bases) + " " + pick(bodies) + ", " + pick(filters) + ", " + pick(sharedTextures) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 8) // Bell
+    {
+        const std::vector<const char*> bases = { "Bell cristalline", "Cloche tubulaire", "Bell en bronze", "Carillon synthetique", "Glockenspiel" };
+        const std::vector<const char*> colors = { "brillante et celeste", "sombre cathedrale", "metallique pure", "vintage lo-fi", "chaleureuse en laiton" };
+        const std::vector<const char*> attacks = { "attaque de battant precise", "impact clair et net", "frappe feutree douce", "transitoire etincelante" };
+        const std::vector<const char*> tails = { "resonance longue irisee", "partiels scintillants", "chute courte staccato", "halo harmonique ouvert" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(attacks) + ", " + pick(tails) + ".";
+    }
+    if (soundType == 9) // Flute traversiere
+    {
+        const std::vector<const char*> bases = { "Flute traversiere", "Flute de concert", "Flute en bois", "Flute traversiere solo" };
+        const std::vector<const char*> colors = { "aerienne et douce", "chaude et boisee", "brillante et agile", "intime lo-fi", "lyrique expressive" };
+        const std::vector<const char*> breath = { "souffle d'embouchure naturel", "chiff discret a l'attaque", "air veloute", "attaque douce legato" };
+        const std::vector<const char*> vibrato = { "vibrato expressif leger", "tenue stable et pure", "fin de note souple", "couleur de chambre" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(breath) + " et " + pick(vibrato) + ".";
+    }
+    if (soundType == 10) // Harpe
+    {
+        const std::vector<const char*> bases = { "Harpe celtique", "Harpe de concert", "Harpe acoustique", "Harpe pincee" };
+        const std::vector<const char*> colors = { "cristalline et lumineuse", "douce et feutree", "boisee et chaleureuse", "etheree celeste", "intime vintage" };
+        const std::vector<const char*> pluck = { "pincement de doigt delicat", "attaque nette en nylon", "transitoire perlee", "jeu arpege doux" };
+        const std::vector<const char*> tails = { "resonance de table longue", "extinction propre et ronde", "harmoniques aeriennes", "sustain soyeux" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(pluck) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 11) // Violon
+    {
+        const std::vector<const char*> bases = { "Violon solo", "Violon classique", "Violon acoustique", "Violon expressif" };
+        const std::vector<const char*> colors = { "chaud et boise", "sombre melancolique", "brillant dramatique", "intime vintage", "lyrique et profond" };
+        const std::vector<const char*> bowing = { "coup d'archet doux", "attaque franche de colophane", "pizzicato sec et precis", "legato chantant" };
+        const std::vector<const char*> tails = { "vibrato expressif naturel", "resonance de caisse equilibree", "tenue tendue cinema", "couleur de studio" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(bowing) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 12) // Piano
+    {
+        const std::vector<const char*> bases = { "Piano a queue", "Piano droit feutre", "Piano studio", "Piano acoustique" };
+        const std::vector<const char*> colors = { "chaud et intime", "brillant concert", "doux neo-classique", "vintage lo-fi tape", "sombre cinematique" };
+        const std::vector<const char*> hammer = { "attaque de marteau franche", "feutre doux etouffe", "transitoire precise et claire", "frappe dynamique" };
+        const std::vector<const char*> tails = { "resonance de table d'harmonie", "etouffoir court staccato", "sustain rond naturel", "cordes equilibrees" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(hammer) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 13) // Guitare
+    {
+        const std::vector<const char*> bases = { "Guitare acoustique", "Guitare folk", "Guitare classique nylon", "Guitare studio" };
+        const std::vector<const char*> colors = { "boisee et chaleureuse", "brillante et claquante", "douce et feutree", "vintage lo-fi", "intime fingerstyle" };
+        const std::vector<const char*> pluck = { "attaque de mediator nette", "pincement aux doigts rond", "gratte precis", "transitoire de corde vive" };
+        const std::vector<const char*> tails = { "resonance de caisse naturelle", "extinction seche staccato", "chaleur des mediums", "tenue acoustique propre" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(pluck) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 14) // Accordeon
+    {
+        const std::vector<const char*> bases = { "Accordeon musette", "Accordeon parisien", "Accordeon acoustique", "Accordeon chromatique" };
+        const std::vector<const char*> colors = { "chaleureux et festif", "vintage retro", "melancolique doux", "riche et expressif", "large chorus musette" };
+        const std::vector<const char*> bellow = { "attaque de soufflet nette", "mise en vibration souple", "jeu detache staccato", "pression reguliere" };
+        const std::vector<const char*> tails = { "anches legerement desaccordees", "grain boise naturel", "souffle discret realiste", "tenue chaleureuse" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(bellow) + " et " + pick(tails) + ".";
     }
 
     // Kick (0)

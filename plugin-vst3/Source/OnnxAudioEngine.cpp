@@ -383,6 +383,10 @@ void OnnxAudioEngine::synthesizePhysicalPercussion(int soundType, const KickDspP
     {
         synthesizePhysicalTom(params, out, variationSeed);
     }
+    else if (soundType >= 8 && soundType <= 14)
+    {
+        synthesizePhysicalMelodicInstrument(soundType, params, out, variationSeed);
+    }
     else
     {
         synthesizePhysicalKick(params, out, variationSeed);
@@ -861,6 +865,393 @@ void OnnxAudioEngine::synthesizePhysicalBass(const KickDspParams& params,
     }
 }
 
+void OnnxAudioEngine::synthesizePhysicalMelodicInstrument(int soundType,
+                                                          const KickDspParams& params,
+                                                          std::vector<float>& out,
+                                                          uint64_t variationSeed) const
+{
+    const double durationSec = juce::jlimit(0.15, 1.25, params.durationMs / 1000.0);
+    const size_t n = static_cast<size_t>(durationSec * kSampleRate);
+    out.assign(n, 0.0f);
+
+    uint32_t seed = static_cast<uint32_t>(
+        variationSeed * 2654435761u + static_cast<uint32_t>(params.durationMs) * 509u
+        + static_cast<uint32_t>(soundType + 1) * 0x9E37u);
+    auto noise = [&seed]() -> double {
+        seed = seed * 1664525u + 1013904223u;
+        return (static_cast<double>(seed) / 2147483648.0) - 1.0;
+    };
+    const double vA = (variationSeed > 0) ? noise() : 0.0;
+    const double vB = (variationSeed > 0) ? noise() : 0.0;
+
+    const double pi = juce::MathConstants<double>::pi;
+    const double twoPi = 2.0 * pi;
+    const double rootSub = juce::jlimit(32.7, 65.41, params.endFreqHz);
+    double octScale = 8.0; // bell (8) & flute (9)
+    if (soundType == 13)      octScale = 3.0; // guitar
+    else if (soundType == 12 || soundType == 14) octScale = 4.0; // piano & accordion
+    else if (soundType == 10) octScale = 5.0; // harp
+    else if (soundType == 11) octScale = 6.0; // violin
+
+    const double f0 = rootSub * octScale * (1.0 + 0.002 * vA);
+    const double bodySec = juce::jlimit(0.09, 1.18, params.bodyDecayMs / 1000.0);
+    const double clickGain = juce::jlimit(0.0, 1.0, params.transientClickGain);
+    const double harmLevel = juce::jlimit(0.0, 1.0, params.subHarmonicBoost);
+    const double driveNorm = juce::jlimit(0.0, 1.0, params.driveAmount);
+    const double vibratoDelaySec = juce::jlimit(0.05, 0.28, params.pitchDecayMs / 500.0);
+
+    auto shapeEnv = [&](double t, double tau) -> double {
+        if (params.tailShape == TailShape::Tight)
+            return std::exp(-t / juce::jmax(0.032, tau * 0.52));
+        if (params.tailShape == TailShape::Boomy)
+            return std::exp(-t / juce::jmax(0.11, tau * 1.32));
+        if (params.tailShape == TailShape::Gated)
+        {
+            const double g = juce::jmax(0.09, bodySec * 0.85);
+            return (t < g) ? (1.0 - 0.14 * (t / g)) : (0.86 * std::exp(-(t - g) / 0.009));
+        }
+        return std::exp(-t / juce::jmax(0.05, tau));
+    };
+
+    if (soundType == 8) // Bell: hybrid percussive/melodic (short FM splash + hard knock + damped bronze partials)
+    {
+        static constexpr std::array<double, 6> partials = { 1.0, 2.0, 2.404, 2.756, 3.0, 4.07 };
+        static constexpr std::array<double, 6> amps     = { 0.78, 0.44, 0.36, 0.24, 0.20, 0.12 };
+        static constexpr std::array<double, 6> decays   = { 0.72, 0.48, 0.36, 0.28, 0.24, 0.16 };
+        const double beatDetune = 1.0 + 0.0022 + harmLevel * 0.0026;
+        const double bellTauBase = juce::jmin(0.42, bodySec * 0.68);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            double sum = 0.0;
+            for (size_t k = 0; k < partials.size(); ++k)
+            {
+                const double fk = f0 * partials[k];
+                const double env = shapeEnv(t, bellTauBase * decays[k]);
+                const double osc = std::sin(twoPi * fk * t)
+                                 + (k < 3 ? 0.32 * std::sin(twoPi * fk * beatDetune * t) : 0.0);
+                sum += osc * amps[k] * env;
+            }
+            const double fmSplash = (t < 0.055)
+                ? std::sin(twoPi * f0 * 1.414 * t
+                           + (1.8 + clickGain * 2.2) * std::exp(-t / 0.009) * std::sin(twoPi * f0 * 3.17 * t))
+                  * std::exp(-t / 0.016) * (0.28 + clickGain * 0.35)
+                : 0.0;
+            const double bodyKnock = (t < 0.018)
+                ? std::sin(twoPi * (240.0 + 180.0 * clickGain) * t) * std::exp(-t / 0.0042) * (0.28 + 0.34 * clickGain)
+                : 0.0;
+            const double clapper = (t < 0.010)
+                ? (0.35 + clickGain * 0.65) * std::exp(-t / 0.0019)
+                  * (noise() * 0.55 + std::sin(twoPi * params.transientToneHz * t) * 0.45)
+                : 0.0;
+            const double atk = (t < 0.0005) ? (t / 0.0005) : 1.0;
+            out[i] = static_cast<float>((sum * 0.46 + fmSplash + bodyKnock + clapper) * atk);
+        }
+    }
+    else if (soundType == 9) // Flute traversiere: open-open cylindrical air-jet model
+    {
+        const double randA = 0.5 + 0.5 * vA;
+        const double randB = 0.5 + 0.5 * vB;
+        const double vibHz = 4.6 + 1.4 * randA;
+        const double breathAmount = 0.06 + 0.07 * randB + clickGain * 0.08;
+        const double chiffDur = 0.022 + 0.022 * randA;
+        const double h2Ratio = 0.08 + harmLevel * 0.14 + 0.05 * randB;
+        const double h3Ratio = 0.015 + harmLevel * 0.04;
+        const double scoopDepth = 0.012 + 0.016 * randA;
+        const double atkSec = 0.048 + 0.036 * randB;
+
+        struct BiquadBp { double b0, b2, a1, a2, x1 = 0, x2 = 0, y1 = 0, y2 = 0; };
+        auto makeBp = [&](double fc, double q) -> BiquadBp {
+            const double w0 = (twoPi * juce::jmin(fc, kSampleRate * 0.4)) / kSampleRate;
+            const double alpha = std::sin(w0) / (2.0 * q);
+            const double a0 = 1.0 + alpha;
+            return { alpha / a0, -alpha / a0, (-2.0 * std::cos(w0)) / a0, (1.0 - alpha) / a0 };
+        };
+        auto tickBp = [](BiquadBp& f, double x) -> double {
+            const double y = f.b0 * x + f.b2 * f.x2 - f.a1 * f.y1 - f.a2 * f.y2;
+            f.x2 = f.x1; f.x1 = x; f.y2 = f.y1; f.y1 = y;
+            return y;
+        };
+        auto jet1 = makeBp(f0 * (1.02 + 0.04 * vA), 4.8);
+        auto jet2 = makeBp(f0 * (2.0 + 0.06 * vB), 3.6);
+        auto airHigh = makeBp(juce::jmin(3400.0, f0 * 3.8), 1.8);
+
+        double phase = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double vibEnv = (t > vibratoDelaySec) ? juce::jmin(1.0, (t - vibratoDelaySec) / 0.22) : 0.0;
+            const double vibW = std::sin(twoPi * vibHz * t);
+            const double pitchVib = 1.0 + vibEnv * (0.0022 + harmLevel * 0.002) * vibW;
+            const double ampVib = 1.0 + vibEnv * (0.065 + 0.045 * randA) * vibW;
+            const double scoop = 1.0 - scoopDepth * std::exp(-t / 0.036);
+            phase += (twoPi * f0 * pitchVib * scoop) / kSampleRate;
+
+            const double w = noise();
+            const double n1 = tickBp(jet1, w);
+            const double n2 = tickBp(jet2, w);
+            const double n3 = tickBp(airHigh, w);
+
+            const double atk = (t < atkSec) ? (0.5 - 0.5 * std::cos((pi * t) / atkSec)) : 1.0;
+            const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.25);
+            const double chiffEnv = std::exp(-t / chiffDur) * (t < 0.003 ? (t / 0.003) : 1.0);
+            const double chiff = chiffEnv * (0.55 * n2 + 0.35 * n1 + 0.25 * n3) * (0.55 + clickGain * 0.85);
+            const double steadyBreath = breathAmount * env * atk * (0.65 * n1 + 0.28 * n2 + 0.14 * n3);
+            const double h2Bloom = juce::jmin(1.0, t / (atkSec * 1.4));
+            const double tone = std::sin(phase) * 0.88
+                              + std::sin(phase * 2.0) * h2Ratio * h2Bloom
+                              + std::sin(phase * 3.0) * h3Ratio * h2Bloom;
+            out[i] = static_cast<float>(tone * env * atk * ampVib + chiff + steadyBreath);
+        }
+    }
+    else if (soundType == 10) // Harpe: dual sympathetic Karplus-Strong strings + spruce soundboard
+    {
+        const size_t delayLen = static_cast<size_t>(juce::jlimit(24, 2048, static_cast<int>(std::round(kSampleRate / f0))));
+        const size_t sympLen = static_cast<size_t>(juce::jlimit(12, 1024, static_cast<int>(delayLen / 2)));
+        std::vector<double> ring(delayLen, 0.0);
+        std::vector<double> symp(sympLen, 0.0);
+        double lpState = 0.0;
+        const double bright = juce::jlimit(0.18, 0.86, 0.28 + clickGain * 0.45);
+        for (size_t k = 0; k < delayLen; ++k)
+        {
+            lpState = lpState * (1.0 - bright) + noise() * bright;
+            const double tri = std::sin((pi * static_cast<double>(k)) / static_cast<double>(delayLen));
+            ring[k] = lpState * (0.45 + 0.55 * tri);
+        }
+        const size_t pluckOffset = std::max<size_t>(2, static_cast<size_t>(static_cast<double>(delayLen) * 0.34));
+        const std::vector<double> copy = ring;
+        for (size_t k = 0; k < delayLen; ++k)
+            ring[k] = copy[k] - 0.18 * copy[(k + pluckOffset) % delayLen];
+
+        const double fbMain = (params.tailShape == TailShape::Tight) ? 0.991
+                            : (params.tailShape == TailShape::Boomy) ? 0.9982 : 0.9968;
+        const double damp = 0.18 + (1.0 - harmLevel) * 0.16;
+        size_t idx = 0, sIdx = 0;
+        double prevOut = 0.0, bodyLp1 = 0.0, bodyLp2 = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double cur = ring[idx];
+            const size_t nextIdx = (idx + 1) % delayLen;
+            ring[idx] = (cur * (1.0 - damp) + ring[nextIdx] * damp) * fbMain;
+            idx = nextIdx;
+
+            const double sCur = symp[sIdx];
+            const size_t sNext = (sIdx + 1) % sympLen;
+            symp[sIdx] = (sCur * 0.72 + symp[sNext] * 0.28) * 0.9962 + cur * (0.045 + harmLevel * 0.04);
+            sIdx = sNext;
+
+            const double board = 0.16 * std::sin(twoPi * 165.0 * t) * std::exp(-t / 0.26)
+                               + 0.11 * std::sin(twoPi * 308.0 * t) * std::exp(-t / 0.18)
+                               + 0.07 * std::sin(twoPi * 585.0 * t) * std::exp(-t / 0.12)
+                               + 0.18 * std::sin(twoPi * f0 * t) * std::exp(-t / (bodySec * 1.15));
+            const double fingerAtk = (t < 0.010)
+                ? clickGain * 0.18 * std::exp(-t / 0.0028) * (noise() * 0.5 + 0.5 * std::sin(twoPi * 820.0 * t))
+                : 0.0;
+            const double envGate = (params.tailShape == TailShape::Gated && t > bodySec * 0.78)
+                ? std::exp(-(t - bodySec * 0.78) / 0.012) : 1.0;
+            const double mixed = 0.76 * cur + 0.22 * sCur + board * (0.55 + harmLevel * 0.45) + fingerAtk;
+            bodyLp1 += 0.32 * (mixed - bodyLp1);
+            bodyLp2 += 0.12 * (bodyLp1 - bodyLp2);
+            const double warmOut = 0.68 * mixed + 0.32 * (bodyLp1 - 0.35 * bodyLp2);
+            out[i] = static_cast<float>((0.86 * warmOut + 0.14 * prevOut) * envGate);
+            prevOut = out[i];
+        }
+    }
+    else if (soundType == 13) // Guitare: natural pick impact + tension pitch bend + fractional Karplus-Strong + dreadnought body
+    {
+        const double baseDelay = kSampleRate / f0;
+        const size_t bufSize = static_cast<size_t>(juce::jlimit(64, 2048, static_cast<int>(std::ceil(baseDelay)) + 16));
+        std::vector<double> ring(bufSize, 0.0);
+        const size_t initLen = static_cast<size_t>(std::floor(baseDelay));
+        double lpState = 0.0;
+        const double bright = juce::jlimit(0.28, 0.95, 0.46 + clickGain * 0.46);
+        for (size_t k = 0; k < initLen; ++k)
+        {
+            lpState = lpState * (1.0 - bright) + noise() * bright;
+            ring[k] = lpState;
+        }
+        const size_t notchOffset = std::max<size_t>(2, static_cast<size_t>(static_cast<double>(initLen) * 0.19));
+        const std::vector<double> copy = ring;
+        for (size_t k = 0; k < initLen; ++k)
+            ring[k] = copy[k] - 0.42 * copy[(k + notchOffset) % initLen];
+
+        const double feedback = (params.tailShape == TailShape::Tight) ? 0.983
+                              : (params.tailShape == TailShape::Boomy) ? 0.9935 : 0.9885;
+        const double damp = 0.44 + (1.0 - harmLevel) * 0.14;
+        size_t writeIdx = 0;
+        double lpLoop = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double pitchMult = 1.0 + (0.009 + 0.007 * clickGain) * std::exp(-t / 0.028);
+            const double curDelay = juce::jlimit(12.0, static_cast<double>(bufSize - 2), baseDelay / pitchMult);
+            double readPos = static_cast<double>(writeIdx) - curDelay;
+            while (readPos < 0.0) readPos += static_cast<double>(bufSize);
+            const size_t idx0 = static_cast<size_t>(std::floor(readPos));
+            const size_t idx1 = (idx0 + 1) % bufSize;
+            const double frac = readPos - static_cast<double>(idx0);
+            const double delayed = ring[idx0] * (1.0 - frac) + ring[idx1] * frac;
+
+            lpLoop = lpLoop * damp + delayed * (1.0 - damp);
+            ring[writeIdx] = lpLoop * feedback;
+            writeIdx = (writeIdx + 1) % bufSize;
+
+            const double pickClick = (t < 0.009)
+                ? (0.38 + clickGain * 0.62) * std::exp(-t / 0.0017)
+                  * (0.6 * noise() + 0.4 * std::sin(twoPi * (2400.0 + clickGain * 1400.0) * t))
+                : 0.0;
+            const double fretThump = (t < 0.024)
+                ? std::sin(twoPi * 165.0 * t) * std::exp(-t / 0.0065) * (0.24 + 0.22 * clickGain) : 0.0;
+            const double bodyRes = 0.16 * std::sin(twoPi * 105.0 * t) * std::exp(-t / 0.075)
+                                 + 0.10 * std::sin(twoPi * 212.0 * t) * std::exp(-t / 0.055)
+                                 + 0.06 * std::sin(twoPi * 460.0 * t) * std::exp(-t / 0.038);
+            const double envGate = (params.tailShape == TailShape::Gated && t > bodySec * 0.68)
+                ? std::exp(-(t - bodySec * 0.68) / 0.009) : 1.0;
+            const double strFade = std::exp(-t / juce::jmax(0.14, bodySec * 0.85));
+            out[i] = static_cast<float>((delayed * strFade + pickClick + fretThump + bodyRes) * envGate);
+        }
+    }
+    else if (soundType == 11) // Violon: warm bowed Helmholtz string + body formants + expressive vibrato
+    {
+        double phase = 0.0;
+        const double vibHz = 5.4 + 0.55 * vA;
+        double lpA = 0.0, bpB = 0.0, bpC = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double vibEnv = (t > vibratoDelaySec) ? juce::jmin(1.0, (t - vibratoDelaySec) / 0.19) : 0.0;
+            const double vibW = std::sin(twoPi * vibHz * t);
+            const double vib = 1.0 + vibEnv * (0.0055 + harmLevel * 0.0045) * vibW;
+            const double ampVib = 1.0 + vibEnv * 0.045 * vibW;
+            phase += (twoPi * f0 * vib) / kSampleRate;
+            const double saw = 2.0 * std::fmod(phase / twoPi, 1.0) - 1.0;
+            const double bowed = 0.52 * saw + 0.30 * std::sin(phase) + 0.18 * std::sin(phase * 2.0);
+            const double rosin = (t < 0.095)
+                ? (clickGain * 0.22 * std::exp(-t / 0.032) * noise())
+                : (clickGain * 0.025 * noise());
+
+            const double atk = (t < 0.09) ? (0.5 - 0.5 * std::cos((pi * t) / 0.09)) : 1.0;
+            const double env = shapeEnv(t, bodySec * 1.38);
+            lpA += 0.15 * (bowed + rosin - lpA);
+            bpB += 0.048 * (lpA - bpB);
+            bpC += 0.24 * (bowed - bpC);
+            const double body = 0.58 * lpA + 0.48 * (lpA - bpB) + 0.18 * (bowed - bpC);
+            out[i] = static_cast<float>(body * atk * env * ampVib);
+        }
+    }
+    else if (soundType == 12) // Piano: felt hammer + octave-scaled steel inharmonicity + 2-stage decay + soundboard
+    {
+        const double B = 0.00042 + std::pow(f0 / 440.0, 2.0) * 0.00035;
+        static constexpr std::array<double, 3> detunes = { -0.0011, 0.0, 0.0013 };
+        static constexpr std::array<double, 3> pOffsets = { 0.0, 0.42, 0.91 };
+        static constexpr int maxH = 10;
+        std::array<double, maxH * 3> phases {};
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double fastDrop = std::exp(-t / juce::jmax(0.08, bodySec * 0.28));
+            const double slowHold = std::exp(-t / juce::jmax(0.22, bodySec * 1.05));
+            double sum = 0.0;
+            for (int h = 1; h <= maxH; ++h)
+            {
+                const double hd = static_cast<double>(h);
+                const double fh = f0 * hd * std::sqrt(1.0 + B * hd * hd);
+                if (fh > kSampleRate * 0.42) break;
+                const double hFade = std::exp(-t / juce::jmax(0.025, (bodySec * 0.85) / (0.45 + 0.52 * hd * hd * 0.22)));
+                const double hAmp = (1.0 / std::pow(hd, 1.48)) * (h == 1 ? 1.0 : (0.65 + clickGain * 0.35));
+                const double stageMix = (0.58 * fastDrop + 0.42 * slowHold) * hFade;
+                for (size_t d = 0; d < 3; ++d)
+                {
+                    const size_t pIdx = static_cast<size_t>((h - 1) * 3) + d;
+                    phases[pIdx] += (twoPi * fh * (1.0 + detunes[d])) / kSampleRate;
+                    sum += std::sin(phases[pIdx] + pOffsets[d]) * hAmp * stageMix * 0.33;
+                }
+            }
+            const double keyThump = (t < 0.026)
+                ? std::sin(twoPi * 118.0 * t) * std::exp(-t / 0.0068) * (0.26 + 0.20 * clickGain) : 0.0;
+            const double feltImpact = (t < 0.015)
+                ? clickGain * 0.46 * std::exp(-t / 0.0029)
+                  * (0.55 * noise() + 0.45 * std::sin(twoPi * juce::jmin(2200.0, params.transientToneHz) * t))
+                : 0.0;
+            const double board = 0.075 * std::sin(twoPi * 258.0 * t) * std::exp(-t / 0.16)
+                               + 0.045 * std::sin(twoPi * 518.0 * t) * std::exp(-t / 0.12);
+            const double atk = (t < 0.0014) ? (t / 0.0014) : 1.0;
+            out[i] = static_cast<float>((sum * 0.52 + keyThump + feltImpact + board) * atk);
+        }
+    }
+    else // Accordion (14): zero background hiss! Warm asymmetrical free-reeds + grille formant + valve puff
+    {
+        const double detuneAmt = 0.0052 + harmLevel * 0.0068;
+        const std::array<double, 3> ratios = { 1.0 - detuneAmt, 1.0, 1.0 + detuneAmt * 1.08 };
+        std::array<double, 3> phases = { 0.0, 0.0, 0.0 };
+        double bassPhase = 0.0, fmt1 = 0.0, fmt2 = 0.0, valveLp = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double bellowSwell = 1.0 + 0.08 * std::sin(twoPi * 2.2 * t);
+            double reeds = 0.0;
+            for (size_t r = 0; r < 3; ++r)
+            {
+                phases[r] += (twoPi * f0 * ratios[r]) / kSampleRate;
+                const double p = phases[r];
+                const double saw = 2.0 * std::fmod(p / twoPi, 1.0) - 1.0;
+                const double shaped = std::tanh(saw * 1.35 + 0.35 * std::sin(p));
+                reeds += (0.58 * shaped + 0.42 * std::sin(p)) / 3.0;
+            }
+            bassPhase += (twoPi * f0 * 0.5) / kSampleRate;
+            const double bassReed = (0.18 + 0.14 * harmLevel) * std::sin(bassPhase);
+            const double rawReed = (reeds * 0.88 + bassReed) * bellowSwell;
+            fmt1 += 0.20 * (rawReed - fmt1);
+            fmt2 += 0.06 * (fmt1 - fmt2);
+            const double voiced = 0.52 * fmt1 + 0.56 * (fmt1 - fmt2);
+
+            double valve = 0.0;
+            if (t < 0.020)
+            {
+                valveLp = valveLp * 0.86 + noise() * 0.14;
+                valve = clickGain * 0.14 * std::exp(-t / 0.0055) * valveLp;
+            }
+            const double atk = (t < 0.026) ? (0.5 - 0.5 * std::cos((pi * t) / 0.026)) : 1.0;
+            const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.25);
+            out[i] = static_cast<float>(voiced * atk * env + valve);
+        }
+    }
+
+    // Shared post-coloration: body EQ, subtle saturation, DC HPF, master LPF
+    juce::IIRFilter bodyEq, dcHpf, masterLpf;
+    const double bodyHz = juce::jlimit(120.0, 2400.0, f0 * ((soundType == 11 || soundType == 14) ? 1.8 : 1.3));
+    bodyEq.setCoefficients(juce::IIRCoefficients::makePeakFilter(
+        kSampleRate, bodyHz, 1.0,
+        juce::Decibels::decibelsToGain(static_cast<float>(params.punchBoostDb * 0.55))));
+    dcHpf.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, 35.0, 0.707));
+    masterLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(
+        kSampleRate, juce::jlimit(450.0, 14000.0, params.lowpassCutoffHz), 0.707));
+
+    const double drive = 1.0 + driveNorm * 3.2;
+    const double normDrive = std::max(0.1, std::tanh(drive));
+    float peak = 0.0f;
+
+    for (size_t i = 0; i < n; ++i)
+    {
+        float fs = bodyEq.processSingleSampleRaw(out[i]);
+        if (driveNorm > 0.02)
+            fs = static_cast<float>(std::tanh(static_cast<double>(fs) * drive) / normDrive);
+        fs = dcHpf.processSingleSampleRaw(fs);
+        fs = masterLpf.processSingleSampleRaw(fs);
+        out[i] = fs;
+        peak = std::max(peak, std::abs(fs));
+    }
+
+    const float gain = peak > 1e-5f ? 0.955f / peak : 1.0f;
+    const size_t fadeN = std::min(n, static_cast<size_t>(0.012 * kSampleRate));
+    for (size_t i = 0; i < n; ++i)
+    {
+        const size_t remain = n - 1 - i;
+        out[i] *= gain * (remain < fadeN ? static_cast<float>(remain) / static_cast<float>(fadeN) : 1.0f);
+    }
+}
+
 void OnnxAudioEngine::applyNonKickOnnxPostDsp(std::vector<float>& monoSamples,
                                               const KickDspParams& params,
                                               int soundType) const
@@ -1150,6 +1541,13 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
             case 5:  statusMsg = "Synthèse DSP locale Bass"; break;
             case 6:  statusMsg = "Synthèse DSP locale OpenHat"; break;
             case 7:  statusMsg = "Synthèse DSP locale Tom"; break;
+            case 8:  statusMsg = "Synthèse DSP locale Bell"; break;
+            case 9:  statusMsg = "Synthèse DSP locale Flute traversiere"; break;
+            case 10: statusMsg = "Synthèse DSP locale Harpe"; break;
+            case 11: statusMsg = "Synthèse DSP locale Violon"; break;
+            case 12: statusMsg = "Synthèse DSP locale Piano"; break;
+            case 13: statusMsg = "Synthèse DSP locale Guitare"; break;
+            case 14: statusMsg = "Synthèse DSP locale Accordeon"; break;
             default: statusMsg = "Synthèse DSP locale Kick"; break;
         }
     }

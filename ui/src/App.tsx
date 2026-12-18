@@ -1,16 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Download, GripVertical, Loader2, Play, Repeat, Shuffle, Square, Star, Wand2 } from "lucide-react";
+import { ArrowLeftRight, Check, Download, GripVertical, Loader2, Play, Repeat, Shuffle, Square, Star, Wand2 } from "lucide-react";
 import { blobToBase64, encodeMp3Blob, encodeWavBlob, triggerDownload } from "./audio/exporters";
-import { playAudioBuffer, renderKickOneShot, renderPercussionOneShot } from "./audio/kickEngine";
+import {
+  applyPostBufferTransform,
+  playAudioBuffer,
+  renderKickOneShot,
+  renderPercussionOneShot,
+} from "./audio/kickEngine";
 import { generateLocalKickParams, generateRandomPrompt, MUSICAL_KEYS } from "./audio/localPromptEngine";
 import { ParameterRack } from "./components/ParameterRack";
 import { SampleHistoryRack } from "./components/SampleHistoryRack";
 import { WaveformDisplay } from "./components/WaveformDisplay";
 import type {
-  DrumSoundType,
   GeneratedSample,
   KickDspParams,
-  MelodicSoundType,
+  LockableParamKey,
+  LockedParams,
+  NormTargetDb,
   PluginCategory,
   SoundType,
 } from "./types/plugin";
@@ -29,21 +35,43 @@ const GENRES = [
   "Rock / Acoustique",
 ];
 
-const DRUM_OPTIONS: { value: DrumSoundType; label: string; available: boolean }[] = [
-  { value: "kick", label: "Kick", available: true },
-  { value: "snare", label: "Snare", available: true },
-  { value: "hihat", label: "Hi-Hat", available: true },
-  { value: "openhat", label: "OpenHat", available: true },
-  { value: "tom", label: "Tom", available: true },
-];
-
 const STYLE_MODE_STORAGE_KEY = "oneshot_forge_style_mode_v1";
 
-const MELODIC_OPTIONS: { value: MelodicSoundType; label: string; available: boolean }[] = [
-  { value: "bass", label: "Bass", available: true },
-  { value: "synth", label: "Synth (V.2)", available: false },
-  { value: "vocal", label: "Vocal (V.2)", available: false },
+const CATEGORY_TABS: { id: PluginCategory; label: string; isV3?: boolean }[] = [
+  { id: "drums", label: "Drums" },
+  { id: "bass", label: "Basse" },
+  { id: "strings", label: "Cordes" },
+  { id: "wind", label: "Vent" },
+  { id: "keys", label: "Claviers" },
+  { id: "synth", label: "Synth", isV3: true },
+  { id: "vocals", label: "Vocals", isV3: true },
 ];
+
+const CATEGORY_OPTIONS: Record<PluginCategory, { value: SoundType; label: string; available: boolean }[]> = {
+  drums: [
+    { value: "kick", label: "Kick", available: true },
+    { value: "snare", label: "Snare", available: true },
+    { value: "hihat", label: "Hi-Hat", available: true },
+    { value: "openhat", label: "OpenHat", available: true },
+    { value: "tom", label: "Tom", available: true },
+  ],
+  bass: [{ value: "bass", label: "Bass", available: true }],
+  strings: [
+    { value: "harp", label: "Harpe", available: true },
+    { value: "violin", label: "Violon", available: true },
+    { value: "guitar", label: "Guitare", available: true },
+  ],
+  wind: [
+    { value: "flute", label: "Flûte traversière", available: true },
+    { value: "accordion", label: "Accordéon", available: true },
+  ],
+  keys: [
+    { value: "piano", label: "Piano", available: true },
+    { value: "bell", label: "Bell", available: true },
+  ],
+  synth: [{ value: "synth", label: "Synth (V.3)", available: false }],
+  vocals: [{ value: "vocal", label: "Vocal (V.3)", available: false }],
+};
 
 const DEFAULT_INITIAL_PROMPT =
   "Kick techno industriel très sec et percutant, sub propre à 50Hz, attaque claquante et saturation analogique mordante.";
@@ -66,6 +94,137 @@ const INITIAL_PARAMS: KickDspParams = {
     "Analyse locale calibrée pour un kick Techno sec : attaque à 245 Hz descendant vers un sub tendu à 50 Hz avec saturation modérée.",
   durationMs: 360,
 };
+
+const MAX_UNDO_STEPS = 20;
+const NORM_OPTIONS: NormTargetDb[] = [-0.1, -3, -6];
+
+const DEFAULT_DURATION_BY_SOUND: Record<SoundType, number> = {
+  kick: 360,
+  snare: 240,
+  hihat: 150,
+  openhat: 420,
+  tom: 320,
+  bass: 520,
+  bell: 400,
+  flute: 780,
+  harp: 760,
+  violin: 950,
+  piano: 650,
+  guitar: 460,
+  accordion: 680,
+  synth: 460,
+  vocal: 540,
+};
+
+interface LoopStep {
+  step: number; // 0..15 (16th notes over 1 bar of 4 beats)
+  gain: number;
+  semitones: number;
+}
+
+function getContextualLoopConfig(soundType: SoundType): { label: string; steps: LoopStep[] } {
+  switch (soundType) {
+    case "snare":
+      return {
+        label: "Backbeat Snare",
+        steps: [
+          { step: 4, gain: 0.96, semitones: 0 },
+          { step: 12, gain: 0.94, semitones: 0 },
+        ],
+      };
+    case "hihat":
+      return {
+        label: "Groove Hi-Hat",
+        steps: [
+          { step: 0, gain: 0.92, semitones: 0 },
+          { step: 2, gain: 0.56, semitones: 0 },
+          { step: 4, gain: 0.88, semitones: 0 },
+          { step: 6, gain: 0.58, semitones: 0 },
+          { step: 8, gain: 0.92, semitones: 0 },
+          { step: 10, gain: 0.56, semitones: 0 },
+          { step: 12, gain: 0.88, semitones: 0 },
+          { step: 14, gain: 0.72, semitones: 0 },
+        ],
+      };
+    case "openhat":
+      return {
+        label: "Off-Beat OpenHat",
+        steps: [
+          { step: 2, gain: 0.86, semitones: 0 },
+          { step: 6, gain: 0.82, semitones: 0 },
+          { step: 10, gain: 0.88, semitones: 0 },
+          { step: 14, gain: 0.82, semitones: 0 },
+        ],
+      };
+    case "tom":
+      return {
+        label: "Pattern Tom",
+        steps: [
+          { step: 0, gain: 0.94, semitones: 0 },
+          { step: 6, gain: 0.76, semitones: 2 },
+          { step: 10, gain: 0.84, semitones: -2 },
+          { step: 14, gain: 0.74, semitones: 0 },
+        ],
+      };
+    case "bass":
+      return {
+        label: "Ligne de Basse",
+        steps: [
+          { step: 0, gain: 0.95, semitones: 0 },
+          { step: 3, gain: 0.82, semitones: 0 },
+          { step: 6, gain: 0.9, semitones: 3 },
+          { step: 10, gain: 0.86, semitones: 5 },
+          { step: 12, gain: 0.92, semitones: 0 },
+          { step: 14, gain: 0.8, semitones: -2 },
+        ],
+      };
+    case "harp":
+    case "piano":
+    case "guitar":
+    case "bell":
+      return {
+        label: `Arpège ${soundType.charAt(0).toUpperCase() + soundType.slice(1)}`,
+        steps: [
+          { step: 0, gain: 0.9, semitones: 0 },
+          { step: 2, gain: 0.78, semitones: 3 },
+          { step: 4, gain: 0.84, semitones: 7 },
+          { step: 6, gain: 0.82, semitones: 12 },
+          { step: 8, gain: 0.88, semitones: 7 },
+          { step: 10, gain: 0.76, semitones: 5 },
+          { step: 12, gain: 0.82, semitones: 3 },
+          { step: 14, gain: 0.74, semitones: 0 },
+        ],
+      };
+    case "violin":
+    case "flute":
+    case "accordion":
+      return {
+        label: `Mélodie ${soundType === "flute" ? "Flûte" : soundType === "violin" ? "Violon" : "Accordéon"}`,
+        steps: [
+          { step: 0, gain: 0.9, semitones: 0 },
+          { step: 4, gain: 0.84, semitones: 3 },
+          { step: 8, gain: 0.88, semitones: 7 },
+          { step: 12, gain: 0.82, semitones: 5 },
+        ],
+      };
+    default:
+      return {
+        label: "Boucle Kick",
+        steps: [
+          { step: 0, gain: 0.95, semitones: 0 },
+          { step: 4, gain: 0.92, semitones: 0 },
+          { step: 8, gain: 0.95, semitones: 0 },
+          { step: 12, gain: 0.92, semitones: 0 },
+        ],
+      };
+  }
+}
+
+interface UndoSnapshot {
+  params: KickDspParams;
+  reverse: boolean;
+  normDb: NormTargetDb;
+}
 
 function loadSavedSamples(): GeneratedSample[] {
   try {
@@ -102,14 +261,25 @@ export default function App() {
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
 
+  // New V.2 features: Locks, XY Macro Pad, Undo/Redo (20 steps), Reverse & Normalize
+  const [lockedParams, setLockedParams] = useState<LockedParams>({});
+  const [xyPos, setXyPos] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
+  const xyBaseParamsRef = useRef<KickDspParams>(INITIAL_PARAMS);
+  const [reverseEnabled, setReverseEnabled] = useState<boolean>(false);
+  const [normTargetDb, setNormTargetDb] = useState<NormTargetDb>(-0.1);
+  const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<UndoSnapshot[]>([]);
+  const undoTimerRef = useRef<number | null>(null);
+  const pendingUndoBaseRef = useRef<UndoSnapshot | null>(null);
+
   // Rendered AudioBuffer & metering + cached WAV ObjectURL for synchronous Drag & Drop
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
   const [waveform, setWaveform] = useState<Float32Array | null>(null);
-  const [peakDb, setPeakDb] = useState<number>(-0.4);
+  const [peakDb, setPeakDb] = useState<number>(-0.1);
   const [rmsDb, setRmsDb] = useState<number>(-9.2);
   const [cachedWavUrl, setCachedWavUrl] = useState<string | null>(null);
 
-  // Playback & 4-beat Loop state
+  // Playback & Contextual Loop state
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playProgress, setPlayProgress] = useState<number>(0);
   const [isLooping, setIsLooping] = useState<boolean>(false);
@@ -126,12 +296,12 @@ export default function App() {
   const audioBufferRef = useRef<AudioBuffer | null>(null);
   const rafRef = useRef<number | null>(null);
   const loopTimerRef = useRef<number | null>(null);
+  const loopStepRef = useRef<number>(0);
   const cachedWavUrlRef = useRef<string | null>(null);
 
-  const isKickMode = category === "drums" && soundType === "kick";
-  const isV1Percussion = category === "drums" && soundType !== "kick";
-  const isBassMode = category === "melodic" && soundType === "bass";
-  const canGenerate = isKickMode || isV1Percussion || isBassMode;
+  const isKickMode = soundType === "kick";
+  const canGenerate = soundType !== "synth" && soundType !== "vocal";
+  const loopConfig = useMemo(() => getContextualLoopConfig(soundType), [soundType]);
 
   useEffect(() => {
     try {
@@ -157,10 +327,10 @@ export default function App() {
     }
   }, [params.lockedKeyId, lockedKeyId]);
 
-  // Re-render audio & pre-build temporary WAV URL whenever DSP params or supported soundType change
+  // Re-render audio & apply Reverse / Normalize + cache WAV ObjectURL
   useEffect(() => {
     let cancelled = false;
-    if (category !== "drums" && soundType !== "bass") return;
+    if (!canGenerate) return;
     const renderPromise =
       soundType === "kick"
         ? renderKickOneShot(params, renderSeed)
@@ -173,13 +343,14 @@ export default function App() {
     renderPromise
       .then((res) => {
         if (cancelled) return;
-        audioBufferRef.current = res.audioBuffer;
-        setAudioBuffer(res.audioBuffer);
-        setWaveform(res.waveform);
-        setPeakDb(res.peakDb);
-        setRmsDb(res.rmsDb);
+        const post = applyPostBufferTransform(res.audioBuffer, reverseEnabled, normTargetDb);
+        audioBufferRef.current = post.audioBuffer;
+        setAudioBuffer(post.audioBuffer);
+        setWaveform(post.waveform);
+        setPeakDb(post.peakDb);
+        setRmsDb(post.rmsDb);
 
-        const wavBlob = encodeWavBlob(res.audioBuffer);
+        const wavBlob = encodeWavBlob(post.audioBuffer);
         const nextUrl = URL.createObjectURL(wavBlob);
         if (cachedWavUrlRef.current) {
           URL.revokeObjectURL(cachedWavUrlRef.current);
@@ -193,7 +364,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [params, category, soundType, renderSeed]);
+  }, [params, category, soundType, renderSeed, canGenerate, reverseEnabled, normTargetDb]);
 
   const stopPlayheadAnim = useCallback(() => {
     if (rafRef.current !== null) {
@@ -203,17 +374,18 @@ export default function App() {
   }, []);
 
   const triggerSingleAudition = useCallback(
-    (bufferOverride?: AudioBuffer) => {
+    (bufferOverride?: AudioBuffer, gain = 0.92, semitones = 0) => {
       const target = bufferOverride ?? audioBufferRef.current;
       if (!target) return;
 
-      playAudioBuffer(target);
+      const rate = semitones === 0 ? 1.0 : Math.pow(2, semitones / 12);
+      playAudioBuffer(target, gain, rate);
       stopPlayheadAnim();
       setIsPlaying(true);
       setPlayProgress(0);
 
       const startTime = performance.now();
-      const totalMs = Math.max(120, target.duration * 1000);
+      const totalMs = Math.max(110, (target.duration * 1000) / rate);
 
       const tick = (now: number) => {
         const elapsed = now - startTime;
@@ -233,7 +405,7 @@ export default function App() {
     [stopPlayheadAnim]
   );
 
-  // Loop 4-on-the-floor driven by dynamic loopBpm slider
+  // Contextual 16-step loop sequencer adapted to active instrument family
   useEffect(() => {
     if (!isLooping) {
       if (loopTimerRef.current !== null) {
@@ -243,11 +415,19 @@ export default function App() {
       return;
     }
 
-    triggerSingleAudition();
-    const beatMs = Math.round(60000 / Math.max(60, Math.min(180, loopBpm)));
-    loopTimerRef.current = window.setInterval(() => {
-      triggerSingleAudition();
-    }, beatMs);
+    loopStepRef.current = 0;
+    const playStep = () => {
+      const curStep = loopStepRef.current % 16;
+      const hit = loopConfig.steps.find((s) => s.step === curStep);
+      if (hit) {
+        triggerSingleAudition(undefined, hit.gain, hit.semitones);
+      }
+      loopStepRef.current = (curStep + 1) % 16;
+    };
+
+    playStep();
+    const sixteenthMs = Math.round(60000 / Math.max(60, Math.min(180, loopBpm)) / 4);
+    loopTimerRef.current = window.setInterval(playStep, sixteenthMs);
 
     return () => {
       if (loopTimerRef.current !== null) {
@@ -255,7 +435,7 @@ export default function App() {
         loopTimerRef.current = null;
       }
     };
-  }, [isLooping, loopBpm, triggerSingleAudition]);
+  }, [isLooping, loopBpm, loopConfig, triggerSingleAudition]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -270,12 +450,197 @@ export default function App() {
     };
   }, [stopPlayheadAnim]);
 
+  // Undo/Redo helpers (strictly capped at 20 actions)
+  const pushUndoSnapshot = useCallback((snapshot: UndoSnapshot) => {
+    setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_STEPS - 1)), snapshot]);
+    setRedoStack([]);
+  }, []);
+
+  const commitParamsWithUndo = useCallback(
+    (next: KickDspParams, coalesce = false) => {
+      const currentSnap: UndoSnapshot = { params, reverse: reverseEnabled, normDb: normTargetDb };
+      if (!coalesce) {
+        if (undoTimerRef.current !== null) {
+          window.clearTimeout(undoTimerRef.current);
+          undoTimerRef.current = null;
+          pendingUndoBaseRef.current = null;
+        }
+        pushUndoSnapshot(currentSnap);
+      } else {
+        if (!pendingUndoBaseRef.current) {
+          pendingUndoBaseRef.current = currentSnap;
+        }
+        if (undoTimerRef.current !== null) {
+          window.clearTimeout(undoTimerRef.current);
+        }
+        undoTimerRef.current = window.setTimeout(() => {
+          if (pendingUndoBaseRef.current) {
+            pushUndoSnapshot(pendingUndoBaseRef.current);
+            pendingUndoBaseRef.current = null;
+          }
+          undoTimerRef.current = null;
+        }, 260);
+      }
+      setParams(next);
+    },
+    [params, reverseEnabled, normTargetDb, pushUndoSnapshot]
+  );
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setRedoStack((rPrev) => [
+        ...rPrev.slice(-(MAX_UNDO_STEPS - 1)),
+        { params, reverse: reverseEnabled, normDb: normTargetDb },
+      ]);
+      setParams(last.params);
+      setDurationMs(last.params.durationMs);
+      setReverseEnabled(last.reverse);
+      setNormTargetDb(last.normDb);
+      return prev.slice(0, -1);
+    });
+  }, [params, reverseEnabled, normTargetDb]);
+
+  const handleRedo = useCallback(() => {
+    setRedoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev[prev.length - 1];
+      setUndoStack((uPrev) => [
+        ...uPrev.slice(-(MAX_UNDO_STEPS - 1)),
+        { params, reverse: reverseEnabled, normDb: normTargetDb },
+      ]);
+      setParams(next.params);
+      setDurationMs(next.params.durationMs);
+      setReverseEnabled(next.reverse);
+      setNormTargetDb(next.normDb);
+      return prev.slice(0, -1);
+    });
+  }, [params, reverseEnabled, normTargetDb]);
+
+  // Global Ctrl+Z / Ctrl+Y shortcuts (disabled while typing inside prompt input)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable)) {
+        return;
+      }
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      if (e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey)) {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleUndo, handleRedo]);
+
+  const handleToggleLock = useCallback((key: LockableParamKey) => {
+    setLockedParams((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const mergeWithLocks = useCallback(
+    (incoming: KickDspParams, current: KickDspParams): KickDspParams => {
+      const merged: KickDspParams = { ...incoming };
+      (Object.keys(lockedParams) as LockableParamKey[]).forEach((k) => {
+        if (!lockedParams[k]) return;
+        if (k === "tailShape") merged.tailShape = current.tailShape;
+        else {
+          (merged as unknown as Record<string, number>)[k] = current[k];
+          if (k === "endFreqHz") merged.lockedKeyId = current.lockedKeyId;
+        }
+      });
+      return merged;
+    },
+    [lockedParams]
+  );
+
+  const handleXyChange = useCallback(
+    (nx: number, ny: number, isStart = false) => {
+      if (isStart) {
+        xyBaseParamsRef.current = params;
+      }
+      setXyPos({ x: nx, y: ny });
+      const base = xyBaseParamsRef.current;
+      const dx = (nx - 0.5) * 2; // -1 (Sombre) .. +1 (Brillant)
+      const dy = (ny - 0.5) * 2; // -1 (Sec) .. +1 (Long)
+      const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+      const next: KickDspParams = {
+        ...params,
+        lowpassCutoffHz: lockedParams.lowpassCutoffHz
+          ? params.lowpassCutoffHz
+          : Math.round(clamp(base.lowpassCutoffHz * Math.pow(2.4, dx), 280, 10000) / 20) * 20,
+        transientToneHz: lockedParams.transientToneHz
+          ? params.transientToneHz
+          : Math.round(clamp(base.transientToneHz + dx * 1800, 650, 6500) / 50) * 50,
+        driveAmount: lockedParams.driveAmount
+          ? params.driveAmount
+          : Number(clamp(base.driveAmount + dx * 0.25, 0, 1).toFixed(2)),
+        bodyDecayMs: lockedParams.bodyDecayMs
+          ? params.bodyDecayMs
+          : Math.round(clamp(base.bodyDecayMs * Math.pow(1.9, dy), 90, 1150) / 5) * 5,
+        pitchDecayMs: lockedParams.pitchDecayMs
+          ? params.pitchDecayMs
+          : Math.round(clamp(base.pitchDecayMs + dy * 35, 14, 160)),
+        subHarmonicBoost: lockedParams.subHarmonicBoost
+          ? params.subHarmonicBoost
+          : Number(clamp(base.subHarmonicBoost + dy * 0.22, 0, 1).toFixed(2)),
+      };
+      commitParamsWithUndo(next, true);
+    },
+    [params, lockedParams, commitParamsWithUndo]
+  );
+
+  const handleXyReset = useCallback(() => {
+    setXyPos({ x: 0.5, y: 0.5 });
+    const base = xyBaseParamsRef.current;
+    commitParamsWithUndo(mergeWithLocks(base, params), false);
+  }, [params, commitParamsWithUndo, mergeWithLocks]);
+
+  const handleToggleReverse = useCallback(() => {
+    pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb });
+    setReverseEnabled((prev) => !prev);
+  }, [params, reverseEnabled, normTargetDb, pushUndoSnapshot]);
+
+  const handleSetNormDb = useCallback(
+    (nextDb: NormTargetDb) => {
+      if (nextDb === normTargetDb) return;
+      pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb });
+      setNormTargetDb(nextDb);
+    },
+    [params, reverseEnabled, normTargetDb, pushUndoSnapshot]
+  );
+
+  const applySoundTypeDefaults = (nextSound: SoundType) => {
+    setSoundType(nextSound);
+    const defaultDur = DEFAULT_DURATION_BY_SOUND[nextSound] ?? 420;
+    setDurationMs(defaultDur);
+    setXyPos({ x: 0.5, y: 0.5 });
+    if (nextSound !== "synth" && nextSound !== "vocal") {
+      const autoParams = generateLocalKickParams({
+        prompt,
+        genre,
+        durationMs: defaultDur,
+        lockedKeyId,
+        soundType: nextSound,
+      });
+      const merged = mergeWithLocks(autoParams, params);
+      xyBaseParamsRef.current = merged;
+      setAiBaseParams(merged);
+      setParams(merged);
+    }
+  };
+
   const handleCategorySwitch = (nextCat: PluginCategory) => {
     setCategory(nextCat);
-    if (nextCat === "drums") {
-      setSoundType("kick");
-    } else {
-      setSoundType("bass");
+    const firstOpt = CATEGORY_OPTIONS[nextCat][0];
+    if (firstOpt) {
+      applySoundTypeDefaults(firstOpt.value);
     }
   };
 
@@ -283,30 +648,28 @@ export default function App() {
     setLockedKeyId(nextKeyId);
     const keyObj = MUSICAL_KEYS.find((k) => k.id === nextKeyId);
     if (keyObj && keyObj.freqHz !== null) {
-      setParams((prev) => ({
-        ...prev,
-        lockedKeyId: keyObj.id,
-        endFreqHz: keyObj.freqHz!,
-      }));
+      commitParamsWithUndo({ ...params, lockedKeyId: keyObj.id, endFreqHz: keyObj.freqHz! }, false);
     } else {
-      setParams((prev) => ({
-        ...prev,
-        lockedKeyId: "free",
-      }));
+      commitParamsWithUndo({ ...params, lockedKeyId: "free" }, false);
     }
   };
 
   const handleDurationSliderChange = (nextDuration: number) => {
     setDurationMs(nextDuration);
-    setParams((prev) => ({
-      ...prev,
-      durationMs: nextDuration,
-      bodyDecayMs: Math.min(prev.bodyDecayMs, Math.round(nextDuration * 0.88)),
-    }));
+    commitParamsWithUndo(
+      {
+        ...params,
+        durationMs: nextDuration,
+        bodyDecayMs: lockedParams.bodyDecayMs
+          ? params.bodyDecayMs
+          : Math.min(params.bodyDecayMs, Math.round(nextDuration * 0.92)),
+      },
+      true
+    );
   };
 
   const handleRandomPrompt = () => {
-    const targetType: SoundType = category === "drums" || soundType === "bass" ? soundType : "kick";
+    const targetType: SoundType = canGenerate ? soundType : "kick";
     setPrompt(generateRandomPrompt(targetType));
   };
 
@@ -323,17 +686,21 @@ export default function App() {
     setIsGenerating(true);
 
     try {
-      // 100% local zero-API prompt understanding & parameter generation
-      const generatedParams = generateLocalKickParams({
+      // 100% local zero-API prompt understanding & parameter generation (respects Lock toggles!)
+      const rawGenerated = generateLocalKickParams({
         prompt,
         genre,
         durationMs,
         lockedKeyId,
         soundType,
       });
+      const generatedParams = mergeWithLocks(rawGenerated, params);
 
+      pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb });
       const nextSeed = Math.floor(Math.random() * 0x7ffffffe) + 1;
       setRenderSeed(nextSeed);
+      setXyPos({ x: 0.5, y: 0.5 });
+      xyBaseParamsRef.current = generatedParams;
       setAiBaseParams(generatedParams);
       setParams(generatedParams);
       setDurationMs(generatedParams.durationMs);
@@ -345,11 +712,12 @@ export default function App() {
             generatedParams,
             nextSeed
           );
-      audioBufferRef.current = rendered.audioBuffer;
-      setAudioBuffer(rendered.audioBuffer);
-      setWaveform(rendered.waveform);
-      setPeakDb(rendered.peakDb);
-      setRmsDb(rendered.rmsDb);
+      const post = applyPostBufferTransform(rendered.audioBuffer, reverseEnabled, normTargetDb);
+      audioBufferRef.current = post.audioBuffer;
+      setAudioBuffer(post.audioBuffer);
+      setWaveform(post.waveform);
+      setPeakDb(post.peakDb);
+      setRmsDb(post.rmsDb);
 
       const newSample: GeneratedSample = {
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -360,15 +728,15 @@ export default function App() {
         soundType,
         params: generatedParams,
         aiBaseParams: generatedParams,
-        peakDb: rendered.peakDb,
-        rmsDb: rendered.rmsDb,
+        peakDb: post.peakDb,
+        rmsDb: post.rmsDb,
         rating: 0,
         feedbackSubmitted: false,
       };
 
       setSamples((prev) => [newSample, ...prev].slice(0, 24));
       setActiveSampleId(newSample.id);
-      triggerSingleAudition(rendered.audioBuffer);
+      triggerSingleAudition(post.audioBuffer);
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : "Erreur inattendue lors de la synthèse locale.";
@@ -434,7 +802,7 @@ export default function App() {
   const handlePlaySample = async (sample: GeneratedSample) => {
     handleLoadSample(sample);
     const rendered =
-      sample.soundType === "kick" || (sample.category !== "drums" && sample.soundType !== "bass")
+      sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal"
         ? await renderKickOneShot(sample.params)
         : await renderPercussionOneShot(
             sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
@@ -478,7 +846,7 @@ export default function App() {
 
     try {
       const rendered =
-        sample.soundType === "kick" || (sample.category !== "drums" && sample.soundType !== "bass")
+        sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal"
           ? await renderKickOneShot(effectiveParams)
           : await renderPercussionOneShot(
               sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
@@ -551,9 +919,18 @@ export default function App() {
       kick: 0,
       snare: 1,
       hihat: 2,
+      synth: 3,
+      vocal: 4,
       bass: 5,
       openhat: 6,
       tom: 7,
+      bell: 8,
+      flute: 9,
+      harp: 10,
+      violin: 11,
+      piano: 12,
+      guitar: 13,
+      accordion: 14,
     };
 
     const lines = rated.map((s) =>
@@ -604,8 +981,7 @@ export default function App() {
     );
   }, [params, aiBaseParams]);
 
-  const currentDropdownOptions =
-    category === "drums" ? DRUM_OPTIONS : MELODIC_OPTIONS;
+  const currentDropdownOptions = CATEGORY_OPTIONS[category] ?? CATEGORY_OPTIONS.drums;
 
   return (
     <div className="min-h-screen text-[#E2E9F2] flex flex-col">
@@ -671,11 +1047,11 @@ export default function App() {
           <span className="hw-screw absolute bottom-2.5 left-2.5 z-10" aria-hidden="true" />
           <span className="hw-screw absolute bottom-2.5 right-2.5 z-10" aria-hidden="true" />
 
-          {/* Plugin Top Control Bar:
-              Left: Fixed-width recessed analog slide switch (Pro/Style — ZERO shift!) -> Drums / Mélodies
-              Right: Row 1 [Son | Genre | Tonalité Sub], Row 2 [Horizontal physical fader Durée with editable readout] */}
-          <div className="hw-header-plate px-7 py-4 flex flex-wrap items-center justify-between gap-4 relative">
-            <div className="flex items-center gap-4 shrink-0">
+          {/* Plugin Top Control Bar (2 clean rows):
+              Row 1: Fixed-width recessed analog slide switch (Pro/Style — ZERO shift!) + 7 category tabs
+              Row 2: Son | Genre | Tonalité Sub | Horizontal physical fader Durée with editable readout */}
+          <div className="hw-header-plate px-7 py-4 flex flex-col gap-3 relative">
+            <div className="flex items-center gap-4 min-w-0">
               {/* Fixed-width heavy-duty analog vertical slide switch */}
               <button
                 type="button"
@@ -707,42 +1083,39 @@ export default function App() {
                 </span>
               </button>
 
-              {/* Category Tabs (Drums / Mélodies) as boxy analog LED keycaps */}
+              {/* Category Family Tabs (Drums, Basse, Cordes, Vent, Claviers, Synth, Vocals) */}
               <div
                 role="tablist"
-                aria-label="Catégorie sonore"
-                className="hw-subpanel flex items-center gap-1.5 p-1.5 shrink-0"
+                aria-label="Catégorie d'instrument"
+                className="hw-subpanel flex-1 flex flex-wrap items-center gap-1.5 p-1.5"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={category === "drums"}
-                  onClick={() => handleCategorySwitch("drums")}
-                  className={`hw-btn-3d px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 ${
-                    category === "drums" ? "hw-btn-3d-active" : ""
-                  }`}
-                >
-                  <span className="hw-led-pip" aria-hidden="true" />
-                  <span>Drums</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={category === "melodic"}
-                  onClick={() => handleCategorySwitch("melodic")}
-                  className={`hw-btn-3d px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 ${
-                    category === "melodic" ? "hw-btn-3d-active" : ""
-                  }`}
-                >
-                  <span className="hw-led-pip" aria-hidden="true" />
-                  <span>Mélodies</span>
-                </button>
+                {CATEGORY_TABS.map((tab) => {
+                  const active = category === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => handleCategorySwitch(tab.id)}
+                      className={`hw-btn-3d flex-1 min-w-[84px] justify-center px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                        active ? "hw-btn-3d-active" : ""
+                      } ${tab.isV3 ? "opacity-75" : ""}`}
+                    >
+                      <span className="hw-led-pip" aria-hidden="true" />
+                      <span>{tab.label}</span>
+                      {tab.isV3 && (
+                        <span className="text-[9px] font-mono text-[#7F8A99]">V3</span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Right controls stack: Dropdowns top line + physical horizontal Durée fader underneath */}
-            <div className="flex flex-col items-end gap-2.5 flex-1 min-w-[280px]">
-              <div className="flex flex-wrap items-center justify-end gap-3">
+            {/* Bottom header row: Dropdowns + physical horizontal Durée fader */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2">
                   <label
                     htmlFor="sound-type-select"
@@ -753,7 +1126,7 @@ export default function App() {
                   <select
                     id="sound-type-select"
                     value={soundType}
-                    onChange={(e) => setSoundType(e.target.value as SoundType)}
+                    onChange={(e) => applySoundTypeDefaults(e.target.value as SoundType)}
                     className="hw-input text-xs font-medium px-2.5 py-1.5 cursor-pointer"
                   >
                     {currentDropdownOptions.map((opt) => (
@@ -872,27 +1245,27 @@ export default function App() {
 
           {/* Plugin Body */}
           <div className="p-6 space-y-6">
-            {/* V.2 Scope Notice when user previews Melodies */}
+            {/* V.3 Scope Notice when user previews Synth or Vocals */}
             {!canGenerate && (
-              <div className="bg-[#0e1b24] border border-[#7EE8FF]/35 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-[#0e1b24] border border-[#7EE8FF]/35 rounded-sm px-5 py-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="text-sm font-semibold text-[#B8F5FF]">
-                    Synth et Vocal réservés à la V.2
+                    {soundType === "vocal" ? "Vocals" : "Synth"} réservé à la V.3
                   </h2>
                   <p className="text-xs text-[#9AB3C4] mt-1">
-                    La Bass est déjà disponible dans Mélodies, et toutes les percussions Drums (Kick, Snare, Hi-Hat, OpenHat, Tom) sont actives. Le module {soundType.toUpperCase()} sera intégré ensuite.
+                    La V.1 (Drums) et toute la V.2 (Basse, Harpe, Violon, Guitare, Flûte traversière, Accordéon, Piano, Bell) sont actives et jouables. Le module {soundType.toUpperCase()} arrivera dans la V.3.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
-                    setCategory("melodic");
-                    setSoundType("bass");
+                    setCategory("keys");
+                    setSoundType("piano");
                   }}
                   className="hw-btn-3d hw-btn-3d-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
                 >
                   <span className="hw-led-pip" aria-hidden="true" />
-                  <span>Essayer la Bass</span>
+                  <span>Essayer le Piano</span>
                 </button>
               </div>
             )}
@@ -984,7 +1357,7 @@ export default function App() {
               />
 
               <div className="flex flex-wrap items-start justify-between gap-3 pt-1">
-                {/* Left Transport Group: Arrow-only Play button + 4-Beat Loop with editable Tempo fader directly underneath */}
+                {/* Left Transport Group: Arrow-only Play + Contextual Loop + Reverse/Normalize directly under waveform */}
                 <div className="flex flex-wrap items-start gap-2.5">
                   <button
                     type="button"
@@ -1000,26 +1373,67 @@ export default function App() {
                   </button>
 
                   <div className="flex flex-col gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsLooping((prev) => !prev)}
-                      disabled={!audioBuffer}
-                      className={`hw-btn-3d px-4 py-2.5 text-xs font-semibold whitespace-nowrap ${
-                        isLooping ? "hw-btn-3d-active" : ""
-                      }`}
-                    >
-                      {isLooping ? (
-                        <>
-                          <Square className="w-3.5 h-3.5 fill-current hw-led-icon" />
-                          <span>Stopper Boucle ({loopBpm} BPM)</span>
-                        </>
-                      ) : (
-                        <>
-                          <Repeat className="w-3.5 h-3.5 hw-led-icon" />
-                          <span>Boucle 4 Temps ({loopBpm} BPM)</span>
-                        </>
-                      )}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsLooping((prev) => !prev)}
+                        disabled={!audioBuffer}
+                        className={`hw-btn-3d px-4 py-2.5 text-xs font-semibold whitespace-nowrap ${
+                          isLooping ? "hw-btn-3d-active" : ""
+                        }`}
+                      >
+                        {isLooping ? (
+                          <>
+                            <Square className="w-3.5 h-3.5 fill-current hw-led-icon" />
+                            <span>Stopper {loopConfig.label} ({loopBpm} BPM)</span>
+                          </>
+                        ) : (
+                          <>
+                            <Repeat className="w-3.5 h-3.5 hw-led-icon" />
+                            <span>{loopConfig.label} ({loopBpm} BPM)</span>
+                          </>
+                        )}
+                      </button>
+
+                      {/* Quick Reverse & Peak Normalization controls directly under waveform */}
+                      <button
+                        type="button"
+                        onClick={handleToggleReverse}
+                        disabled={!audioBuffer}
+                        aria-pressed={reverseEnabled}
+                        title="Inverser la forme d'onde (risers, snares aspirées)"
+                        className={`hw-btn-3d px-3 py-2.5 text-xs font-semibold whitespace-nowrap ${
+                          reverseEnabled ? "hw-btn-3d-active" : ""
+                        }`}
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5 hw-led-icon" />
+                        <span>Reverse</span>
+                      </button>
+
+                      <div
+                        className="hw-subpanel flex items-center gap-1 p-1"
+                        role="group"
+                        aria-label="Normalisation crête"
+                      >
+                        <span className="text-[9.5px] font-mono uppercase text-[#6e7989] px-1.5">Norm</span>
+                        {NORM_OPTIONS.map((db) => {
+                          const active = normTargetDb === db;
+                          return (
+                            <button
+                              key={db}
+                              type="button"
+                              onClick={() => handleSetNormDb(db)}
+                              aria-pressed={active}
+                              className={`hw-btn-3d px-2 py-1 text-[10.5px] font-mono font-semibold whitespace-nowrap ${
+                                active ? "hw-btn-3d-active" : ""
+                              }`}
+                            >
+                              {db} dB
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
                     {/* Tempo horizontal physical synth fader with inline editable input */}
                     <div className="hw-subpanel px-3 py-1.5 flex items-center gap-2.5">
@@ -1201,8 +1615,21 @@ export default function App() {
                 params={params}
                 soundType={soundType}
                 simpleStyleMode={simpleStyleMode}
-                onChange={setParams}
-                onResetToAi={() => setParams(aiBaseParams)}
+                lockedParams={lockedParams}
+                onToggleLock={handleToggleLock}
+                xyPos={xyPos}
+                onXyChange={handleXyChange}
+                onXyReset={handleXyReset}
+                canUndo={undoStack.length > 0}
+                canRedo={redoStack.length > 0}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                onChange={(next) => commitParamsWithUndo(next, true)}
+                onResetToAi={() => {
+                  setXyPos({ x: 0.5, y: 0.5 });
+                  xyBaseParamsRef.current = aiBaseParams;
+                  commitParamsWithUndo(aiBaseParams, false);
+                }}
                 hasAiDiff={hasAiDiff}
               />
             </div>

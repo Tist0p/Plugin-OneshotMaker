@@ -1,11 +1,26 @@
 import React, { useRef, useState } from "react";
-import { RotateCcw } from "lucide-react";
-import type { KickDspParams, SoundType, TailShape } from "../types/plugin";
+import { Lock, Redo2, RotateCcw, Undo2, Unlock } from "lucide-react";
+import type {
+  KickDspParams,
+  LockableParamKey,
+  LockedParams,
+  SoundType,
+  TailShape,
+} from "../types/plugin";
 
 interface ParameterRackProps {
   params: KickDspParams;
   soundType: SoundType;
   simpleStyleMode: boolean;
+  lockedParams: LockedParams;
+  onToggleLock: (key: LockableParamKey) => void;
+  xyPos: { x: number; y: number };
+  onXyChange: (x: number, y: number, isStart?: boolean) => void;
+  onXyReset: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   onChange: (updated: KickDspParams) => void;
   onResetToAi: () => void;
   hasAiDiff: boolean;
@@ -111,6 +126,62 @@ function getStyleLabels(soundType: SoundType): Record<keyof KickDspParams, strin
       lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
     };
   }
+  if (soundType === "bell") {
+    return {
+      startFreqHz: "Éclat", endFreqHz: "Note", pitchDecayMs: "Scintille", bodyDecayMs: "Résonance",
+      transientClickGain: "Battant", transientToneHz: "Métal", driveAmount: "Chaleur",
+      subHarmonicBoost: "Partiels", lowpassCutoffHz: "Cristal", punchBoostDb: "Corps",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "flute") {
+    return {
+      startFreqHz: "Souffle", endFreqHz: "Note", pitchDecayMs: "Vibrato", bodyDecayMs: "Tenue",
+      transientClickGain: "Chiff", transientToneHz: "Air", driveAmount: "Grain",
+      subHarmonicBoost: "Chaleur", lowpassCutoffHz: "Clarté", punchBoostDb: "Présence",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "harp") {
+    return {
+      startFreqHz: "Tension", endFreqHz: "Note", pitchDecayMs: "Élan", bodyDecayMs: "Résonance",
+      transientClickGain: "Pincement", transientToneHz: "Nylon", driveAmount: "Chaleur",
+      subHarmonicBoost: "Table", lowpassCutoffHz: "Brillance", punchBoostDb: "Corps",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "violin") {
+    return {
+      startFreqHz: "Archet", endFreqHz: "Note", pitchDecayMs: "Vibrato", bodyDecayMs: "Tenue",
+      transientClickGain: "Colophane", transientToneHz: "Chevalet", driveAmount: "Grain",
+      subHarmonicBoost: "Caisse", lowpassCutoffHz: "Ouverture", punchBoostDb: "Présence",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "piano") {
+    return {
+      startFreqHz: "Attaque", endFreqHz: "Note", pitchDecayMs: "Vitesse", bodyDecayMs: "Étouffoir",
+      transientClickGain: "Marteau", transientToneHz: "Feutre", driveAmount: "Vintage",
+      subHarmonicBoost: "Cordes", lowpassCutoffHz: "Brillance", punchBoostDb: "Coffre",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "guitar") {
+    return {
+      startFreqHz: "Tension", endFreqHz: "Note", pitchDecayMs: "Bend", bodyDecayMs: "Résonance",
+      transientClickGain: "Médiator", transientToneHz: "Position", driveAmount: "Drive",
+      subHarmonicBoost: "Caisse", lowpassCutoffHz: "Brillance", punchBoostDb: "Corps",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "accordion") {
+    return {
+      startFreqHz: "Soufflet", endFreqHz: "Note", pitchDecayMs: "Expression", bodyDecayMs: "Tenue",
+      transientClickGain: "Air", transientToneHz: "Anche", driveAmount: "Chaleur",
+      subHarmonicBoost: "Musette", lowpassCutoffHz: "Ouverture", punchBoostDb: "Présence",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
   return {
     startFreqHz: "Attaque", endFreqHz: "Sub", pitchDecayMs: "Chute", bodyDecayMs: "Tenue",
     transientClickGain: "Clac", transientToneHz: "Grain", driveAmount: "Chaleur",
@@ -130,6 +201,8 @@ interface VerticalSynthFaderProps {
   unit: string;
   isPercent?: boolean;
   highlightLabel: boolean;
+  locked: boolean;
+  onToggleLock: () => void;
   onChange: (nextVal: number) => void;
 }
 
@@ -146,6 +219,8 @@ const VerticalSynthFader: React.FC<VerticalSynthFaderProps> = ({
   unit,
   isPercent = false,
   highlightLabel,
+  locked,
+  onToggleLock,
   onChange,
 }) => {
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -248,15 +323,39 @@ const VerticalSynthFader: React.FC<VerticalSynthFaderProps> = ({
 
   return (
     <div className="flex flex-col items-center gap-2 select-none px-1 py-2">
-      <label
-        htmlFor={id}
-        title={label}
-        className={`text-[10.5px] font-semibold tracking-tight text-center leading-tight h-7 flex items-center justify-center ${
-          highlightLabel ? "text-[#7EE8FF]" : "text-[#B5BFC9]"
-        }`}
-      >
-        {label}
-      </label>
+      <div className="flex items-center justify-center gap-1 h-7 max-w-full">
+        <label
+          htmlFor={id}
+          title={label}
+          className={`text-[10.5px] font-semibold tracking-tight text-center leading-tight flex items-center justify-center truncate ${
+            locked
+              ? "text-[#B8F5FF]"
+              : highlightLabel
+              ? "text-[#7EE8FF]"
+              : "text-[#B5BFC9]"
+          }`}
+        >
+          {label}
+        </label>
+        <button
+          type="button"
+          onClick={onToggleLock}
+          aria-pressed={locked}
+          aria-label={locked ? `Déverrouiller ${label}` : `Verrouiller ${label}`}
+          title={
+            locked
+              ? `${label} verrouillé (conservé lors de Générer / Random / XY)`
+              : `Verrouiller ${label}`
+          }
+          className={`w-[15px] h-[15px] rounded-[2px] flex items-center justify-center shrink-0 border transition-colors cursor-pointer ${
+            locked
+              ? "bg-[#122a36] border-[#7EE8FF]/80 text-[#B8F5FF] shadow-[0_0_5px_rgba(126,232,255,0.45)]"
+              : "bg-[#0c0f14] border-[#2d3542] text-[#556173] hover:text-[#9AA5B5] hover:border-[#4b5668]"
+          }`}
+        >
+          {locked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+        </button>
+      </div>
 
       {/* Physical vertical slot + silkscreen ticks on the right (boxy analog silhouette) */}
       <div className="flex items-center justify-center gap-2">
@@ -369,10 +468,17 @@ const VerticalSynthFader: React.FC<VerticalSynthFaderProps> = ({
 
 interface TailRotaryKnobProps {
   value: TailShape;
+  locked: boolean;
+  onToggleLock: () => void;
   onChange: (next: TailShape) => void;
 }
 
-const TailRotaryKnob: React.FC<TailRotaryKnobProps> = ({ value, onChange }) => {
+const TailRotaryKnob: React.FC<TailRotaryKnobProps> = ({
+  value,
+  locked,
+  onToggleLock,
+  onChange,
+}) => {
   const knobRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
   const movedRef = useRef(false);
@@ -495,7 +601,23 @@ const TailRotaryKnob: React.FC<TailRotaryKnobProps> = ({ value, onChange }) => {
   };
 
   return (
-    <div className="hw-subpanel px-4 py-2.5 flex flex-col items-center gap-1.5 shrink-0">
+    <div className="hw-subpanel px-4 py-2.5 flex flex-col items-center gap-1.5 shrink-0 relative">
+      {/* Tiny Tail Lock button centered along top edge */}
+      <button
+        type="button"
+        onClick={onToggleLock}
+        aria-pressed={locked}
+        aria-label={locked ? "Déverrouiller la courbe Tail" : "Verrouiller la courbe Tail"}
+        title={locked ? "Courbe Tail verrouillée (conservée lors de Générer / Random)" : "Verrouiller la courbe Tail"}
+        className={`absolute top-2 left-1/2 -translate-x-1/2 w-[17px] h-[17px] rounded-[2px] flex items-center justify-center border transition-colors cursor-pointer ${
+          locked
+            ? "bg-[#122a36] border-[#7EE8FF]/80 text-[#B8F5FF] shadow-[0_0_5px_rgba(126,232,255,0.45)]"
+            : "bg-[#0c0f14] border-[#2d3542] text-[#556173] hover:text-[#9AA5B5] hover:border-[#4b5668]"
+        }`}
+      >
+        {locked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+      </button>
+
       {/* Upper row: Round (top-left) & Boomy (top-right) */}
       <div className="flex items-center justify-between gap-7 w-full min-w-[218px]">
         {renderLabelBtn(TAIL_ARC_STOPS[1])}
@@ -565,10 +687,131 @@ const TailRotaryKnob: React.FC<TailRotaryKnobProps> = ({ value, onChange }) => {
   );
 };
 
+interface MacroXyPadProps {
+  x: number;
+  y: number;
+  onChange: (x: number, y: number, isStart?: boolean) => void;
+  onReset: () => void;
+}
+
+const MacroXyPad: React.FC<MacroXyPadProps> = ({ x, y, onChange, onReset }) => {
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
+
+  const updateFromPointer = (clientX: number, clientY: number, isStart = false) => {
+    const el = padRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const nx = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    const ny = Math.max(0, Math.min(1, 1 - (clientY - rect.top) / Math.max(1, rect.height)));
+    onChange(nx, ny, isStart);
+  };
+
+  return (
+    <div className="hw-subpanel p-3 flex flex-col gap-2 shrink-0 w-full sm:w-[270px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#9AA5B5]">
+          Macro Pad XY
+        </span>
+        <button
+          type="button"
+          onClick={onReset}
+          title="Recentrer le pad XY"
+          className="text-[10px] font-mono text-[#7F8A99] hover:text-[#7EE8FF] flex items-center gap-1 cursor-pointer"
+        >
+          <RotateCcw className="w-2.5 h-2.5" />
+          <span>Centre</span>
+        </button>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <div className="flex flex-col justify-between h-[106px] text-[9px] font-mono text-[#6e7989] uppercase select-none shrink-0 text-right w-8">
+          <span>Long</span>
+          <span>Sec</span>
+        </div>
+
+        <div
+          ref={padRef}
+          role="application"
+          aria-label="Macro Pad XY : Sombre à Brillant (X), Sec à Long (Y)"
+          title="Glisser le point (double-clic pour recentrer)"
+          onDoubleClick={onReset}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Ignore synthetic events
+            }
+            draggingRef.current = true;
+            updateFromPointer(e.clientX, e.clientY, true);
+          }}
+          onPointerMove={(e) => {
+            if (!draggingRef.current) return;
+            updateFromPointer(e.clientX, e.clientY, false);
+          }}
+          onPointerUp={(e) => {
+            if (!draggingRef.current) return;
+            draggingRef.current = false;
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              } catch {
+                // Ignore
+              }
+            }
+          }}
+          onLostPointerCapture={() => {
+            draggingRef.current = false;
+          }}
+          className="relative flex-1 h-[106px] bg-[#06090d] border border-[#2d3644] rounded-[2px] cursor-crosshair overflow-hidden touch-none shadow-[inset_0_2px_10px_rgba(0,0,0,0.95)]"
+        >
+          {/* Subtle CRT crosshair & quadrant grid */}
+          <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
+            <div className="absolute left-1/2 top-0 bottom-0 w-px bg-[#7EE8FF]/20" />
+            <div className="absolute top-1/2 left-0 right-0 h-px bg-[#7EE8FF]/20" />
+            <div className="absolute left-1/4 top-0 bottom-0 w-px bg-white/[0.04]" />
+            <div className="absolute left-3/4 top-0 bottom-0 w-px bg-white/[0.04]" />
+            <div className="absolute top-1/4 left-0 right-0 h-px bg-white/[0.04]" />
+            <div className="absolute top-3/4 left-0 right-0 h-px bg-white/[0.04]" />
+          </div>
+
+          {/* Glowing XY dot */}
+          <div
+            className="absolute w-3.5 h-3.5 rounded-full bg-[#B8F5FF] border border-white pointer-events-none -translate-x-1/2 translate-y-1/2"
+            style={{
+              left: `${x * 100}%`,
+              bottom: `${y * 100}%`,
+              boxShadow: "0 0 10px #7EE8FF, 0 0 2px #ffffff",
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between text-[9px] font-mono text-[#6e7989] uppercase pl-10 pr-0.5 select-none">
+        <span>Sombre</span>
+        <span className="text-[#7EE8FF]/80">
+          {Math.round((x - 0.5) * 200)} / {Math.round((y - 0.5) * 200)}
+        </span>
+        <span>Brillant</span>
+      </div>
+    </div>
+  );
+};
+
 export const ParameterRack: React.FC<ParameterRackProps> = ({
   params,
   soundType,
   simpleStyleMode,
+  lockedParams,
+  onToggleLock,
+  xyPos,
+  onXyChange,
+  onXyReset,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   onChange,
   onResetToAi,
   hasAiDiff,
@@ -598,6 +841,8 @@ export const ParameterRack: React.FC<ParameterRackProps> = ({
         {defs.map((s) => {
           const rawVal = Number(params[s.key]);
           const displayVal = s.format ? s.format(rawVal) : `${rawVal}`;
+          const lockKey = s.key as LockableParamKey;
+          const isLocked = Boolean(lockedParams[lockKey]);
           const labelText =
             (styleLabels?.[s.key] || s.label) +
             (s.key === "endFreqHz" && params.lockedKeyId !== "free"
@@ -616,6 +861,8 @@ export const ParameterRack: React.FC<ParameterRackProps> = ({
               unit={s.unit}
               isPercent={s.isPercent}
               highlightLabel={simpleStyleMode}
+              locked={isLocked}
+              onToggleLock={() => onToggleLock(lockKey)}
               onChange={(val) => handleNumericChange(s.key, val)}
             />
           );
@@ -626,35 +873,62 @@ export const ParameterRack: React.FC<ParameterRackProps> = ({
 
   return (
     <section aria-label="Réglages DSP" className="space-y-4">
-      {/* Middle deck: 4-position Tail Knob + Section Label + flat matte panel space */}
+      {/* Middle deck: 4-position Tail Knob + Section Label/Undo-Redo + 2D Macro XY Pad */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-4 shrink-0">
           <TailRotaryKnob
             value={params.tailShape}
+            locked={Boolean(lockedParams.tailShape)}
+            onToggleLock={() => onToggleLock("tailShape")}
             onChange={(nextTail) => onChange({ ...params, tailShape: nextTail })}
           />
 
-          <div className="space-y-1 max-w-[260px]">
+          <div className="space-y-2 max-w-[260px]">
             <h2 className="text-sm font-semibold text-[#DCE2EA] leading-snug">
               {simpleStyleMode
                 ? `Style de Jeu (${soundType.toUpperCase()})`
                 : "Synthèse DSP & Faders"}
             </h2>
             <p className="text-[11.5px] text-[#7F8A99] leading-relaxed">
-              Cliquez sous un fader pour taper une valeur exacte. Le potar Tail possède une butée entre Tight et Gated.
+              Cadenas à côté de chaque réglage pour préserver vos valeurs. Historique : 20 actions (Ctrl+Z / Ctrl+Y).
             </p>
-            {hasAiDiff && (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <button
                 type="button"
-                onClick={onResetToAi}
-                className="hw-btn-3d mt-2 px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap"
+                onClick={onUndo}
+                disabled={!canUndo}
+                title="Annuler (Ctrl+Z)"
+                className="hw-btn-3d px-2.5 py-1 text-[11px] font-semibold"
               >
-                <RotateCcw className="w-3 h-3 hw-led-icon" />
-                <span>Rétablir preset IA</span>
+                <Undo2 className="w-3 h-3 hw-led-icon" />
+                <span>Undo</span>
               </button>
-            )}
+              <button
+                type="button"
+                onClick={onRedo}
+                disabled={!canRedo}
+                title="Rétablir (Ctrl+Y)"
+                className="hw-btn-3d px-2.5 py-1 text-[11px] font-semibold"
+              >
+                <Redo2 className="w-3 h-3 hw-led-icon" />
+                <span>Redo</span>
+              </button>
+              {hasAiDiff && (
+                <button
+                  type="button"
+                  onClick={onResetToAi}
+                  className="hw-btn-3d px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3 h-3 hw-led-icon" />
+                  <span>Preset IA</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
+
+        {/* 2D Macro XY Pad occupying the space right next to the Tail knob */}
+        <MacroXyPad x={xyPos.x} y={xyPos.y} onChange={onXyChange} onReset={onXyReset} />
       </div>
 
       {/* Two banks of 5 vertical physical synth faders (5 | gap | 5) */}

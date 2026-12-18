@@ -396,6 +396,207 @@ private:
     bool draggingKnob = false;
 };
 
+// Tiny analog padlock Lock button placed strictly beside each fader label and Tail knob
+class LockPadlockButton : public juce::Component
+{
+public:
+    explicit LockPadlockButton(std::function<void(bool)> onToggled)
+        : toggleCallback(std::move(onToggled))
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip("Verrouiller ce parametre (protege lors de Generer / Random / XY)");
+    }
+
+    void setLocked(bool shouldBeLocked)
+    {
+        if (locked != shouldBeLocked)
+        {
+            locked = shouldBeLocked;
+            repaint();
+        }
+    }
+
+    bool isLocked() const noexcept { return locked; }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced(0.5f);
+        const juce::Colour neonBlue   { 0xff7ee8ff };
+        const juce::Colour neonBright { 0xffd2f9ff };
+
+        g.setColour(locked ? juce::Colour(0xff112028) : juce::Colour(0xff0b0e13));
+        g.fillRoundedRectangle(b, 2.0f);
+        g.setColour(locked ? neonBlue.withAlpha(0.75f) : juce::Colour(0xff303846));
+        g.drawRoundedRectangle(b, 2.0f, 1.0f);
+
+        const float cx = b.getCentreX();
+        const float cy = b.getCentreY();
+        const juce::Colour strokeCol = locked ? neonBright : juce::Colour(0xff6b778a);
+
+        // Shackle arc (slightly raised/open when unlocked)
+        juce::Path shackle;
+        const float shY = locked ? (cy - 0.8f) : (cy - 2.0f);
+        shackle.addCentredArc(cx, shY, 2.6f, 2.8f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
+        if (locked)
+        {
+            shackle.startNewSubPath(cx - 2.6f, shY);
+            shackle.lineTo(cx - 2.6f, cy + 0.6f);
+            shackle.startNewSubPath(cx + 2.6f, shY);
+            shackle.lineTo(cx + 2.6f, cy + 0.6f);
+        }
+        else
+        {
+            shackle.startNewSubPath(cx - 2.6f, shY);
+            shackle.lineTo(cx - 2.6f, cy + 0.4f);
+        }
+        g.setColour(strokeCol);
+        g.strokePath(shackle, juce::PathStrokeType(1.1f));
+
+        // Lock body
+        const juce::Rectangle<float> body(cx - 3.6f, cy + 0.2f, 7.2f, 5.2f);
+        g.setColour(locked ? neonBlue : juce::Colour(0xff232a35));
+        g.fillRoundedRectangle(body, 1.0f);
+        g.setColour(strokeCol);
+        g.drawRoundedRectangle(body, 1.0f, 0.9f);
+    }
+
+    void mouseDown(const juce::MouseEvent&) override
+    {
+        locked = !locked;
+        repaint();
+        if (toggleCallback)
+            toggleCallback(locked);
+    }
+
+private:
+    std::function<void(bool)> toggleCallback;
+    bool locked = false;
+};
+
+// 2D Macro XY Pad (Sombre <-> Brillant / Sec <-> Long), default center (0.5, 0.5)
+class MacroXyPad : public juce::Component
+{
+public:
+    MacroXyPad(std::function<void(float, float, bool)> onChange, std::function<void()> onReset)
+        : changeCallback(std::move(onChange)), resetCallback(std::move(onReset))
+    {
+        setMouseCursor(juce::MouseCursor::CrosshairCursor);
+        setTooltip("Macro Pad XY : glisser le point (double-clic pour recentrer)");
+    }
+
+    void setPosition(float nx, float ny)
+    {
+        posX = juce::jlimit(0.0f, 1.0f, nx);
+        posY = juce::jlimit(0.0f, 1.0f, ny);
+        repaint();
+    }
+
+    float getPosX() const noexcept { return posX; }
+    float getPosY() const noexcept { return posY; }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto bounds = getLocalBounds().toFloat();
+        const juce::Colour neonBlue   { 0xff7ee8ff };
+        const juce::Colour neonBright { 0xffd2f9ff };
+
+        // Recessed matte black sub-panel frame
+        g.setColour(juce::Colour(0xff090c10));
+        g.fillRoundedRectangle(bounds.reduced(0.5f), 3.0f);
+        g.setColour(juce::Colour(0xff28313e));
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
+
+        const auto pad = bounds.reduced(10.0f, 18.0f).withTrimmedBottom(2.0f);
+
+        // Header label inside plate
+        g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+        g.setColour(juce::Colour(0xff7f8c9f));
+        g.drawText("MACRO XY", static_cast<int>(pad.getX()), 3, 90, 12, juce::Justification::centredLeft);
+        g.setColour(neonBlue.withAlpha(0.85f));
+        g.drawText(juce::String(juce::roundToInt(posX * 100.0f)) + "% / "
+                       + juce::String(juce::roundToInt(posY * 100.0f)) + "%",
+                   static_cast<int>(pad.getRight() - 90.0f), 3, 90, 12, juce::Justification::centredRight);
+
+        // Inner CRT dark field + crosshair grid
+        g.setColour(juce::Colour(0xff05070a));
+        g.fillRoundedRectangle(pad, 2.0f);
+        g.setColour(juce::Colour(0xff1b2430));
+        g.drawRoundedRectangle(pad, 2.0f, 1.0f);
+
+        g.setColour(neonBlue.withAlpha(0.11f));
+        for (int i = 1; i <= 3; ++i)
+        {
+            const float f = static_cast<float>(i) * 0.25f;
+            const float gx = pad.getX() + pad.getWidth() * f;
+            const float gy = pad.getY() + pad.getHeight() * f;
+            g.drawVerticalLine(static_cast<int>(gx), pad.getY() + 1.0f, pad.getBottom() - 1.0f);
+            g.drawHorizontalLine(static_cast<int>(gy), pad.getX() + 1.0f, pad.getRight() - 1.0f);
+        }
+
+        // Axis edge labels
+        g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+        g.setColour(juce::Colour(0xff6b788b));
+        g.drawText("SOMBRE", static_cast<int>(pad.getX() + 4.0f), static_cast<int>(pad.getCentreY() - 6.0f), 54, 12, juce::Justification::centredLeft);
+        g.drawText("BRILLANT", static_cast<int>(pad.getRight() - 58.0f), static_cast<int>(pad.getCentreY() - 6.0f), 54, 12, juce::Justification::centredRight);
+        g.drawText("LONG", static_cast<int>(pad.getCentreX() - 26.0f), static_cast<int>(pad.getY() + 2.0f), 52, 11, juce::Justification::centred);
+        g.drawText("SEC", static_cast<int>(pad.getCentreX() - 26.0f), static_cast<int>(pad.getBottom() - 13.0f), 52, 11, juce::Justification::centred);
+
+        // Current dot position (Y=1 at top = Long, Y=0 at bottom = Sec)
+        const float px = pad.getX() + posX * pad.getWidth();
+        const float py = pad.getBottom() - posY * pad.getHeight();
+
+        // Crosshair tracking lines
+        g.setColour(neonBlue.withAlpha(0.28f));
+        g.drawLine(pad.getX() + 1.0f, py, pad.getRight() - 1.0f, py, 0.9f);
+        g.drawLine(px, pad.getY() + 1.0f, px, pad.getBottom() - 1.0f, 0.9f);
+
+        // Glowing neon blue marker dot
+        g.setColour(neonBlue.withAlpha(0.26f));
+        g.fillEllipse(px - 10.0f, py - 10.0f, 20.0f, 20.0f);
+        g.setColour(neonBlue);
+        g.fillEllipse(px - 5.2f, py - 5.2f, 10.4f, 10.4f);
+        g.setColour(neonBright);
+        g.fillEllipse(px - 2.4f, py - 2.4f, 4.8f, 4.8f);
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override
+    {
+        updateFromPoint(e.position, true);
+    }
+
+    void mouseDrag(const juce::MouseEvent& e) override
+    {
+        updateFromPoint(e.position, false);
+    }
+
+    void mouseDoubleClick(const juce::MouseEvent&) override
+    {
+        posX = 0.5f;
+        posY = 0.5f;
+        repaint();
+        if (resetCallback)
+            resetCallback();
+    }
+
+private:
+    void updateFromPoint(juce::Point<float> pt, bool isStart)
+    {
+        const auto pad = getLocalBounds().toFloat().reduced(10.0f, 18.0f).withTrimmedBottom(2.0f);
+        if (pad.getWidth() <= 1.0f || pad.getHeight() <= 1.0f)
+            return;
+        posX = juce::jlimit(0.0f, 1.0f, (pt.x - pad.getX()) / pad.getWidth());
+        posY = juce::jlimit(0.0f, 1.0f, (pad.getBottom() - pt.y) / pad.getHeight());
+        repaint();
+        if (changeCallback)
+            changeCallback(posX, posY, isStart);
+    }
+
+    std::function<void(float, float, bool)> changeCallback;
+    std::function<void()> resetCallback;
+    float posX = 0.5f;
+    float posY = 0.5f;
+};
+
 class StarRatingBar : public juce::Component
 {
 public:
@@ -519,6 +720,7 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    bool keyPressed(const juce::KeyPress& key) override;
 
 private:
     void parameterChanged(const juce::String& parameterID, float newValue) override;
@@ -526,6 +728,8 @@ private:
 
     void updateSoundTypeDropdown();
     void updateDspControlLabels();
+    void refreshPostTransformButtons();
+    void applyDefaultDurationForSound(int soundType);
     void applyRandomPrompt();
     void refreshOscilloscope();
     void refreshHistoryComboBox();
@@ -541,8 +745,7 @@ private:
     // Top bar
     VerticalModeToggleButton uiModeToggle;
     juce::Label brandLabel;
-    juce::TextButton drumsTabButton { "Drums" };
-    juce::TextButton melodicTabButton { "Melodies" };
+    std::array<juce::TextButton, 7> categoryTabButtons;
     juce::ComboBox soundTypeBox;
     juce::ComboBox genreBox;
     juce::ComboBox keyLockBox;
@@ -559,12 +762,15 @@ private:
     juce::TextButton loadOnnxButton { "Charger .onnx" };
     juce::Label statusLabel;
 
-    // CRT Oscilloscope
+    // CRT Oscilloscope + compact Reverse & Normalization bar directly underneath
     WaveformComponent waveformView;
+    juce::TextButton reverseButton { "Reverse" };
+    juce::Label normLabel { {}, "NORM" };
+    std::array<juce::TextButton, 3> normButtons;
 
     // Transport + BPM slider directly under Loop button + Export/Drag
     juce::TextButton playButton { "" };
-    juce::TextButton loopButton { "Boucle 4 Temps" };
+    juce::TextButton loopButton { "Boucle Kick" };
     juce::Slider loopBpmSlider;
     juce::Label loopBpmLabel { {}, "TEMPO" };
     DragToFlButton dragToFlButton;
@@ -579,22 +785,27 @@ private:
     StarRatingBar starRatingBar;
     juce::TextButton submitFeedbackButton { "Submit" };
 
-    // 10 Vertical Synth Faders (2 banks of 5) + 4-position Tail Rotary Knob + Reset
+    // 10 Vertical Synth Faders (2 banks of 5) + mini Lock padlocks + Tail Rotary Knob + Macro XY Pad + Undo/Redo
     struct DspControl
     {
         juce::String paramId;
         juce::String title;
         juce::Slider slider;
         juce::Label label;
+        std::unique_ptr<LockPadlockButton> lockButton;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
     std::array<DspControl, 10> dspControls;
     juce::ComboBox tailShapeBox; // Kept hidden to preserve 100% native APVTS ComboBoxAttachment sync
     TailRotaryKnob tailRotaryKnob;
+    LockPadlockButton tailLockButton;
+    MacroXyPad macroXyPad;
     juce::Label dspTitleLabel;
     juce::Label dspSubtitleLabel;
     juce::Label tailShapeLabel { {}, "COURBE TAIL" };
     juce::TextButton resetAiButton { "Retablir preset IA" };
+    juce::TextButton undoButton { "Undo" };
+    juce::TextButton redoButton { "Redo" };
 
     // Layout sub-panel rects painted as flat matte panels in paint()
     juce::Rectangle<int> headerPlateBounds;
@@ -613,7 +824,9 @@ private:
     bool updatingHistoryBox = false;
     bool updatingSoundTypeUi = false;
     bool simpleStyleMode = false;
+    KickDspParams xyBaseParams;
     uint64_t lastSyncedHistoryRevision = 0;
+    uint64_t lastSyncedUndoRevision = 0;
     uint64_t randomPromptCounter = 1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OneShotForgeAudioProcessorEditor)

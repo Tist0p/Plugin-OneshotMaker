@@ -114,6 +114,8 @@ private:
                                uint64_t seed) const;
     void synthesizePhysicalBass(const KickDspParams& params, std::vector<float>& outMonoSamples,
                                 uint64_t seed) const;
+    void synthesizePhysicalMelodicInstrument(int soundType, const KickDspParams& params,
+                                             std::vector<float>& outMonoSamples, uint64_t seed) const;
     void applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
                                       const KickDspParams& params,
                                       bool blendSubOnly,
