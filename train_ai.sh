@@ -51,14 +51,14 @@ for line in Path("data/manifest.jsonl").read_text(encoding="utf-8").splitlines()
         types.add(str(json.loads(line).get("sound_type", "kick")).lower())
     except Exception:
         pass
-print("0" if len(types) >= 4 else "1")
+print("0" if len(types) >= 13 else "1")
 PY
 )"
 fi
 
 if [[ "$NEED_MULTI_SEED" == "1" ]]; then
-  echo "[OneShot Forge] Génération du dataset d'amorçage multi-instruments (600 samples : Kick, Snare, Hi-Hat, OpenHat, Tom, Bass)..."
-  python scripts/generate_synthetic_seed_dataset.py --count 600
+  echo "[OneShot Forge] Génération du dataset d'amorçage V1+V2 (1300 samples : 13 instruments dont Bell, Flûte, Harpe, Violon, Piano, Guitare, Accordéon)..."
+  python scripts/generate_synthetic_seed_dataset.py --count 1300
 fi
 
 TRAIN_ARGS=(
@@ -76,7 +76,10 @@ python scripts/export_onnx.py
 python scripts/verify_onnx.py --sound-type kick --out-wav exported/test_kick.wav
 python scripts/verify_onnx.py --sound-type snare --prompt "Snare acoustique sec snap click baguette" --duration-ms 240 --out-wav exported/test_snare.wav
 python scripts/verify_onnx.py --sound-type bass --prompt "Bass reese sombre gras techno" --duration-ms 520 --sub-hz 41.2 --out-wav exported/test_bass.wav
+python scripts/verify_onnx.py --sound-type flute --prompt "Flute traversiere douce aeree souffle naturel vibrato" --duration-ms 780 --sub-hz 55.0 --out-wav exported/test_flute.wav
+python scripts/verify_onnx.py --sound-type piano --prompt "Piano acoustique queue feutre chaud table epicea" --duration-ms 650 --sub-hz 65.4 --out-wav exported/test_piano.wav
+python scripts/verify_onnx.py --sound-type guitar --prompt "Guitare acoustique folk court mediator impact naturel" --duration-ms 460 --sub-hz 49.0 --out-wav exported/test_guitar.wav
 
 mkdir -p "$TARGET_MODELS_DIR"
 cp exported/oneshot_kick_int8.onnx exported/oneshot_text_encoder_int8.onnx exported/oneshot_model_meta.json "$TARGET_MODELS_DIR/"
-echo "[OneShot Forge] Modèles ONNX multi-instruments et métadonnées copiés dans : $TARGET_MODELS_DIR"
+echo "[OneShot Forge] Modèles ONNX V1+V2 (13 instruments) et métadonnées copiés dans : $TARGET_MODELS_DIR"

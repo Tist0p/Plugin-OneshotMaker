@@ -1005,4 +1005,27 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       * Bell : plus courte (~400 ms, bodyRatio=0.56) et plus percussive (hybride drum/instrument :
         splash FM bref, knock de corps, battant net, partiels bronze amortis plus vite).
   - A recompiler localement : ./pull.sh && ./compile.sh && ./execute.sh.
+[2026-12-18 - Etape 26] Correctif freeze Undo/Redo VST3 + extension pipeline IA ONNX aux 7 instruments V.2 (13 instruments) :
+  - Correctif critique VST3 (PluginProcessor.cpp) :
+      * Correction d'un deadlock recursif sur juce::SpinLock (stateLock) dans
+        OneShotForgeAudioProcessor::undo() et redo() : readDspParamsFromApvts()
+        est desormais appele AVANT d'acquerir stateLock.
+  - Correctifs compilation C++ (PluginEditor.h / PluginProcessor.cpp) :
+      * Heritage juce::SettableTooltipClient sur VerticalModeToggleButton,
+        TailRotaryKnob, LockPadlockButton et MacroXyPad.
+      * Alignement double sur juce::jlimit dans applyXyMacro().
+  - Pipeline IA V.1 + V.2 complet (13 instruments : Kick, Snare, Hi-Hat, OpenHat, Tom,
+    Bass, Bell, Flute, Harpe, Violon, Piano, Guitare, Accordeon) :
+      * prompt_conditioning.py & PromptConditioner.cpp : encodage aligne des 7 nouveaux
+        instruments V.2 (8..14) sur vec[40] (0.20..1.00), retrocompatible Kick/V.1/Bass.
+      * prepare_feedback_dataset.py : ajout des noms 8..14 dans SOUND_TYPE_NAMES.
+      * generate_synthetic_seed_dataset.py : ajout des 7 generateurs acoustiques
+        recalibres (bell, flute air-jet, harpe sympathique, violon long, piano marteau
+        feutre/inharmonicite, guitare courte naturelle, accordeon sans bruit blanc),
+        --count par defaut porte a 1300 (100 samples/instrument).
+      * train_ai.sh : regeneration auto du seed si manifest.jsonl a < 13 instruments
+        et verification ONNX sur kick, snare, bass, flute, piano et guitar.
+  - Recompilation & entrainement local :
+      * VST3 : ./pull.sh && ./compile.sh && ./execute.sh
+      * IA   : ./pull.sh && ./train_ai.sh
 ================================================================================

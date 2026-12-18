@@ -732,12 +732,19 @@ std::array<float, 128> PromptConditioner::encodeConditioningVector(
         }
     }
 
-    // Slots [35..40] : encodage one-hot V.1/V.2 soundType (0.0f en V.0 Kick pour rétrocompatibilité)
-    if (soundType == 1)      vec[35] = 1.0f; // Snare
-    else if (soundType == 2) vec[36] = 1.0f; // Hi-Hat
-    else if (soundType == 6) vec[37] = 1.0f; // OpenHat
-    else if (soundType == 7) vec[38] = 1.0f; // Tom
-    else if (soundType == 5) vec[39] = 1.0f; // Bass (V.2)
+    // Slots [35..40] : encodage V.1/V.2 soundType (0.0f en V.0 Kick pour rétrocompatibilité)
+    if (soundType == 1)       vec[35] = 1.0f;  // Snare
+    else if (soundType == 2)  vec[36] = 1.0f;  // Hi-Hat
+    else if (soundType == 6)  vec[37] = 1.0f;  // OpenHat
+    else if (soundType == 7)  vec[38] = 1.0f;  // Tom
+    else if (soundType == 5)  vec[39] = 1.0f;  // Bass (V.2)
+    else if (soundType == 8)  vec[40] = 0.20f; // Bell (V.2)
+    else if (soundType == 9)  vec[40] = 0.33f; // Flute traversiere (V.2)
+    else if (soundType == 10) vec[40] = 0.46f; // Harpe (V.2)
+    else if (soundType == 11) vec[40] = 0.59f; // Violon (V.2)
+    else if (soundType == 12) vec[40] = 0.72f; // Piano (V.2)
+    else if (soundType == 13) vec[40] = 0.86f; // Guitare (V.2)
+    else if (soundType == 14) vec[40] = 1.00f; // Accordeon (V.2)
 
     for (size_t i = 0; i < kExtendedKeywordGroups.size(); ++i)
     {

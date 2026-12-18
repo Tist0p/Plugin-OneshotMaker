@@ -28,6 +28,13 @@ SOUND_TYPE_NAMES = {
     5: "bass",
     6: "openhat",
     7: "tom",
+    8: "bell",
+    9: "flute",
+    10: "harp",
+    11: "violin",
+    12: "piano",
+    13: "guitar",
+    14: "accordion",
 }
 
 

@@ -500,12 +500,12 @@ void OneShotForgeAudioProcessor::applyUndoSnapshot(const UndoSnapshot& snap)
 
 bool OneShotForgeAudioProcessor::undo()
 {
+    const UndoSnapshot current { readDspParamsFromApvts(), reverseEnabled.load(), normTargetDb.load() };
     UndoSnapshot target;
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
         if (undoStack.empty())
             return false;
-        UndoSnapshot current { readDspParamsFromApvts(), reverseEnabled.load(), normTargetDb.load() };
         redoStack.push_back(current);
         while (redoStack.size() > kMaxUndoSteps)
             redoStack.pop_front();
@@ -518,12 +518,12 @@ bool OneShotForgeAudioProcessor::undo()
 
 bool OneShotForgeAudioProcessor::redo()
 {
+    const UndoSnapshot current { readDspParamsFromApvts(), reverseEnabled.load(), normTargetDb.load() };
     UndoSnapshot target;
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
         if (redoStack.empty())
             return false;
-        UndoSnapshot current { readDspParamsFromApvts(), reverseEnabled.load(), normTargetDb.load() };
         undoStack.push_back(current);
         while (undoStack.size() > kMaxUndoSteps)
             undoStack.pop_front();
