@@ -81,10 +81,10 @@ OneShotForgeAudioProcessor::OneShotForgeAudioProcessor()
     initReq.lockedKeyIndex = 0;
 
     cachedDspParams = PromptConditioner::parsePromptToDsp(
-        initReq.prompt, initReq.genre, initReq.durationMs, initReq.lockedKeyIndex);
+        initReq.prompt, initReq.genre, initReq.durationMs, initReq.lockedKeyIndex, 0);
     aiBaselineDspParams = cachedDspParams;
-    auto initialResult = onnxEngine.renderFromDspParams(initReq.prompt, initReq.genre, cachedDspParams, onnxEngine.isModelLoaded(), 0);
-    commitRenderedResult(initialResult, false, true, initReq.prompt, initReq.genre, cachedDspParams, aiBaselineDspParams);
+    auto initialResult = onnxEngine.renderFromDspParams(initReq.prompt, initReq.genre, cachedDspParams, onnxEngine.isModelLoaded(), 0, 0);
+    commitRenderedResult(initialResult, false, true, initReq.prompt, initReq.genre, cachedDspParams, aiBaselineDspParams, 0);
 }
 
 OneShotForgeAudioProcessor::~OneShotForgeAudioProcessor()
@@ -214,17 +214,20 @@ void OneShotForgeAudioProcessor::commitRenderedResult(const KickRenderResult& re
                                                       const juce::String& promptUsed,
                                                       const juce::String& genreUsed,
                                                       const KickDspParams& dspUsed,
-                                                      const KickDspParams& aiBaselineUsed)
+                                                      const KickDspParams& aiBaselineUsed,
+                                                      int soundTypeUsed)
 {
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
         activeBuffer = result.buffer;
         activeRawOnnxMono = result.rawOnnxMono;
+        currentGenre = genreUsed;
         lastEngineStatus = result.statusMessage;
 
         if (pushToHistory && result.buffer != nullptr)
         {
             SampleHistoryEntry entry;
+            entry.soundType = soundTypeUsed;
             entry.prompt = promptUsed;
             entry.genre = genreUsed;
             entry.dspParams = dspUsed;
@@ -237,6 +240,11 @@ void OneShotForgeAudioProcessor::commitRenderedResult(const KickRenderResult& re
             entry.statusMessage = result.statusMessage;
             activeHistoryId = sampleHistory.push(std::move(entry));
             historyRevision.fetch_add(1);
+        }
+        else if (!pushToHistory && activeHistoryId > 0 && result.buffer != nullptr)
+        {
+            if (sampleHistory.updateEntryRender(activeHistoryId, dspUsed, result.buffer, result.peakDb, result.rmsDb))
+                historyRevision.fetch_add(1);
         }
     }
     lastPeakDb.store(result.peakDb);
@@ -260,7 +268,7 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
     workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, varSeed, prompt, genre, durationMs, lockedKeyIndex, soundType]() {
         if (myJobId != jobSequenceId.load())
             return;
-        auto parsed = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex);
+        auto parsed = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex, soundType);
         auto result = onnxEngine.renderFromDspParams(prompt, genre, parsed, soundType == 0, varSeed, soundType);
 
         if (myJobId == jobSequenceId.load())
@@ -270,8 +278,8 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
                 cachedDspParams = parsed;
                 aiBaselineDspParams = parsed;
             }
-            applyDspParamsToApvtsSafe(parsed, -1);
-            commitRenderedResult(result, true, true, prompt, genre, parsed, parsed);
+            applyDspParamsToApvtsSafe(parsed, -1, soundType);
+            commitRenderedResult(result, true, true, prompt, genre, parsed, parsed, soundType);
             generatingFlag.store(false);
         }
     }), true);
@@ -309,7 +317,7 @@ void OneShotForgeAudioProcessor::requestRenderFromCurrentDsp()
                 const juce::SpinLock::ScopedLockType lock(stateLock);
                 cachedDspParams = dsp;
             }
-            commitRenderedResult(result, false, false, promptCopy, genre, dsp, baselineCopy);
+            commitRenderedResult(result, false, false, promptCopy, genre, dsp, baselineCopy, soundType);
             generatingFlag.store(false);
         }
     }), true);
@@ -333,7 +341,7 @@ std::vector<SampleHistorySummary> OneShotForgeAudioProcessor::getSampleHistorySu
     std::vector<SampleHistorySummary> out;
     out.reserve(sampleHistory.size());
     for (const auto& entry : sampleHistory.entries())
-        out.push_back({ entry.id, entry.label, entry.id == activeHistoryId });
+        out.push_back({ entry.id, entry.label, entry.id == activeHistoryId, entry.userRating, entry.feedbackSubmitted });
     return out;
 }
 
@@ -358,10 +366,12 @@ bool OneShotForgeAudioProcessor::recallHistoryEntry(uint64_t id)
         cachedDspParams = found->dspParams;
         aiBaselineDspParams = found->aiBaselineDspParams;
         currentPrompt = found->prompt;
+        currentGenre = found->genre;
         lastEngineStatus = "Historique rappele : " + found->label;
     }
 
     ++jobSequenceId;
+    activeSoundType.store(found->soundType);
     generatingFlag.store(false);
     lastPeakDb.store(found->peakDb);
     lastRmsDb.store(found->rmsDb);
@@ -377,7 +387,7 @@ bool OneShotForgeAudioProcessor::recallHistoryEntry(uint64_t id)
         }
     }
 
-    applyDspParamsToApvtsSafe(found->dspParams, genreIdx);
+    applyDspParamsToApvtsSafe(found->dspParams, genreIdx, found->soundType);
     historyRevision.fetch_add(1);
     manualTriggerRequested.store(true);
     return true;
@@ -403,6 +413,97 @@ bool OneShotForgeAudioProcessor::stepHistory(int delta)
         targetId = nextEntry->id;
     }
     return recallHistoryEntry(targetId);
+}
+
+void OneShotForgeAudioProcessor::setActiveSampleRating(int rating)
+{
+    const int clamped = juce::jlimit(0, 5, rating);
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    if (activeHistoryId > 0)
+    {
+        auto current = sampleHistory.getById(activeHistoryId);
+        const bool alreadySubmitted = current.has_value() && current->feedbackSubmitted && current->userRating == clamped;
+        sampleHistory.setFeedbackState(activeHistoryId, clamped, alreadySubmitted);
+        historyRevision.fetch_add(1);
+    }
+}
+
+int OneShotForgeAudioProcessor::getActiveSampleRating() const
+{
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    if (activeHistoryId > 0)
+    {
+        if (auto entry = sampleHistory.getById(activeHistoryId))
+            return entry->userRating;
+    }
+    return 0;
+}
+
+bool OneShotForgeAudioProcessor::isActiveSampleFeedbackSubmitted() const
+{
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    if (activeHistoryId > 0)
+    {
+        if (auto entry = sampleHistory.getById(activeHistoryId))
+            return entry->feedbackSubmitted;
+    }
+    return false;
+}
+
+bool OneShotForgeAudioProcessor::submitActiveSampleFeedback(int rating)
+{
+    const int clampedRating = juce::jlimit(0, 5, rating);
+    if (clampedRating < 1 || clampedRating > 5)
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        lastEngineStatus = "Selectionnez une note de 1 a 5 etoiles avant Submit";
+        return false;
+    }
+
+    FeedbackSubmissionInput input;
+    uint64_t targetEntryId = 0;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        targetEntryId = activeHistoryId;
+        input.rating = clampedRating;
+        input.buffer = activeBuffer;
+        input.rawOnnxMono = activeRawOnnxMono;
+        input.prompt = currentPrompt;
+        input.genre = currentGenre;
+        input.soundType = activeSoundType.load();
+        input.dspParams = cachedDspParams;
+        input.aiBaselineDspParams = aiBaselineDspParams;
+        input.peakDb = lastPeakDb.load();
+        input.rmsDb = lastRmsDb.load();
+        input.usedOnnxModel = false;
+        input.modelName = onnxEngine.getLoadedModelName();
+
+        if (targetEntryId > 0)
+        {
+            if (auto entry = sampleHistory.getById(targetEntryId))
+            {
+                input.prompt = entry->prompt;
+                input.genre = entry->genre;
+                input.soundType = entry->soundType;
+                input.usedOnnxModel = entry->usedOnnxModel;
+                input.sampleUid = "vst3_" + juce::String(juce::Time::getCurrentTime().toMilliseconds())
+                                + "_h" + juce::String(entry->id);
+            }
+        }
+    }
+
+    const auto result = FeedbackStore::submitFeedback(FeedbackStore::getDefaultFeedbackDirectory(), input);
+
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        lastEngineStatus = result.message;
+        if (result.ok && targetEntryId > 0)
+        {
+            sampleHistory.setFeedbackState(targetEntryId, clampedRating, true);
+            historyRevision.fetch_add(1);
+        }
+    }
+    return result.ok;
 }
 
 void OneShotForgeAudioProcessor::triggerSingleAudition()
@@ -485,7 +586,7 @@ std::vector<float> OneShotForgeAudioProcessor::getWaveformBins(int numBins) cons
     return bins;
 }
 
-void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p, int genreIndexOverride)
+void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p, int genreIndexOverride, int soundTypeOverride)
 {
     struct SuppressGuard
     {
@@ -498,6 +599,13 @@ void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p, i
         if (auto* param = apvts.getParameter(id))
             param->setValueNotifyingHost(param->convertTo0to1(rawValue));
     };
+
+    if (soundTypeOverride >= 0)
+    {
+        const bool isMelodic = (soundTypeOverride == 3 || soundTypeOverride == 4 || soundTypeOverride == 5);
+        setParam("category", isMelodic ? 1.0f : 0.0f);
+        setParam("soundType", static_cast<float>(soundTypeOverride));
+    }
 
     if (genreIndexOverride >= 0)
         setParam("genreIndex", static_cast<float>(genreIndexOverride));
@@ -517,26 +625,26 @@ void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p, i
     setParam("tailShape", static_cast<float>(static_cast<int>(p.tailShape)));
 }
 
-void OneShotForgeAudioProcessor::applyDspParamsToApvtsSafe(const KickDspParams& p, int genreIndexOverride)
+void OneShotForgeAudioProcessor::applyDspParamsToApvtsSafe(const KickDspParams& p, int genreIndexOverride, int soundTypeOverride)
 {
     if (auto* mm = juce::MessageManager::getInstanceWithoutCreating())
     {
         if (mm->isThisTheMessageThread())
         {
-            applyDspParamsToApvts(p, genreIndexOverride);
+            applyDspParamsToApvts(p, genreIndexOverride, soundTypeOverride);
         }
         else
         {
             auto alive = aliveFlag;
-            juce::MessageManager::callAsync([this, alive, p, genreIndexOverride]() {
+            juce::MessageManager::callAsync([this, alive, p, genreIndexOverride, soundTypeOverride]() {
                 if (alive->load())
-                    applyDspParamsToApvts(p, genreIndexOverride);
+                    applyDspParamsToApvts(p, genreIndexOverride, soundTypeOverride);
             });
         }
     }
     else
     {
-        applyDspParamsToApvts(p, genreIndexOverride);
+        applyDspParamsToApvts(p, genreIndexOverride, soundTypeOverride);
     }
 }
 
@@ -606,6 +714,7 @@ void OneShotForgeAudioProcessor::setStateInformation(const void* data, int sizeI
             if (savedPrompt.isNotEmpty())
                 setCurrentPrompt(savedPrompt);
             apvts.replaceState(tree);
+            historyRevision.fetch_add(1);
             requestRenderFromCurrentDsp();
         }
     }

@@ -159,7 +159,8 @@ juce::String PromptConditioner::normalizeAsciiLower(const juce::String& input)
 KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
                                                   const juce::String& genre,
                                                   int durationMs,
-                                                  int lockedKeyIndex)
+                                                  int lockedKeyIndex,
+                                                  int soundType)
 {
     KickDspParams p;
     p.durationMs = juce::jlimit(150, 1200, durationMs);
@@ -226,8 +227,59 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
         p.tailShape = TailShape::Tight;
     }
 
+    // Calibration spécifique V.1 par type de percussion (sans écraser les modificateurs de prompt)
+    if (soundType == 1) // Snare
+    {
+        p.startFreqHz = juce::jlimit(165.0, 320.0, p.startFreqHz);
+        p.pitchDecayMs = 24;
+        bodyRatio = 0.62;
+        p.transientClickGain = juce::jmax(0.56, p.transientClickGain);
+        p.transientToneHz = juce::jlimit(2200.0, 4800.0, p.transientToneHz + 1250.0);
+        p.subHarmonicBoost = 0.22;
+        p.lowpassCutoffHz = juce::jlimit(5800.0, 9600.0, p.lowpassCutoffHz * 4.2);
+    }
+    else if (soundType == 2) // Hi-Hat
+    {
+        p.startFreqHz = 340.0;
+        p.pitchDecayMs = 16;
+        bodyRatio = 0.28;
+        p.transientClickGain = 0.72;
+        p.transientToneHz = 4600.0;
+        p.driveAmount = juce::jmin(p.driveAmount, 0.30);
+        p.subHarmonicBoost = 0.10;
+        p.lowpassCutoffHz = 9200.0;
+        p.punchBoostDb = 1.5;
+        p.tailShape = TailShape::Tight;
+    }
+    else if (soundType == 6) // OpenHat
+    {
+        p.startFreqHz = 320.0;
+        p.pitchDecayMs = 20;
+        bodyRatio = 0.78;
+        p.transientClickGain = 0.66;
+        p.transientToneHz = 4300.0;
+        p.driveAmount = juce::jmin(p.driveAmount, 0.32);
+        p.subHarmonicBoost = 0.16;
+        p.lowpassCutoffHz = 9400.0;
+        p.punchBoostDb = 1.5;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 7) // Tom
+    {
+        p.startFreqHz = juce::jlimit(165.0, 360.0, p.startFreqHz * 1.05);
+        p.pitchDecayMs = 46;
+        bodyRatio = 0.74;
+        p.transientClickGain = 0.44;
+        p.transientToneHz = 1800.0;
+        p.subHarmonicBoost = 0.38;
+        p.lowpassCutoffHz = juce::jlimit(2400.0, 5200.0, p.lowpassCutoffHz * 2.0);
+        p.tailShape = TailShape::Round;
+    }
+
     p.bodyDecayMs = static_cast<int>(p.durationMs * bodyRatio);
 
+    const bool isSnare = (soundType == 1);
+    const bool isCymbal = (soundType == 2 || soundType == 6);
     const std::string text = normalizeAsciiLower(prompt).toStdString();
     juce::StringArray cues;
 
@@ -262,7 +314,8 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     {
         p.endFreqHz = juce::jmin(p.endFreqHz, 42.0);
         p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.24);
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1150.0);
+        if (!isCymbal && !isSnare)
+            p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1150.0);
         cues.add("sub profond");
     }
     if (containsAny(text, { "punchy", "punch", "percutant", "club", "frappe", "coffre" }))
@@ -274,7 +327,7 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     if (containsAny(text, { "cliquant", "claquante", "claque", "click", "attaque", "tranchant", "beater", "pointu", "laser", "psy" }))
     {
         p.transientClickGain = juce::jlimit(0.0, 1.0, juce::jmax(p.transientClickGain + 0.30, 0.70));
-        p.transientToneHz = juce::jlimit(650.0, 3400.0, p.transientToneHz + 450.0);
+        p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 450.0);
         p.startFreqHz = juce::jlimit(110.0, 460.0, p.startFreqHz + 55.0);
         if (containsAny(text, { "laser", "psy" }))
         {
@@ -286,10 +339,10 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     }
     if (containsAny(text, { "doux", "douce", "feutre", "muffled", "mou", "sans click", "soft" }))
     {
-        p.transientClickGain = 0.06;
-        p.transientToneHz = juce::jmin(p.transientToneHz, 950.0);
+        p.transientClickGain = isCymbal ? 0.38 : (isSnare ? 0.30 : 0.06);
+        p.transientToneHz = juce::jmin(p.transientToneHz, isCymbal ? 3200.0 : (isSnare ? 1900.0 : 950.0));
         p.driveAmount *= 0.60;
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 820.0);
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 5200.0 : (isSnare ? 3600.0 : 820.0));
         cues.add("attaque adoucie");
     }
     if (containsAny(text, { "distordu", "sature", "saturation", "industriel", "indus", "raw", "hard", "agressif", "mordant", "crunch", "overdrive" }))
@@ -301,8 +354,8 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     if (containsAny(text, { "lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty" }))
     {
         p.driveAmount = juce::jlimit(0.0, 0.55, juce::jmax(p.driveAmount, 0.28));
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 920.0);
-        p.transientToneHz = juce::jmin(p.transientToneHz, 1100.0);
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 4600.0 : (isSnare ? 3800.0 : 920.0));
+        p.transientToneHz = juce::jmin(p.transientToneHz, isCymbal ? 3400.0 : (isSnare ? 2200.0 : 1100.0));
         cues.add("chaleur analogique");
     }
     if (containsAny(text, { "909", "tr909", "tr-909" }))
@@ -317,7 +370,8 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
         p.bodyDecayMs = juce::jmax(p.bodyDecayMs, static_cast<int>(p.durationMs * 0.88));
         p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.26);
         p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.20);
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1150.0);
+        if (!isCymbal && !isSnare)
+            p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1150.0);
         p.tailShape = TailShape::Boomy;
         cues.add("rumble warehouse");
     }
@@ -345,13 +399,13 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     }
     if (containsAny(text, { "filtre", "filtered", "etouffe", "sombre", "dark" }))
     {
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 720.0);
-        p.transientClickGain *= 0.55;
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 3600.0 : (isSnare ? 2400.0 : 720.0));
+        p.transientClickGain *= 0.65;
         cues.add("filtre sombre");
     }
     if (containsAny(text, { "brillant", "bright", "airy", "ouvert", "open" }))
     {
-        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 3100.0);
+        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, isCymbal ? 9600.0 : (isSnare ? 8600.0 : 3100.0));
         p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 550.0);
         cues.add("brillance ouverte");
     }
@@ -378,19 +432,30 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
         cues.insert(0, juce::String("tonalite verrouillee ") + kKeys[static_cast<size_t>(p.lockedKeyIndex)].id);
     }
 
+    // Garde spectrale pour les cymbales (Hi-Hat / OpenHat)
+    if (isCymbal)
+        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 2600.0);
+
     p.bodyDecayMs = juce::jlimit(90, juce::jmin(1150, static_cast<int>(p.durationMs * 0.92)), p.bodyDecayMs);
     p.pitchDecayMs = juce::jlimit(14, 160, p.pitchDecayMs);
 
+    juce::String instrumentPrefix = "kick";
+    if (soundType == 1)      instrumentPrefix = "snare";
+    else if (soundType == 2) instrumentPrefix = "hihat";
+    else if (soundType == 6) instrumentPrefix = "openhat";
+    else if (soundType == 7) instrumentPrefix = "tom";
+
     juce::String slug = genre.toLowerCase().retainCharacters("abcdefghijklmnopqrstuvwxyz0123456789");
-    if (slug.isEmpty()) slug = "kick";
+    if (slug.isEmpty()) slug = "studio";
     const juce::String keyPart = (p.lockedKeyIndex > 0)
         ? juce::String(kKeys[static_cast<size_t>(p.lockedKeyIndex)].id).toLowerCase()
-        : juce::String(juce::roundToInt(p.endFreqHz)) + "hz";
-    p.suggestedFilename = "kick_" + slug + "_" + keyPart;
+        : (isCymbal ? (juce::String(juce::roundToInt(p.lowpassCutoffHz)) + "hz")
+                    : (juce::String(juce::roundToInt(p.endFreqHz)) + "hz"));
+    p.suggestedFilename = instrumentPrefix + "_" + slug + "_" + keyPart;
 
     p.notes = cues.isEmpty()
-        ? ("Profil " + genre + " (" + juce::String(p.durationMs) + " ms, sub " + juce::String(p.endFreqHz, 2) + " Hz)")
-        : ("Analyse locale : " + cues.joinIntoString(" · "));
+        ? ("Profil " + instrumentPrefix.toUpperCase() + " " + genre + " (" + juce::String(p.durationMs) + " ms)")
+        : ("Analyse locale (" + instrumentPrefix.toUpperCase() + ") : " + cues.joinIntoString(" · "));
 
     return p;
 }
@@ -484,7 +549,8 @@ std::array<float, 128> PromptConditioner::encodeConditioningVector(
     const juce::String& genre,
     int durationMs,
     double lockedSubHz,
-    const std::array<float, kTextEmbedDim>* textEmbeddingOverride)
+    const std::array<float, kTextEmbedDim>* textEmbeddingOverride,
+    int soundType)
 {
     std::array<float, 128> vec {};
     vec.fill(0.0f);
@@ -518,7 +584,12 @@ std::array<float, 128> PromptConditioner::encodeConditioningVector(
         }
     }
 
-    // Slots [35..40] réservés pour V.1 soundType (0.0 en V.0 Kick)
+    // Slots [35..40] : encodage one-hot V.1 soundType (0.0f en V.0 Kick pour rétrocompatibilité)
+    if (soundType == 1)      vec[35] = 1.0f; // Snare
+    else if (soundType == 2) vec[36] = 1.0f; // Hi-Hat
+    else if (soundType == 6) vec[37] = 1.0f; // OpenHat
+    else if (soundType == 7) vec[38] = 1.0f; // Tom
+
     for (size_t i = 0; i < kExtendedKeywordGroups.size(); ++i)
     {
         for (const char* kw : kExtendedKeywordGroups[i])

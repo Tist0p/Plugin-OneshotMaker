@@ -1,5 +1,6 @@
 import express from "express";
 import dotenv from "dotenv";
+import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createServer as createViteServer } from "vite";
@@ -11,7 +12,19 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "2mb" }));
+
+const FEEDBACK_DIR = path.resolve(__dirname, "model", "data", "human_feedback");
+const FEEDBACK_AUDIO_DIR = path.resolve(FEEDBACK_DIR, "audio");
+const FEEDBACK_JSONL_PATH = path.resolve(FEEDBACK_DIR, "feedback.jsonl");
+
+const SOUND_TYPE_MAP: Record<string, number> = {
+  kick: 0,
+  snare: 1,
+  hihat: 2,
+  openhat: 6,
+  tom: 7,
+};
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -194,6 +207,136 @@ app.post("/api/generate-kick", async (req, res) => {
     res.status(500).json({
       error: `Impossible d'analyser le prompt via l'IA : ${message}`,
     });
+  }
+});
+
+function sanitizeDspPayload(raw: unknown) {
+  const src = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const tailRaw = typeof src.tailShape === "string" ? src.tailShape : typeof src.tail_shape === "string" ? src.tail_shape : "tight";
+  const tailShape = ["tight", "round", "boomy", "gated"].includes(tailRaw) ? tailRaw : "tight";
+
+  return {
+    duration_ms: Math.round(clamp(Number(src.durationMs ?? src.duration_ms) || 360, 150, 1200)),
+    start_freq_hz: Number(clamp(Number(src.startFreqHz ?? src.start_freq_hz) || 220, 110, 460).toFixed(2)),
+    end_freq_hz: Number(clamp(Number(src.endFreqHz ?? src.end_freq_hz) || 50, 32, 78).toFixed(2)),
+    pitch_decay_ms: Math.round(clamp(Number(src.pitchDecayMs ?? src.pitch_decay_ms) || 38, 14, 160)),
+    body_decay_ms: Math.round(clamp(Number(src.bodyDecayMs ?? src.body_decay_ms) || 250, 90, 1150)),
+    transient_click_gain: Number(clamp(Number(src.transientClickGain ?? src.transient_click_gain) ?? 0.45, 0, 1).toFixed(3)),
+    transient_tone_hz: Math.round(clamp(Number(src.transientToneHz ?? src.transient_tone_hz) || 1800, 650, 6500)),
+    drive_amount: Number(clamp(Number(src.driveAmount ?? src.drive_amount) ?? 0.3, 0, 1).toFixed(3)),
+    sub_harmonic_boost: Number(clamp(Number(src.subHarmonicBoost ?? src.sub_harmonic_boost) ?? 0.3, 0, 1).toFixed(3)),
+    lowpass_cutoff_hz: Math.round(clamp(Number(src.lowpassCutoffHz ?? src.lowpass_cutoff_hz) || 2500, 280, 16000)),
+    punch_boost_db: Number(clamp(Number(src.punchBoostDb ?? src.punch_boost_db) ?? 3, 0, 9).toFixed(2)),
+    tail_shape: tailShape,
+  };
+}
+
+app.get("/api/feedback", async (_req, res) => {
+  try {
+    const content = await fs.readFile(FEEDBACK_JSONL_PATH, "utf8").catch(() => "");
+    const lines = content
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    res.json({ count: lines.length });
+  } catch {
+    res.status(500).json({ error: "Impossible de lire les statistiques de feedback." });
+  }
+});
+
+app.post("/api/feedback", async (req, res) => {
+  try {
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const rating = Number(body.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      res.status(400).json({ error: "La note doit être un entier entre 1 et 5 étoiles." });
+      return;
+    }
+
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 1000) : "";
+    const genre = typeof body.genre === "string" && body.genre.trim() ? body.genre.trim().slice(0, 64) : "Techno";
+    const soundTypeName = typeof body.soundType === "string" ? body.soundType.trim().toLowerCase() : "";
+    if (!prompt || !(soundTypeName in SOUND_TYPE_MAP)) {
+      res.status(400).json({ error: "Prompt ou type de son V.1 invalide." });
+      return;
+    }
+
+    const wavBase64 = typeof body.wavBase64 === "string" ? body.wavBase64.trim() : "";
+    if (!wavBase64 || wavBase64.length > 1_600_000 || !/^[A-Za-z0-9+/=]+$/.test(wavBase64)) {
+      res.status(400).json({ error: "Données audio WAV encodées invalides ou trop volumineuses." });
+      return;
+    }
+
+    const wavBuffer = Buffer.from(wavBase64, "base64");
+    if (
+      wavBuffer.length < 44 ||
+      wavBuffer.length > 1_200_000 ||
+      wavBuffer.toString("ascii", 0, 4) !== "RIFF" ||
+      wavBuffer.toString("ascii", 8, 12) !== "WAVE"
+    ) {
+      res.status(400).json({ error: "Le fichier audio transmis n'est pas un WAV valide." });
+      return;
+    }
+
+    const rawId = typeof body.id === "string" ? body.id : `${Date.now()}`;
+    const safeSlug = rawId.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48) || "web_sample";
+    const uid = `web_${Date.now()}_${safeSlug}`;
+    const fileName = `${uid}.wav`;
+
+    await fs.mkdir(FEEDBACK_AUDIO_DIR, { recursive: true });
+    const resolvedWavPath = path.resolve(FEEDBACK_AUDIO_DIR, fileName);
+    const resolvedJsonlPath = path.resolve(FEEDBACK_DIR, "feedback.jsonl");
+
+    if (
+      !resolvedWavPath.startsWith(FEEDBACK_AUDIO_DIR + path.sep) ||
+      !resolvedJsonlPath.startsWith(FEEDBACK_DIR + path.sep)
+    ) {
+      res.status(400).json({ error: "Chemin de destination non autorisé." });
+      return;
+    }
+
+    await fs.writeFile(resolvedWavPath, wavBuffer);
+
+    const dspParams = sanitizeDspPayload(body.params);
+    const aiBaselineParams = body.aiBaseParams ? sanitizeDspPayload(body.aiBaseParams) : dspParams;
+    const peakDb = Number.isFinite(Number(body.peakDb)) ? Number(clamp(Number(body.peakDb), -60, 6).toFixed(2)) : -0.4;
+    const rmsDb = Number.isFinite(Number(body.rmsDb)) ? Number(clamp(Number(body.rmsDb), -60, 6).toFixed(2)) : -10.0;
+    const lockedKeyId = typeof body.lockedKeyId === "string" ? body.lockedKeyId.slice(0, 16) : "free";
+
+    const record = {
+      id: uid,
+      timestamp: new Date().toISOString(),
+      source: "web",
+      rating,
+      rating_norm: Number(((rating - 1) / 4).toFixed(4)),
+      prompt,
+      genre,
+      sound_type: SOUND_TYPE_MAP[soundTypeName],
+      sound_type_name: soundTypeName,
+      duration_ms: dspParams.duration_ms,
+      locked_key_id: lockedKeyId,
+      sub_hz: dspParams.end_freq_hz,
+      file: resolvedWavPath,
+      audio_file: `audio/${fileName}`,
+      peak_db: peakDb,
+      rms_db: rmsDb,
+      used_onnx: false,
+      model_name: "web_dsp_v1",
+      dsp_params: dspParams,
+      ai_baseline_dsp_params: aiBaselineParams,
+    };
+
+    await fs.appendFile(resolvedJsonlPath, JSON.stringify(record) + "\n", "utf8");
+
+    res.status(201).json({
+      ok: true,
+      id: uid,
+      rating,
+      audioFile: record.audio_file,
+    });
+  } catch (err) {
+    console.error("[/api/feedback] Error:", err instanceof Error ? err.message : "unknown");
+    res.status(500).json({ error: "Impossible d'enregistrer le feedback localement." });
   }
 });
 

@@ -64,7 +64,8 @@ public:
     static KickDspParams parsePromptToDsp(const juce::String& prompt,
                                           const juce::String& genre,
                                           int durationMs,
-                                          int lockedKeyIndex);
+                                          int lockedKeyIndex,
+                                          int soundType = 0);
 
     /**
      * Tokeniseur déterministe pur C++17 (identique à model/scripts/prompt_conditioning.py)
@@ -89,7 +90,8 @@ public:
         const juce::String& genre,
         int durationMs,
         double lockedSubHz,
-        const std::array<float, kTextEmbedDim>* textEmbeddingOverride = nullptr);
+        const std::array<float, kTextEmbedDim>* textEmbeddingOverride = nullptr,
+        int soundType = 0);
 
     static juce::String normalizeAsciiLower(const juce::String& input);
 };

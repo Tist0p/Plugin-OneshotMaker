@@ -12,6 +12,7 @@ struct SampleHistoryEntry
 {
     uint64_t id = 0;
     juce::String label;
+    int soundType = 0;
     juce::String prompt;
     juce::String genre;
     KickDspParams dspParams;
@@ -22,6 +23,8 @@ struct SampleHistoryEntry
     float rmsDb = -10.0f;
     bool usedOnnxModel = false;
     juce::String statusMessage;
+    int userRating = 0; // 0 = non note, 1..5 = note utilisateur
+    bool feedbackSubmitted = false;
 };
 
 struct SampleHistorySummary
@@ -29,6 +32,8 @@ struct SampleHistorySummary
     uint64_t id = 0;
     juce::String label;
     bool isActive = false;
+    int userRating = 0;
+    bool feedbackSubmitted = false;
 };
 
 class SampleHistoryStore
@@ -43,6 +48,12 @@ public:
     std::optional<SampleHistoryEntry> getById(uint64_t id) const;
     std::optional<SampleHistoryEntry> getByIndex(size_t index) const;
     int indexOfId(uint64_t id) const noexcept;
+    bool setFeedbackState(uint64_t id, int rating, bool submitted);
+    bool updateEntryRender(uint64_t id,
+                           const KickDspParams& dspParams,
+                           const std::shared_ptr<const juce::AudioBuffer<float>>& buffer,
+                           float peakDb,
+                           float rmsDb);
     bool removeById(uint64_t id);
     void clear();
 

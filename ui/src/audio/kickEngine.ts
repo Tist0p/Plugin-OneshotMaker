@@ -11,41 +11,298 @@ export interface RenderedKickResult {
   durationSec: number;
 }
 
-/** Local procedural one-shot renderer for the V1 non-kick percussion set. */
-export async function renderPercussionOneShot(type: Exclude<DrumSoundType, "kick">, params: KickDspParams): Promise<RenderedKickResult> {
-  const durationSec = Math.max(0.15, Math.min(1.2, params.durationMs / 1000));
+/** Local procedural one-shot renderer for the V1 non-kick percussion set (Snare, Hi-Hat, OpenHat, Tom). */
+export async function renderPercussionOneShot(
+  type: Exclude<DrumSoundType, "kick">,
+  params: KickDspParams
+): Promise<RenderedKickResult> {
+  const durationSec = Math.max(0.15, Math.min(1.25, params.durationMs / 1000));
   const length = Math.floor(durationSec * SAMPLE_RATE);
-  const buffer = new AudioBuffer({ length, numberOfChannels: 2, sampleRate: SAMPLE_RATE });
+
   let seed = Math.round(params.transientToneHz * 19 + params.durationMs * 31 + type.length * 7919);
-  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0xffffffff * 2 - 1; };
-  let phase = 0;
-  const mono = new Float32Array(length);
-  const baseHz = type === "tom" ? Math.max(65, Math.min(260, params.endFreqHz * 2.2)) : 180;
-  for (let i = 0; i < length; i++) {
-    const t = i / SAMPLE_RATE;
-    const tonal = type === "tom" || type === "snare";
-    const tau = type === "openhat" ? 0.24 : type === "hihat" ? 0.055 : type === "snare" ? 0.12 : 0.2;
-    const env = Math.exp(-t / tau) * (t < 0.0003 ? t / 0.0003 : 1);
-    phase += 2 * Math.PI * (baseHz + (type === "tom" ? 100 * Math.exp(-t / 0.035) : 0)) / SAMPLE_RATE;
-    const noise = random();
-    const oscillator = Math.sin(phase) * (type === "tom" ? 0.9 : 0.35);
-    let sample = tonal ? oscillator + noise * (type === "snare" ? 0.8 : 0.12) : noise;
-    // Simple high-pass difference makes hats metallic and removes DC from noise.
-    if (type === "hihat" || type === "openhat") sample = (sample - (i > 0 ? mono[i - 1] * 0.88 : 0)) * 0.9;
-    mono[i] = sample * env;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed / 0xffffffff) * 2 - 1;
+  };
+
+  const bodySec = Math.max(0.06, Math.min(1.15, params.bodyDecayMs / 1000));
+  const clickGain = Math.max(0, Math.min(1, params.transientClickGain));
+  const harmLevel = Math.max(0, Math.min(1, params.subHarmonicBoost));
+  const drive = Math.max(0, Math.min(1, params.driveAmount));
+  const shapeFactor =
+    params.tailShape === "tight" ? 0.74 : params.tailShape === "round" ? 1.1 : params.tailShape === "boomy" ? 1.32 : 1.0;
+
+  const offline = new OfflineAudioContext(2, length, SAMPLE_RATE);
+
+  if (type === "snare") {
+    const rawShell = new Float32Array(length);
+    const rawWires = new Float32Array(length);
+    const shellHz = Math.max(110, Math.min(330, params.startFreqHz * 0.72));
+    const pitchTau = Math.max(0.004, Math.min(0.08, params.pitchDecayMs / 1000));
+    const wireTau = Math.max(0.032, Math.min(0.55, bodySec * (0.32 + clickGain * 0.56) * shapeFactor));
+
+    let phase = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / SAMPLE_RATE;
+      const shellEnv = Math.exp(-t / (bodySec * 0.52 * shapeFactor));
+      let wireEnv = Math.exp(-t / wireTau);
+      if (params.tailShape === "gated" && t > bodySec * 0.72) {
+        wireEnv *= Math.exp(-(t - bodySec * 0.72) / 0.006);
+      }
+      const attackSec = 0.0015 + (0.00008 - 0.0015) * clickGain;
+      const attack = t < attackSec ? t / attackSec : 1;
+
+      const pitch = shellHz + 0.34 * shellHz * Math.exp(-t / pitchTau);
+      phase += (2 * Math.PI * pitch) / SAMPLE_RATE;
+      rawShell[i] = Math.sin(phase) * shellEnv * attack;
+      rawWires[i] = nextRand() * wireEnv * attack;
+    }
+
+    const shellBuf = offline.createBuffer(1, length, SAMPLE_RATE);
+    shellBuf.copyToChannel(rawShell, 0);
+    const shellSrc = offline.createBufferSource();
+    shellSrc.buffer = shellBuf;
+
+    const wiresBuf = offline.createBuffer(1, length, SAMPLE_RATE);
+    wiresBuf.copyToChannel(rawWires, 0);
+    const wiresSrc = offline.createBufferSource();
+    wiresSrc.buffer = wiresBuf;
+
+    const shellBp = offline.createBiquadFilter();
+    shellBp.type = "bandpass";
+    shellBp.frequency.value = shellHz;
+    shellBp.Q.value = 0.75;
+
+    const shellGain = offline.createGain();
+    const punchGain = Math.pow(10, Math.max(0, Math.min(9, params.punchBoostDb)) / 20);
+    shellGain.gain.value = (0.045 + harmLevel * 0.25) * punchGain;
+
+    const wireHp = offline.createBiquadFilter();
+    wireHp.type = "highpass";
+    wireHp.frequency.value = Math.max(1800, Math.min(10500, 1800 + params.transientToneHz * 1.15));
+    wireHp.Q.value = 0.707;
+
+    const wireGain = offline.createGain();
+    wireGain.gain.value = Math.max(0.08, Math.min(1.4, clickGain * 1.35));
+
+    const shaper = offline.createWaveShaper();
+    shaper.curve = createSaturationCurve(drive);
+    shaper.oversample = "4x";
+
+    const dcHpf = offline.createBiquadFilter();
+    dcHpf.type = "highpass";
+    dcHpf.frequency.value = 28;
+
+    const masterLpf = offline.createBiquadFilter();
+    masterLpf.type = "lowpass";
+    masterLpf.frequency.value = Math.max(1200, Math.min(18000, params.lowpassCutoffHz));
+    masterLpf.Q.value = 0.707;
+
+    shellSrc.connect(shellBp);
+    shellBp.connect(shellGain);
+    shellGain.connect(shaper);
+
+    wiresSrc.connect(wireHp);
+    wireHp.connect(wireGain);
+    wireGain.connect(shaper);
+
+    shaper.connect(dcHpf);
+    dcHpf.connect(masterLpf);
+    masterLpf.connect(offline.destination);
+
+    shellSrc.start(0);
+    wiresSrc.start(0);
+  } else if (type === "hihat" || type === "openhat") {
+    const isOpen = type === "openhat";
+    const rawMetal = new Float32Array(length);
+    const ratios = [1.0, 1.4827, 1.8003, 2.546, 2.6303, 3.8967];
+    const baseMetalHz = 215 + Math.max(650, Math.min(6500, params.transientToneHz)) * 0.048;
+    const phases = new Float64Array(6);
+    const pitchTau = Math.max(0.004, Math.min(0.06, params.pitchDecayMs / 1000));
+    const baseTau = isOpen
+      ? Math.max(0.085, Math.min(0.72, bodySec * 0.62 * shapeFactor))
+      : Math.max(0.018, Math.min(0.16, bodySec * 0.24 * shapeFactor));
+    const metalMix = 0.42 + harmLevel * 0.35;
+    const noiseMix = 0.58 + clickGain * 0.38;
+
+    for (let i = 0; i < length; i++) {
+      const t = i / SAMPLE_RATE;
+      const pitchBend = 1 + 0.08 * Math.exp(-t / pitchTau);
+      let metalSum = 0;
+      for (let k = 0; k < ratios.length; k++) {
+        phases[k] += (2 * Math.PI * baseMetalHz * ratios[k] * pitchBend) / SAMPLE_RATE;
+        metalSum += Math.sin(phases[k]) >= 0 ? 1 : -1;
+      }
+      metalSum /= ratios.length;
+
+      let env = Math.exp(-t / baseTau);
+      if (params.tailShape === "gated") {
+        const gateAt = isOpen ? bodySec * 0.68 : Math.min(0.095, bodySec * 0.35);
+        if (t > gateAt) env *= Math.exp(-(t - gateAt) / (isOpen ? 0.007 : 0.004));
+      }
+      const attack = t < 0.00018 ? t / 0.00018 : 1;
+      const white = nextRand();
+      const clickSpike = t < 0.006 ? clickGain * 0.45 * Math.exp(-t / 0.0014) * white : 0;
+      rawMetal[i] = (metalMix * metalSum + noiseMix * white + clickSpike) * env * attack;
+    }
+
+    const metalBuf = offline.createBuffer(1, length, SAMPLE_RATE);
+    metalBuf.copyToChannel(rawMetal, 0);
+    const metalSrc = offline.createBufferSource();
+    metalSrc.buffer = metalBuf;
+
+    const hpf1 = offline.createBiquadFilter();
+    hpf1.type = "highpass";
+    hpf1.frequency.value = Math.max(2600, Math.min(9500, 2200 + params.transientToneHz * 0.92));
+    hpf1.Q.value = 0.707;
+
+    const metalPeak = offline.createBiquadFilter();
+    metalPeak.type = "peaking";
+    metalPeak.frequency.value = Math.max(3800, Math.min(12500, 3200 + params.transientToneHz * 1.15));
+    metalPeak.Q.value = 1.2;
+    metalPeak.gain.value = 3.5;
+
+    const shaper = offline.createWaveShaper();
+    shaper.curve = createSaturationCurve(drive * 0.75);
+    shaper.oversample = "4x";
+
+    const masterLpf = offline.createBiquadFilter();
+    masterLpf.type = "lowpass";
+    masterLpf.frequency.value = Math.max(2600, Math.min(18000, params.lowpassCutoffHz));
+    masterLpf.Q.value = 0.707;
+
+    metalSrc.connect(hpf1);
+    hpf1.connect(metalPeak);
+    metalPeak.connect(shaper);
+    shaper.connect(masterLpf);
+    masterLpf.connect(offline.destination);
+    metalSrc.start(0);
+  } else {
+    // Tuned Tom
+    const rawBody = new Float32Array(length);
+    const rawStick = new Float32Array(length);
+    const tomEndHz = Math.max(64, Math.min(175, params.endFreqHz * 2.0));
+    const tomStartHz = Math.max(tomEndHz * 1.45, Math.max(110, Math.min(420, params.startFreqHz * 0.85)));
+    const pitchTau = Math.max(0.008, params.pitchDecayMs / 1000 / 2.6);
+    const bodyTau = Math.max(0.04, bodySec / 2.5);
+
+    let phase = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / SAMPLE_RATE;
+      const instHz = tomEndHz + (tomStartHz - tomEndHz) * Math.exp(-t / pitchTau);
+      phase += (2 * Math.PI * instHz) / SAMPLE_RATE;
+
+      const osc =
+        Math.sin(phase) +
+        Math.sin(phase * 1.58 + 0.2) * (0.14 + harmLevel * 0.22) * Math.exp(-t / (bodyTau * 0.55)) +
+        Math.sin(phase * 2.0) * (harmLevel * 0.2) * Math.exp(-t / (bodyTau * 0.75));
+
+      let env = 1;
+      const progress = t / bodySec;
+      if (params.tailShape === "tight") {
+        env = Math.exp(-t / (bodyTau * 0.75));
+      } else if (params.tailShape === "round") {
+        env = progress < 0.16 ? 1 : Math.exp(-(t - 0.16 * bodySec) / bodyTau);
+      } else if (params.tailShape === "boomy") {
+        env = progress < 0.28 ? 1 : Math.exp(-(t - 0.28 * bodySec) / (bodyTau * 1.28));
+      } else {
+        const gateTime = bodySec * 0.85;
+        env = t < gateTime ? 1 - 0.18 * (t / gateTime) : 0.82 * Math.exp(-(t - gateTime) / 0.008);
+      }
+
+      const attack = t < 0.0005 ? t / 0.0005 : 1;
+      rawBody[i] = osc * env * attack;
+      if (t < 0.018 && clickGain > 0.01) {
+        rawStick[i] = nextRand() * Math.exp(-t / 0.0032);
+      }
+    }
+
+    const bodyBuf = offline.createBuffer(1, length, SAMPLE_RATE);
+    bodyBuf.copyToChannel(rawBody, 0);
+    const bodySrc = offline.createBufferSource();
+    bodySrc.buffer = bodyBuf;
+
+    const stickBuf = offline.createBuffer(1, length, SAMPLE_RATE);
+    stickBuf.copyToChannel(rawStick, 0);
+    const stickSrc = offline.createBufferSource();
+    stickSrc.buffer = stickBuf;
+
+    const stickBp = offline.createBiquadFilter();
+    stickBp.type = "bandpass";
+    stickBp.frequency.value = Math.max(650, Math.min(6500, params.transientToneHz));
+    stickBp.Q.value = 1.0;
+
+    const stickGain = offline.createGain();
+    stickGain.gain.value = clickGain * 0.55;
+
+    const punchEq = offline.createBiquadFilter();
+    punchEq.type = "peaking";
+    punchEq.frequency.value = tomEndHz * 1.35;
+    punchEq.Q.value = 1.25;
+    punchEq.gain.value = Math.max(0, Math.min(9, params.punchBoostDb));
+
+    const shaper = offline.createWaveShaper();
+    shaper.curve = createSaturationCurve(drive);
+    shaper.oversample = "4x";
+
+    const dcHpf = offline.createBiquadFilter();
+    dcHpf.type = "highpass";
+    dcHpf.frequency.value = 28;
+
+    const masterLpf = offline.createBiquadFilter();
+    masterLpf.type = "lowpass";
+    masterLpf.frequency.value = Math.max(450, Math.min(14000, params.lowpassCutoffHz));
+    masterLpf.Q.value = 0.707;
+
+    bodySrc.connect(punchEq);
+    punchEq.connect(shaper);
+
+    stickSrc.connect(stickBp);
+    stickBp.connect(stickGain);
+    stickGain.connect(shaper);
+
+    shaper.connect(dcHpf);
+    dcHpf.connect(masterLpf);
+    masterLpf.connect(offline.destination);
+
+    bodySrc.start(0);
+    stickSrc.start(0);
   }
-  let peak = 0;
-  for (const v of mono) peak = Math.max(peak, Math.abs(v));
-  const gain = peak > 1e-5 ? 0.955 / peak : 1;
+
+  const rendered = await offline.startRendering();
+  const left = rendered.getChannelData(0);
+  const right = rendered.getChannelData(1);
+
+  let maxAbs = 0;
+  for (let i = 0; i < length; i++) {
+    const a = Math.abs(left[i]);
+    if (a > maxAbs) maxAbs = a;
+  }
+
+  const gain = maxAbs > 0.0001 ? 0.955 / maxAbs : 1;
+  const fadeSamples = Math.min(Math.floor(0.008 * SAMPLE_RATE), length);
   let squares = 0;
+  let finalPeak = 0;
+
   for (let i = 0; i < length; i++) {
-    const fade = i > length - SAMPLE_RATE * 0.008 ? Math.max(0, (length - 1 - i) / (SAMPLE_RATE * 0.008)) : 1;
-    mono[i] *= gain * fade;
-    squares += mono[i] * mono[i];
+    const remain = length - 1 - i;
+    const fade = remain < fadeSamples ? remain / fadeSamples : 1;
+    const sample = left[i] * gain * fade;
+    left[i] = sample;
+    right[i] = sample;
+    const abs = Math.abs(sample);
+    if (abs > finalPeak) finalPeak = abs;
+    squares += sample * sample;
   }
-  buffer.copyToChannel(mono, 0); buffer.copyToChannel(mono, 1);
-  const rms = Math.sqrt(squares / length);
-  return { audioBuffer: buffer, waveform: downsampleWaveform(mono, 160), peakDb: -0.4, rmsDb: rms ? 20 * Math.log10(rms) : -60, durationSec };
+
+  const rms = Math.sqrt(squares / Math.max(1, length));
+  return {
+    audioBuffer: rendered,
+    waveform: downsampleWaveform(left, 160),
+    peakDb: finalPeak > 0 ? Number((20 * Math.log10(finalPeak)).toFixed(1)) : -60,
+    rmsDb: rms > 0 ? Number((20 * Math.log10(rms)).toFixed(1)) : -60,
+    durationSec,
+  };
 }
 
 /**

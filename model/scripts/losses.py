@@ -171,3 +171,41 @@ def latent_diversity_loss(
     z_dist = torch.mean(torch.abs(z_a - z_b), dim=-1).clamp_min(1e-4)
     ratio = wav_diff / z_dist
     return torch.mean(F.relu(target_ratio - ratio))
+
+
+def weighted_l1_loss(
+    pred: torch.Tensor,
+    target: torch.Tensor,
+    weights: torch.Tensor,
+) -> torch.Tensor:
+    """Perte L1 pondérée par les notes humaines positives."""
+    w = weights.clamp_min(0.0)
+    denom = w.sum().clamp_min(1e-6)
+    per_sample = torch.mean(torch.abs(pred - target), dim=-1)
+    return torch.sum(per_sample * w) / denom
+
+
+def feedback_repulsion_loss(
+    pred: torch.Tensor,
+    rejected_audio: torch.Tensor,
+    repulsion_weights: torch.Tensor,
+    time_margin: float = 0.16,
+    spec_margin: float = 1.10,
+) -> torch.Tensor:
+    """
+    Éloigne le générateur des rendus mal notés (1★/2★) en domaine temporel
+    et spectral (magnitude log-FFT) tout en restant borné pour préserver la stabilité.
+    """
+    w = repulsion_weights.clamp_min(0.0)
+    denom = w.sum().clamp_min(1e-6)
+
+    wave_dist = torch.mean(torch.abs(pred - rejected_audio), dim=-1)
+    wave_penalty = F.relu(time_margin - wave_dist)
+
+    seg_len = min(pred.shape[-1], 8192)
+    p_mag = torch.log1p(torch.abs(torch.fft.rfft(pred[:, :seg_len], n=8192)))
+    r_mag = torch.log1p(torch.abs(torch.fft.rfft(rejected_audio[:, :seg_len], n=8192)))
+    spec_dist = torch.mean(torch.abs(p_mag - r_mag), dim=-1)
+    spec_penalty = F.relu(spec_margin - spec_dist)
+
+    return torch.sum((wave_penalty + 0.35 * spec_penalty) * w) / denom

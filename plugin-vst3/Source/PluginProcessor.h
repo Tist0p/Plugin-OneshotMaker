@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FeedbackStore.h"
 #include "OnnxAudioEngine.h"
 #include "PromptConditioner.h"
 #include "SampleHistory.h"
@@ -55,6 +56,11 @@ public:
     bool stepHistory(int delta);
     bool isSuppressingDspRerender() const noexcept { return suppressDspRerender.load(); }
 
+    void setActiveSampleRating(int rating);
+    bool submitActiveSampleFeedback(int rating);
+    int getActiveSampleRating() const;
+    bool isActiveSampleFeedbackSubmitted() const;
+
     bool loadOnnxModelFile(const juce::File& file);
     bool isOnnxModelLoaded() const noexcept { return onnxEngine.isModelLoaded(); }
     juce::String getLoadedOnnxModelName() const { return onnxEngine.getLoadedModelName(); }
@@ -77,8 +83,8 @@ public:
     juce::String getLastEngineStatus() const;
 
 private:
-    void applyDspParamsToApvts(const KickDspParams& params, int genreIndexOverride = -1);
-    void applyDspParamsToApvtsSafe(const KickDspParams& params, int genreIndexOverride = -1);
+    void applyDspParamsToApvts(const KickDspParams& params, int genreIndexOverride = -1, int soundTypeOverride = -1);
+    void applyDspParamsToApvtsSafe(const KickDspParams& params, int genreIndexOverride = -1, int soundTypeOverride = -1);
     KickDspParams readDspParamsFromApvts() const;
     void commitRenderedResult(const KickRenderResult& result,
                               bool autoPlay,
@@ -86,7 +92,8 @@ private:
                               const juce::String& promptUsed,
                               const juce::String& genreUsed,
                               const KickDspParams& dspUsed,
-                              const KickDspParams& aiBaselineUsed);
+                              const KickDspParams& aiBaselineUsed,
+                              int soundTypeUsed = 0);
 
     juce::AudioProcessorValueTreeState apvts;
     OnnxAudioEngine onnxEngine;
@@ -101,6 +108,7 @@ private:
     juce::String currentPrompt {
         "Kick techno industriel tres sec et percutant, sub propre a 50Hz, attaque claquante et saturation analogique."
     };
+    juce::String currentGenre { "Techno" };
     juce::String lastEngineStatus { "Synthèse DSP locale prête" };
     KickDspParams cachedDspParams;
     KickDspParams aiBaselineDspParams;

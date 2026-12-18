@@ -321,48 +321,28 @@ void OnnxAudioEngine::synthesizePhysicalKick(const KickDspParams& params, std::v
 void OnnxAudioEngine::synthesizePhysicalPercussion(int soundType, const KickDspParams& params,
                                                     std::vector<float>& out, uint64_t variationSeed) const
 {
-    const size_t n = static_cast<size_t>(juce::jlimit(0.15, 1.2, params.durationMs / 1000.0) * kSampleRate);
-    out.assign(n, 0.0f);
-    uint32_t seed = static_cast<uint32_t>(variationSeed + soundType * 7919u + params.durationMs * 31u);
-    auto noise = [&seed]() { seed = seed * 1664525u + 1013904223u; return (static_cast<double>(seed) / 2147483648.0) - 1.0; };
-    double phase = 0.0;
-    float previousNoise = 0.0f;
-    for (size_t i = 0; i < n; ++i)
+    if (soundType == 1)
     {
-        const double t = static_cast<double>(i) / kSampleRate;
-        const double hat = soundType == 2 || soundType == 6;
-        const double open = soundType == 6;
-        const double tom = soundType == 7;
-        const double snare = soundType == 1;
-        const double decay = hat ? (open ? 0.30 : 0.065) : (snare ? 0.19 : 0.34);
-        const double env = std::exp(-t / decay) * (t < 0.00035 ? t / 0.00035 : 1.0);
-        const double fundamental = tom ? 115.0 : snare ? 185.0 : 6200.0;
-        const double freq = tom ? fundamental + 105.0 * std::exp(-t / 0.035) : fundamental;
-        phase += 2.0 * juce::MathConstants<double>::pi * freq / kSampleRate;
-        const float white = static_cast<float>(noise());
-        float s = 0.0f;
-        if (hat) s = (white - previousNoise * 0.94f) * 0.9f;
-        else if (snare) s = static_cast<float>(0.62 * std::sin(phase) + 0.82 * white);
-        else s = static_cast<float>(std::sin(phase) + 0.16 * std::sin(phase * 2.31));
-        previousNoise = white;
-        out[i] = static_cast<float>(s * env);
+        synthesizePhysicalSnare(params, out, variationSeed);
     }
-    float peak = 0.0f;
-    for (float s : out) peak = std::max(peak, std::abs(s));
-    const float gain = peak > 1e-5f ? 0.955f / peak : 1.0f;
-    const size_t fadeN = std::min(n, static_cast<size_t>(0.008 * kSampleRate));
-    for (size_t i = 0; i < n; ++i)
+    else if (soundType == 2 || soundType == 6)
     {
-        const size_t remain = n - 1 - i;
-        const float fade = remain < fadeN ? static_cast<float>(remain) / static_cast<float>(fadeN) : 1.0f;
-        out[i] *= gain * fade;
+        synthesizePhysicalHiHat(params, out, variationSeed, soundType == 6);
+    }
+    else if (soundType == 7)
+    {
+        synthesizePhysicalTom(params, out, variationSeed);
+    }
+    else
+    {
+        synthesizePhysicalKick(params, out);
     }
 }
 
 void OnnxAudioEngine::synthesizePhysicalSnare(const KickDspParams& params,
                                               std::vector<float>& out, uint64_t variationSeed) const
 {
-    const size_t n = static_cast<size_t>(juce::jlimit(0.15, 1.2, params.durationMs / 1000.0) * kSampleRate);
+    const size_t n = static_cast<size_t>(juce::jlimit(0.15, 1.25, params.durationMs / 1000.0) * kSampleRate);
     out.assign(n, 0.0f);
     uint32_t seed = static_cast<uint32_t>(variationSeed + params.durationMs * 313u + 0x51A7u);
     auto noise = [&seed]() { seed = seed * 1664525u + 1013904223u; return (static_cast<float>(seed) / 2147483648.0f) - 1.0f; };
@@ -370,40 +350,242 @@ void OnnxAudioEngine::synthesizePhysicalSnare(const KickDspParams& params,
     // A snare should sit in the upper spectrum by default. Keep the existing
     // tone control responsive while shifting its useful range upward.
     const double wireHz = juce::jlimit(1800.0, 10500.0, 1800.0 + params.transientToneHz * 1.15);
-    juce::IIRFilter shellFilter, wireFilter, toneLpf;
+    juce::IIRFilter shellFilter, wireFilter, dcHpf, toneLpf;
     shellFilter.setCoefficients(juce::IIRCoefficients::makeBandPass(kSampleRate, shellHz, 0.75));
     wireFilter.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, wireHz, 0.707));
+    dcHpf.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, 28.0, 0.707));
     toneLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(
         kSampleRate, juce::jlimit(1200.0, 18000.0, params.lowpassCutoffHz), 0.707));
+
     const double wireMix = juce::jlimit(0.08, 1.4, params.transientClickGain * 1.35);
     // Sub-harmonic amount is intentionally subtle on snares; the default Kick
     // setting must not make the snare sound bass-heavy.
-    const double shellMix = 0.035 + juce::jlimit(0.0, 1.0, params.subHarmonicBoost) * 0.24;
+    const double shellMix = 0.045 + juce::jlimit(0.0, 1.0, params.subHarmonicBoost) * 0.25;
     const double punch = juce::Decibels::decibelsToGain(juce::jlimit(0.0, 9.0, params.punchBoostDb));
     const double drive = 1.0 + juce::jlimit(0.0, 1.0, params.driveAmount) * 7.0;
-    const double bodySeconds = juce::jlimit(0.06, 1.0, params.bodyDecayMs / 1000.0);
-    const double wireTau = juce::jlimit(0.035, 0.42, bodySeconds * (0.32 + wireMix * 0.48));
+    const double normDrive = std::max(0.1, std::tanh(drive));
+    const double bodySeconds = juce::jlimit(0.06, 1.1, params.bodyDecayMs / 1000.0);
+
+    double shapeScale = 1.0;
+    if (params.tailShape == TailShape::Tight)       shapeScale = 0.76;
+    else if (params.tailShape == TailShape::Round)  shapeScale = 1.05;
+    else if (params.tailShape == TailShape::Boomy)  shapeScale = 1.28;
+
+    const double wireTau = juce::jlimit(0.032, 0.55, bodySeconds * (0.32 + wireMix * 0.42) * shapeScale);
+    const double pitchTau = juce::jlimit(0.004, 0.08, params.pitchDecayMs / 1000.0);
     double phase = 0.0;
     float peak = 0.0f;
     for (size_t i = 0; i < n; ++i)
     {
         const double t = static_cast<double>(i) / kSampleRate;
-        const double shellEnv = std::exp(-t / (bodySeconds * 0.52));
+        const double shellEnv = std::exp(-t / (bodySeconds * 0.52 * shapeScale));
         double wireEnv = std::exp(-t / wireTau);
         if (params.tailShape == TailShape::Gated && t > bodySeconds * 0.72)
             wireEnv *= std::exp(-(t - bodySeconds * 0.72) / 0.006);
-        const double pitch = shellHz + 0.30 * shellHz * std::exp(-t / juce::jlimit(0.004, 0.08, params.pitchDecayMs / 1000.0));
+        const double pitch = shellHz + 0.34 * shellHz * std::exp(-t / pitchTau);
         phase += 2.0 * juce::MathConstants<double>::pi * pitch / kSampleRate;
         const float shell = shellFilter.processSingleSampleRaw(static_cast<float>(std::sin(phase)));
         const float wires = wireFilter.processSingleSampleRaw(noise());
         const double attackSec = juce::jmap(juce::jlimit(0.0, 1.0, params.transientClickGain), 0.0015, 0.00008);
         const double attack = t < attackSec ? t / attackSec : 1.0;
         double s = (shellMix * shell * shellEnv * punch + wireMix * wires * wireEnv) * attack;
-        s = std::tanh(s * drive) / std::tanh(drive);
+        s = std::tanh(s * drive) / normDrive;
+        s = dcHpf.processSingleSampleRaw(static_cast<float>(s));
         s = toneLpf.processSingleSampleRaw(static_cast<float>(s));
         out[i] = static_cast<float>(s);
         peak = std::max(peak, std::abs(out[i]));
     }
+    const float gain = peak > 1e-5f ? 0.955f / peak : 1.0f;
+    const size_t fadeN = std::min(n, static_cast<size_t>(0.008 * kSampleRate));
+    for (size_t i = 0; i < n; ++i)
+    {
+        const size_t remain = n - 1 - i;
+        out[i] *= gain * (remain < fadeN ? static_cast<float>(remain) / static_cast<float>(fadeN) : 1.0f);
+    }
+}
+
+void OnnxAudioEngine::synthesizePhysicalHiHat(const KickDspParams& params,
+                                              std::vector<float>& out,
+                                              uint64_t variationSeed,
+                                              bool isOpen) const
+{
+    const size_t n = static_cast<size_t>(juce::jlimit(0.15, 1.25, params.durationMs / 1000.0) * kSampleRate);
+    out.assign(n, 0.0f);
+
+    uint32_t seed = static_cast<uint32_t>(variationSeed + params.durationMs * 419u + (isOpen ? 0x0FE4u : 0x4A71u));
+    auto noise = [&seed]() -> double {
+        seed = seed * 1664525u + 1013904223u;
+        return (static_cast<double>(seed) / 2147483648.0) - 1.0;
+    };
+
+    // Banc de 6 oscillateurs métalliques inharmoniques type TR-808/909 + bruit haute-fréquence
+    static constexpr std::array<double, 6> kRatios = { 1.0, 1.4827, 1.8003, 2.5460, 2.6303, 3.8967 };
+    const double baseMetalHz = 215.0 + juce::jlimit(650.0, 6500.0, params.transientToneHz) * 0.048;
+    std::array<double, 6> phases {};
+
+    const double hpfCutoff = juce::jlimit(2600.0, 9500.0, 2200.0 + params.transientToneHz * 0.92);
+    const double metalPeakHz = juce::jlimit(3800.0, 12500.0, 3200.0 + params.transientToneHz * 1.15);
+    const double lpfCutoff = juce::jlimit(2400.0, 18000.0, juce::jmax(params.lowpassCutoffHz, 2600.0));
+
+    juce::IIRFilter hpf1, hpf2, metalBp, masterLpf;
+    hpf1.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, hpfCutoff, 0.707));
+    hpf2.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, hpfCutoff * 0.85, 0.707));
+    metalBp.setCoefficients(juce::IIRCoefficients::makeBandPass(kSampleRate, metalPeakHz, 1.25));
+    masterLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(kSampleRate, lpfCutoff, 0.707));
+
+    const double bodySec = juce::jlimit(0.05, 1.15, params.bodyDecayMs / 1000.0);
+    double shapeFactor = 1.0;
+    if (params.tailShape == TailShape::Tight)       shapeFactor = 0.72;
+    else if (params.tailShape == TailShape::Round)  shapeFactor = 1.12;
+    else if (params.tailShape == TailShape::Boomy)  shapeFactor = 1.35;
+
+    const double baseTau = isOpen
+        ? juce::jlimit(0.085, 0.72, bodySec * 0.62 * shapeFactor)
+        : juce::jlimit(0.018, 0.16, bodySec * 0.24 * shapeFactor);
+    const double clickGain = juce::jlimit(0.0, 1.0, params.transientClickGain);
+    const double metalMix = 0.42 + juce::jlimit(0.0, 1.0, params.subHarmonicBoost) * 0.35;
+    const double noiseMix = 0.58 + clickGain * 0.38;
+    const double drive = 1.0 + juce::jlimit(0.0, 1.0, params.driveAmount) * 4.5;
+    const double normDrive = std::max(0.1, std::tanh(drive));
+
+    float peak = 0.0f;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double t = static_cast<double>(i) / kSampleRate;
+        double metalSum = 0.0;
+        const double pitchBend = 1.0 + 0.08 * std::exp(-t / juce::jlimit(0.004, 0.06, params.pitchDecayMs / 1000.0));
+        for (size_t k = 0; k < kRatios.size(); ++k)
+        {
+            const double f = baseMetalHz * kRatios[k] * pitchBend;
+            phases[k] += (2.0 * juce::MathConstants<double>::pi * f) / kSampleRate;
+            const double sq = (std::sin(phases[k]) >= 0.0) ? 1.0 : -1.0;
+            metalSum += sq;
+        }
+        metalSum /= static_cast<double>(kRatios.size());
+
+        const double white = noise();
+        const float raw = static_cast<float>(metalMix * metalSum + noiseMix * white);
+        float s = hpf1.processSingleSampleRaw(raw);
+        s = hpf2.processSingleSampleRaw(s);
+        const float shimmer = metalBp.processSingleSampleRaw(static_cast<float>(metalSum * 0.8 + white * 0.5));
+        s = s * 0.78f + shimmer * 0.42f;
+
+        double env = std::exp(-t / baseTau);
+        if (isOpen && params.tailShape == TailShape::Gated)
+        {
+            const double gateAt = bodySec * 0.68;
+            if (t > gateAt)
+                env *= std::exp(-(t - gateAt) / 0.007);
+        }
+        else if (!isOpen && params.tailShape == TailShape::Gated)
+        {
+            const double gateAt = juce::jmin(0.095, bodySec * 0.35);
+            if (t > gateAt)
+                env *= std::exp(-(t - gateAt) / 0.004);
+        }
+
+        const double attackSec = 0.00018;
+        const double attack = (t < attackSec) ? (t / attackSec) : 1.0;
+        const double clickSpike = (t < 0.006) ? (clickGain * 0.45 * std::exp(-t / 0.0014) * white) : 0.0;
+
+        double shaped = (static_cast<double>(s) + clickSpike) * env * attack;
+        if (params.driveAmount > 0.02)
+            shaped = std::tanh(shaped * drive) / normDrive;
+
+        const float finalSample = masterLpf.processSingleSampleRaw(static_cast<float>(shaped));
+        out[i] = finalSample;
+        peak = std::max(peak, std::abs(finalSample));
+    }
+
+    const float gain = peak > 1e-5f ? 0.955f / peak : 1.0f;
+    const size_t fadeN = std::min(n, static_cast<size_t>(0.008 * kSampleRate));
+    for (size_t i = 0; i < n; ++i)
+    {
+        const size_t remain = n - 1 - i;
+        out[i] *= gain * (remain < fadeN ? static_cast<float>(remain) / static_cast<float>(fadeN) : 1.0f);
+    }
+}
+
+void OnnxAudioEngine::synthesizePhysicalTom(const KickDspParams& params,
+                                            std::vector<float>& out,
+                                            uint64_t variationSeed) const
+{
+    const size_t n = static_cast<size_t>(juce::jlimit(0.15, 1.25, params.durationMs / 1000.0) * kSampleRate);
+    out.assign(n, 0.0f);
+
+    uint32_t seed = static_cast<uint32_t>(variationSeed + params.durationMs * 257u + 0x70A1u);
+    auto noise = [&seed]() -> double {
+        seed = seed * 1664525u + 1013904223u;
+        return (static_cast<double>(seed) / 2147483648.0) - 1.0;
+    };
+
+    // Accordage du Tom (1 octave au-dessus du sub verrouille, ex: G1 49Hz -> G2 98Hz)
+    const double tomEndHz = juce::jlimit(64.0, 175.0, params.endFreqHz * 2.0);
+    const double tomStartHz = juce::jmax(tomEndHz * 1.45, juce::jlimit(110.0, 420.0, params.startFreqHz * 0.85));
+    const double pitchTau = juce::jmax(0.008, (params.pitchDecayMs / 1000.0) / 2.6);
+    const double bodySec = juce::jlimit(0.09, 1.15, params.bodyDecayMs / 1000.0);
+    const double bodyTau = juce::jmax(0.04, bodySec / 2.5);
+    const double harmLevel = juce::jlimit(0.0, 1.0, params.subHarmonicBoost);
+    const double clickGain = juce::jlimit(0.0, 1.0, params.transientClickGain);
+
+    juce::IIRFilter stickBp, punchEq, dcHpf, masterLpf;
+    stickBp.setCoefficients(juce::IIRCoefficients::makeBandPass(
+        kSampleRate, juce::jlimit(650.0, 6500.0, params.transientToneHz), 1.0));
+    punchEq.setCoefficients(juce::IIRCoefficients::makePeakFilter(
+        kSampleRate, tomEndHz * 1.35, 1.25, juce::Decibels::decibelsToGain(static_cast<float>(params.punchBoostDb))));
+    dcHpf.setCoefficients(juce::IIRCoefficients::makeHighPass(kSampleRate, 28.0, 0.707));
+    masterLpf.setCoefficients(juce::IIRCoefficients::makeLowPass(
+        kSampleRate, juce::jlimit(450.0, 14000.0, params.lowpassCutoffHz), 0.707));
+
+    const double drive = 1.0 + juce::jlimit(0.0, 1.0, params.driveAmount) * 5.0;
+    const double normDrive = std::max(0.1, std::tanh(drive));
+
+    double phase = 0.0;
+    float peak = 0.0f;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double t = static_cast<double>(i) / kSampleRate;
+        const double instHz = tomEndHz + (tomStartHz - tomEndHz) * std::exp(-t / pitchTau);
+        phase += (2.0 * juce::MathConstants<double>::pi * instHz) / kSampleRate;
+
+        // Membrane de tom : fondamentale + mode partiel 1.58 (peau circulaire) + harmonique 2.0
+        const double body = std::sin(phase)
+                          + std::sin(phase * 1.58 + 0.2) * (0.14 + harmLevel * 0.22) * std::exp(-t / (bodyTau * 0.55))
+                          + std::sin(phase * 2.0) * (harmLevel * 0.20) * std::exp(-t / (bodyTau * 0.75));
+
+        double env = 1.0;
+        const double progress = t / bodySec;
+        if (params.tailShape == TailShape::Tight)
+            env = std::exp(-t / (bodyTau * 0.75));
+        else if (params.tailShape == TailShape::Round)
+            env = progress < 0.16 ? 1.0 : std::exp(-(t - 0.16 * bodySec) / bodyTau);
+        else if (params.tailShape == TailShape::Boomy)
+            env = progress < 0.28 ? 1.0 : std::exp(-(t - 0.28 * bodySec) / (bodyTau * 1.28));
+        else
+        {
+            const double gateTime = bodySec * 0.85;
+            env = (t < gateTime) ? (1.0 - 0.18 * (t / gateTime)) : (0.82 * std::exp(-(t - gateTime) / 0.008));
+        }
+
+        const double attack = (t < 0.0005) ? (t / 0.0005) : 1.0;
+        float stick = 0.0f;
+        if (t < 0.018 && clickGain > 0.01)
+        {
+            const double stickEnv = std::exp(-t / 0.0032);
+            stick = stickBp.processSingleSampleRaw(static_cast<float>(noise() * stickEnv))
+                  * static_cast<float>(clickGain * 0.55);
+        }
+
+        float s = static_cast<float>(body * env * attack) + stick;
+        s = punchEq.processSingleSampleRaw(s);
+        if (params.driveAmount > 0.02)
+            s = static_cast<float>(std::tanh(static_cast<double>(s) * drive) / normDrive);
+        s = dcHpf.processSingleSampleRaw(s);
+        s = masterLpf.processSingleSampleRaw(s);
+        out[i] = s;
+        peak = std::max(peak, std::abs(s));
+    }
+
     const float gain = peak > 1e-5f ? 0.955f / peak : 1.0f;
     const size_t fadeN = std::min(n, static_cast<size_t>(0.008 * kSampleRate));
     for (size_t i = 0; i < n; ++i)
@@ -622,17 +804,15 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
     std::vector<float> rawFull;
     bool usedOnnx = false;
 
-    if (tryOnnxInference && modelLoaded)
+    if (tryOnnxInference && modelLoaded && soundType == 0)
         usedOnnx = runOnnxInference(prompt, genre, dspParams, variationSeed, mono, rawFull);
 
     if (!usedOnnx && soundType != 0)
     {
         rawFull.clear();
-        if (soundType == 1)
-            synthesizePhysicalSnare(dspParams, mono,
-                variationSeed ^ static_cast<uint32_t>(prompt.hashCode()));
-        else
-            synthesizePhysicalPercussion(soundType, dspParams, mono, variationSeed);
+        synthesizePhysicalPercussion(
+            soundType, dspParams, mono,
+            variationSeed ^ static_cast<uint64_t>(static_cast<uint32_t>(prompt.hashCode())));
     }
     else if (!usedOnnx)
     {
@@ -643,9 +823,22 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
     if (soundType == 0)
         applyHybridSubLockAndPostDsp(mono, dspParams, usedOnnx);
 
-    const juce::String statusMsg = usedOnnx
-        ? ("Inférence ONNX locale (" + loadedModelName + (textEncoderLoaded ? " + texte" : "") + ")")
-        : soundType == 0 ? "Synthèse DSP locale Kick" : "Synthèse percussive locale";
+    juce::String statusMsg;
+    if (usedOnnx)
+    {
+        statusMsg = "Inférence ONNX locale (" + loadedModelName + (textEncoderLoaded ? " + texte" : "") + ")";
+    }
+    else
+    {
+        switch (soundType)
+        {
+            case 1:  statusMsg = "Synthèse DSP locale Snare"; break;
+            case 2:  statusMsg = "Synthèse DSP locale Hi-Hat"; break;
+            case 6:  statusMsg = "Synthèse DSP locale OpenHat"; break;
+            case 7:  statusMsg = "Synthèse DSP locale Tom"; break;
+            default: statusMsg = "Synthèse DSP locale Kick"; break;
+        }
+    }
 
     return buildStereoResult(mono, usedOnnx, statusMsg, std::move(rawFull));
 }

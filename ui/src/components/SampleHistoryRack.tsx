@@ -1,5 +1,5 @@
-import React from "react";
-import { Play, Trash2 } from "lucide-react";
+import React, { useState } from "react";
+import { Check, Loader2, Play, Star, Trash2 } from "lucide-react";
 import type { GeneratedSample } from "../types/plugin";
 
 interface SampleHistoryRackProps {
@@ -8,6 +8,8 @@ interface SampleHistoryRackProps {
   onSelect: (sample: GeneratedSample) => void;
   onPlaySample: (sample: GeneratedSample) => void;
   onDelete: (id: string) => void;
+  onRateSample: (id: string, rating: number) => void;
+  onSubmitFeedback: (sample: GeneratedSample) => void;
 }
 
 export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
@@ -16,7 +18,11 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
   onSelect,
   onPlaySample,
   onDelete,
+  onRateSample,
+  onSubmitFeedback,
 }) => {
+  const [hoveredRatings, setHoveredRatings] = useState<Record<string, number>>({});
+
   if (samples.length === 0) {
     return (
       <div className="bg-[#14171C] border border-white/[0.08] rounded-lg px-6 py-8 text-center">
@@ -24,7 +30,7 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
           Aucun sample généré dans cette session
         </p>
         <p className="text-xs text-[#9AA3B2] mt-1">
-          Saisissez un prompt ci-dessus et cliquez sur Générer le One-Shot pour construire votre banque de kicks.
+          Saisissez un prompt ci-dessus et cliquez sur Générer le One-Shot pour construire votre banque et noter vos sons sur 5 étoiles.
         </p>
       </div>
     );
@@ -35,10 +41,14 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
       <div className="divide-y divide-white/[0.06]">
         {samples.map((sample) => {
           const isSelected = sample.id === activeId;
+          const currentRating = sample.rating ?? 0;
+          const previewRating = hoveredRatings[sample.id] ?? currentRating;
+          const canSubmit = currentRating >= 1 && !sample.feedbackSubmitting;
+
           return (
             <div
               key={sample.id}
-              className={`flex items-center justify-between gap-4 px-4 py-3 transition-colors ${
+              className={`flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-4 py-3 transition-colors ${
                 isSelected ? "bg-[#1F242D]" : "hover:bg-[#191D24]"
               }`}
             >
@@ -59,10 +69,12 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-sm font-mono font-medium text-[#E6E9EF] truncate">
-                      {sample.params.suggestedFilename}.mp3
+                      {sample.params.suggestedFilename}.wav
                     </span>
                   </div>
                   <div className="flex items-center gap-2 text-xs text-[#9AA3B2] mt-0.5 truncate">
+                    <span className="font-mono text-[#FFB36B] uppercase">{sample.soundType}</span>
+                    <span aria-hidden="true">·</span>
                     <span>{sample.genre}</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono">{sample.params.endFreqHz} Hz</span>
@@ -74,7 +86,78 @@ export const SampleHistoryRack: React.FC<SampleHistoryRackProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+                {/* 5-star human feedback selector + Submit button */}
+                <div
+                  className="flex items-center gap-2 bg-[#111419] border border-white/[0.08] rounded-md px-2.5 py-1"
+                  onMouseLeave={() =>
+                    setHoveredRatings((prev) => {
+                      if (!(sample.id in prev)) return prev;
+                      const next = { ...prev };
+                      delete next[sample.id];
+                      return next;
+                    })
+                  }
+                >
+                  <div
+                    role="group"
+                    aria-label={`Noter ${sample.params.suggestedFilename} sur 5`}
+                    className="flex items-center gap-0.5"
+                  >
+                    {[1, 2, 3, 4, 5].map((starValue) => {
+                      const active = starValue <= previewRating;
+                      return (
+                        <button
+                          key={starValue}
+                          type="button"
+                          onMouseEnter={() =>
+                            setHoveredRatings((prev) => ({ ...prev, [sample.id]: starValue }))
+                          }
+                          onClick={() => onRateSample(sample.id, starValue)}
+                          aria-label={`${starValue} étoile${starValue > 1 ? "s" : ""}`}
+                          title={`Noter ${starValue}/5`}
+                          className="p-0.5 transition-transform hover:scale-110 cursor-pointer"
+                        >
+                          <Star
+                            className={`w-4 h-4 transition-colors ${
+                              active
+                                ? "text-[#FF8C24] fill-[#FF8C24]"
+                                : "text-[#586274] hover:text-[#9AA3B2]"
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!canSubmit}
+                    onClick={() => onSubmitFeedback(sample)}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      sample.feedbackSubmitted
+                        ? "bg-[#193326] text-[#6EE7B7] border border-[#22C55E]/35 hover:bg-[#1E3F2F]"
+                        : currentRating >= 1
+                        ? "bg-[#FF8C24] hover:bg-[#FFA048] text-[#111419]"
+                        : "bg-[#222730] text-[#9AA3B2]"
+                    }`}
+                  >
+                    {sample.feedbackSubmitting ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>Envoi…</span>
+                      </>
+                    ) : sample.feedbackSubmitted ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        <span>Envoyé ({currentRating}/5)</span>
+                      </>
+                    ) : (
+                      <span>Submit</span>
+                    )}
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => onSelect(sample)}

@@ -1,3 +1,4 @@
+#include "../Source/FeedbackStore.h"
 #include "../Source/OnnxAudioEngine.h"
 #include "../Source/PromptConditioner.h"
 #include "../Source/SampleHistory.h"
@@ -237,6 +238,161 @@ int main()
             assert(computeWarmDominance(*onnxSoft.buffer) > 1.5);
         }
 #endif
+    }
+
+    // 8. Test V.1 Percussions (Snare=1, Hi-Hat=2, OpenHat=6, Tom=7) + conditionnement & SampleHistory
+    {
+        const auto snareDsp = PromptConditioner::parsePromptToDsp("snare sec claquant studio", "Trap / Hip-Hop", 320, 0, 1);
+        const auto hatDsp   = PromptConditioner::parsePromptToDsp("hihat metallique sec", "Techno", 220, 0, 2);
+        const auto openDsp  = PromptConditioner::parsePromptToDsp("openhat brillant 909", "House", 540, 0, 6);
+        const auto tomDsp   = PromptConditioner::parsePromptToDsp("tom grave rond", "Techno", 420, 8, 7);
+
+        assert(snareDsp.suggestedFilename.startsWith("snare_"));
+        assert(hatDsp.suggestedFilename.startsWith("hihat_"));
+        assert(openDsp.suggestedFilename.startsWith("openhat_"));
+        assert(tomDsp.suggestedFilename.startsWith("tom_"));
+        assert(hatDsp.lowpassCutoffHz >= 2600.0);
+        assert(std::abs(tomDsp.endFreqHz - 49.00) < 0.01);
+
+        const auto vSnare = PromptConditioner::encodeConditioningVector("snare", "Trap / Hip-Hop", 320, 0.0, nullptr, 1);
+        const auto vHat   = PromptConditioner::encodeConditioningVector("hihat", "Techno", 220, 0.0, nullptr, 2);
+        const auto vOpen  = PromptConditioner::encodeConditioningVector("openhat", "House", 540, 0.0, nullptr, 6);
+        const auto vTom   = PromptConditioner::encodeConditioningVector("tom", "Techno", 420, 49.0, nullptr, 7);
+        assert(vSnare[35] == 1.0f && vSnare[36] == 0.0f);
+        assert(vHat[36]   == 1.0f && vHat[35]   == 0.0f);
+        assert(vOpen[37]  == 1.0f && vOpen[38]  == 0.0f);
+        assert(vTom[38]   == 1.0f && vTom[37]   == 0.0f);
+
+        OnnxAudioEngine engine;
+        const auto rSnare = engine.renderFromDspParams("snare sec", "Trap / Hip-Hop", snareDsp, false, 11, 1);
+        const auto rHat   = engine.renderFromDspParams("hihat sec", "Techno", hatDsp, false, 22, 2);
+        const auto rOpen  = engine.renderFromDspParams("openhat", "House", openDsp, false, 33, 6);
+        const auto rTom   = engine.renderFromDspParams("tom grave", "Techno", tomDsp, false, 44, 7);
+
+        auto verifyRenderOk = [](const KickRenderResult& res) {
+            assert(res.buffer != nullptr);
+            assert(!res.usedOnnxModel);
+            assert(res.buffer->getNumChannels() == 2);
+            const int n = res.buffer->getNumSamples();
+            assert(n > 1000);
+            const float* d = res.buffer->getReadPointer(0);
+            float maxAbs = 0.0f;
+            for (int i = 0; i < n; ++i)
+            {
+                assert(std::isfinite(d[i]));
+                maxAbs = std::max(maxAbs, std::abs(d[i]));
+            }
+            assert(maxAbs > 0.85f && maxAbs <= 0.97f);
+            assert(std::abs(d[n - 1]) < 0.01f);
+        };
+        verifyRenderOk(rSnare);
+        verifyRenderOk(rHat);
+        verifyRenderOk(rOpen);
+        verifyRenderOk(rTom);
+
+        auto highRatio = [](const juce::AudioBuffer<float>& buf) {
+            juce::IIRFilter hpf;
+            hpf.setCoefficients(juce::IIRCoefficients::makeHighPass(44100.0, 2000.0, 0.707));
+            const float* d = buf.getReadPointer(0);
+            const int n = buf.getNumSamples();
+            double totalSq = 0.0, hiSq = 0.0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double v = static_cast<double>(d[i]);
+                const double h = static_cast<double>(hpf.processSingleSampleRaw(d[i]));
+                totalSq += v * v;
+                hiSq += h * h;
+            }
+            return std::sqrt(hiSq / std::max(1, n)) / std::max(1e-6, std::sqrt(totalSq / std::max(1, n)));
+        };
+        assert(highRatio(*rHat.buffer) > 0.65);
+        assert(highRatio(*rSnare.buffer) > highRatio(*rTom.buffer));
+
+        // Responsivite des sliders DSP sur V.1 Snare
+        auto darkSnareDsp = snareDsp;
+        darkSnareDsp.lowpassCutoffHz = 1800.0;
+        const auto rDarkSnare = engine.renderFromDspParams("snare sec", "Trap / Hip-Hop", darkSnareDsp, false, 11, 1);
+        double diff = 0.0;
+        const int minN = std::min(rSnare.buffer->getNumSamples(), rDarkSnare.buffer->getNumSamples());
+        for (int i = 0; i < minN; ++i)
+            diff += std::abs(rSnare.buffer->getSample(0, i) - rDarkSnare.buffer->getSample(0, i));
+        assert((diff / std::max(1, minN)) > 0.02);
+
+        // Historique conserve soundType pour rappel A/B exact
+        SampleHistoryStore hist;
+        SampleHistoryEntry e1;
+        e1.soundType = 1;
+        e1.prompt = "snare punchy";
+        e1.genre = "Trap / Hip-Hop";
+        e1.dspParams = snareDsp;
+        const uint64_t id1 = hist.push(std::move(e1));
+        const auto loaded = hist.getById(id1);
+        assert(loaded.has_value() && loaded->soundType == 1 && loaded->label.contains("snare_"));
+    }
+
+    // 9. Test FeedbackStore (étoiles 1..5 + WAV produit + JSONL demande/produit/note + append)
+    {
+        OnnxAudioEngine engine;
+        const auto dsp = PromptConditioner::parsePromptToDsp("kick techno industriel sec", "Techno", 360, 8, 0);
+        const auto res = engine.renderFromDspParams("kick techno industriel sec", "Techno", dsp, false, 7, 0);
+
+        const auto tempFeedbackDir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                         .getChildFile("oneshotforge_test_feedback_" + juce::String(juce::Time::getMillisecondCounter()));
+        tempFeedbackDir.deleteRecursively();
+
+        FeedbackSubmissionInput invalidInput;
+        invalidInput.rating = 0;
+        invalidInput.buffer = res.buffer;
+        const auto invalidRes = FeedbackStore::submitFeedback(tempFeedbackDir, invalidInput);
+        assert(!invalidRes.ok);
+
+        FeedbackSubmissionInput in1;
+        in1.rating = 5;
+        in1.sampleUid = "ctest_fb_1";
+        in1.soundType = 0;
+        in1.prompt = "kick techno \"industriel\" sec\nsans click";
+        in1.genre = "Techno";
+        in1.dspParams = dsp;
+        in1.aiBaselineDspParams = dsp;
+        in1.dspParams.lowpassCutoffHz = 1200.0; // simulation ajustement utilisateur apres generation
+        in1.peakDb = res.peakDb;
+        in1.rmsDb = res.rmsDb;
+        in1.usedOnnxModel = true;
+        in1.modelName = "oneshot_kick_int8.onnx";
+        in1.buffer = res.buffer;
+        in1.rawOnnxMono.assign(1024, 0.25f);
+
+        const auto out1 = FeedbackStore::submitFeedback(tempFeedbackDir, in1);
+        assert(out1.ok);
+        assert(out1.wavFile.existsAsFile() && out1.wavFile.getSize() > 1000);
+        assert(out1.rawOnnxWavFile.existsAsFile() && out1.rawOnnxWavFile.getSize() > 100);
+        assert(out1.jsonlFile.existsAsFile());
+
+        FeedbackSubmissionInput in2 = in1;
+        in2.rating = 2;
+        in2.sampleUid = "ctest_fb_2";
+        in2.soundType = 1;
+        in2.rawOnnxMono.clear();
+        const auto out2 = FeedbackStore::submitFeedback(tempFeedbackDir, in2);
+        assert(out2.ok);
+
+        juce::StringArray lines;
+        out2.jsonlFile.readLines(lines);
+        lines.removeEmptyStrings();
+        assert(lines.size() == 2);
+
+        const auto parsed1 = juce::JSON::parse(lines[0]);
+        const auto parsed2 = juce::JSON::parse(lines[1]);
+        assert(static_cast<int>(parsed1.getProperty("rating", 0)) == 5);
+        assert(static_cast<int>(parsed2.getProperty("rating", 0)) == 2);
+        assert(parsed1.getProperty("sound_type_name", "").toString() == "kick");
+        assert(parsed2.getProperty("sound_type_name", "").toString() == "snare");
+        assert(parsed1.getProperty("prompt", "").toString().contains("industriel"));
+        assert(parsed1.getProperty("audio_file", "").toString() == "audio/ctest_fb_1.wav");
+        assert(std::abs(static_cast<double>(parsed1.getProperty("dsp_params", juce::var()).getProperty("lowpass_cutoff_hz", 0.0)) - 1200.0) < 0.1);
+        assert(static_cast<double>(parsed1.getProperty("ai_baseline_dsp_params", juce::var()).getProperty("lowpass_cutoff_hz", 0.0)) > 1200.0);
+
+        tempFeedbackDir.deleteRecursively();
     }
 
     std::cout << "OneShotForge C++ EngineTests OK\n";

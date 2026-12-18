@@ -7,9 +7,14 @@ uint64_t SampleHistoryStore::push(SampleHistoryEntry entry)
     if (entry.label.isEmpty())
     {
         const juce::String engineTag = entry.usedOnnxModel ? "[ONNX]" : "[DSP]";
+        juce::String fallbackBase = "oneshot_kick";
+        if (entry.soundType == 1)      fallbackBase = "oneshot_snare";
+        else if (entry.soundType == 2) fallbackBase = "oneshot_hihat";
+        else if (entry.soundType == 6) fallbackBase = "oneshot_openhat";
+        else if (entry.soundType == 7) fallbackBase = "oneshot_tom";
         const juce::String baseName = entry.dspParams.suggestedFilename.isNotEmpty()
             ? entry.dspParams.suggestedFilename
-            : "oneshot_kick";
+            : fallbackBase;
         entry.label = "#" + juce::String(entry.id) + " " + engineTag + " " + baseName
                     + " (" + juce::String(entry.dspParams.durationMs) + " ms)";
     }
@@ -46,6 +51,41 @@ int SampleHistoryStore::indexOfId(uint64_t id) const noexcept
             return static_cast<int>(i);
     }
     return -1;
+}
+
+bool SampleHistoryStore::setFeedbackState(uint64_t id, int rating, bool submitted)
+{
+    for (auto& item : items)
+    {
+        if (item.id == id)
+        {
+            item.userRating = juce::jlimit(0, 5, rating);
+            item.feedbackSubmitted = submitted;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool SampleHistoryStore::updateEntryRender(uint64_t id,
+                                           const KickDspParams& dspParams,
+                                           const std::shared_ptr<const juce::AudioBuffer<float>>& buffer,
+                                           float peakDb,
+                                           float rmsDb)
+{
+    for (auto& item : items)
+    {
+        if (item.id == id)
+        {
+            item.dspParams = dspParams;
+            item.buffer = buffer;
+            item.peakDb = peakDb;
+            item.rmsDb = rmsDb;
+            item.feedbackSubmitted = false;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool SampleHistoryStore::removeById(uint64_t id)

@@ -1,8 +1,8 @@
 ================================================================================
 ONESHOT FORGE (PLUGIN-ONESHOTMAKER) — DOSSIER TECHNIQUE & ETAT DU PROJET
 ================================================================================
-Version actuelle    : Transition V.0 -> V.1 (synthese procedurale des percussions dans le plugin JUCE)
-Derniere mise a jour: 2026-12-17
+Version actuelle    : V.1 Percussions Drums (Kick ONNX/DSP + Snare/Hi-Hat/OpenHat/Tom proceduraux parametrables ; Melodies en V.2)
+Derniere mise a jour: 2026-12-18
 Branche cible Git   : feat/vst3-onnx (a partir de main)
 Regle de maintenance: CE FICHIER DOIT ETRE MIS A JOUR A CHAQUE COMMIT IMPORTANT.
                       Il sert de source de verite unique pour toute IA (Claude,
@@ -189,8 +189,9 @@ C. DOSSIER model/ (Pipeline Python Entrainement & Export ONNX)
       vec[1]      : clamp((sub_hz - 30.0) / 60.0, 0, 1) (50.0 Hz si libre)
       vec[2..10]  : one-hot sur les 9 genres exacts (GENRES)
       vec[11..34] : 24 indicateurs binaires historiques de mots-cles FR/EN
-      vec[35..40] : zeros (reserves pour les types de sons supplementaires ;
-                    V.1 : Snare, Hi-Hat, OpenHat, Tom ; V.2 : Synth, Bass, Vocal)
+      vec[35..40] : encodage one-hot V.1 soundType (0.0f en V.0 Kick ;
+                    35 = Snare [1], 36 = Hi-Hat [2], 37 = OpenHat [6], 38 = Tom [7] ;
+                    39..40 reserves pour V.2 Synth/Vocal/Bass).
       vec[41..63] : 23 indicateurs binaires FR/EN enrichis (909, rumble, gabber,
                     bois, creux, compresse, filtre, brillant, vinyl, acid, etc.)
       vec[64..127]: embedding texte semantique 64-D normalise L2 (encodeur texte
@@ -645,8 +646,13 @@ Pipeline Python (model/) :
   python scripts/prepare_oneshots.py --input-dir /chemin/kicks_bruts
   # Entrainement GAN multi-echelles + co-entrainement encodeur texte, export INT8 & verification :
   python scripts/train_kick_model.py --arch gan --epochs 60 --warmup-epochs 12 --train-text-encoder
+  # Adaptation / fine-tuning depuis les retours humains (VST3 + Web, etoiles /5 + WAV) :
+  python scripts/prepare_feedback_dataset.py
+  python scripts/train_kick_model.py --arch gan --epochs 15 --warmup-epochs 2 --batch-size 4 \
+    --init-ckpt checkpoints/kick_gen.pt --feedback-manifest data/feedback_manifest.jsonl
   python scripts/export_onnx.py
   python scripts/verify_onnx.py
+  cp exported/oneshot_kick_int8.onnx exported/oneshot_text_encoder_int8.onnx ~/Documents/OneShotForge/models/
 
 Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
   cd plugin-vst3
@@ -791,4 +797,57 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
     conditionnees mal assorties dans le discriminateur + generateur allege
     (base_ch=192, MRF 3/7 -> ~3x plus rapide sur CPU) avec retro-compatibilite
     model_cfg dans export_onnx.py.
+[2026-12-18 - Etape 17] Audit, correctifs et amelioration V.1 Percussions (Drums complets, Melodies V.2) :
+  - C++ VST3 (plugin-vst3/) :
+      * PromptConditioner : parsePromptToDsp() et encodeConditioningVector() acceptent
+        desormais `soundType` (defaut 0). Calibrations dediees Snare/Hi-Hat/OpenHat/Tom,
+        prefixes de fichiers (snare_, hihat_, openhat_, tom_), garde spectrale cymbales,
+        et encodage one-hot sur vec[35..38] tout en gardant [35..40]=0.0f pour Kick.
+      * OnnxAudioEngine : ajout de synthesizePhysicalHiHat() (banc 6 oscillateurs
+        metalliques inharmoniques + HPF/BP/LPF/Drive/Gate) et synthesizePhysicalTom()
+        (membrane multi-modes accordee sur 2x tonalite verrouillee + beater + EQ Punch)
+        en remplacement du prototype basique, plus garde soundType == 0 sur ONNX Kick.
+      * SampleHistory & PluginProcessor : conservation/restauration du `soundType`
+        et de la categorie lors du rappel A/B (recallHistoryEntry, applyDspParamsToApvts).
+      * PluginEditor : synchronisation APVTS complete de `soundTypeBox`, `drumsTabButton`,
+        `melodicTabButton`, `applyPreset()` et `v0NoticeLabel` (notice V.2 Melodies).
+  - Prototype Web (ui/) :
+      * Corrections critiques App.tsx : re-rendu live des 10 sliders DSP et generation
+        du WAV drag-and-drop (`cachedWavUrl`) actifs pour Snare/Hi-Hat/OpenHat/Tom,
+        lecture du bon type dans SampleHistoryRack, labels V.1 actives.
+      * localPromptEngine.ts & kickEngine.ts : calibration V.1 par type et synthese
+        OfflineAudioContext dediee Snare / Hi-Hat 6-osc / OpenHat / Tom accorde.
+  - Python (model/scripts/prompt_conditioning.py) & EngineTests.cpp :
+      * Alignement sound_type [35..38] et ajout du test unitaire #8 V.1 dans EngineTests.cpp.
+  - Verification sandbox : npm run lint (tsc), npm run build (vite), py_compile -> OK.
+  - A executer localement (Zed) : `./compile.sh && ./execute.sh`.
+[2026-12-18 - Etape 18] Boucle de Feedback Humain (5 etoiles + Submit) VST3, Web & Fine-Tuning IA :
+  - C++ VST3 (plugin-vst3/) :
+      * Creation de FeedbackStore.h/.cpp (enregistre dans CMakeLists.txt) : sauvegarde
+        locale atomique du produit audio 24-bit WAV (+ _raw_onnx.wav si ONNX actif)
+        dans ~/Documents/OneShotForge/feedback/audio/ et ajout ligne JSONL dans
+        ~/Documents/OneShotForge/feedback/feedback.jsonl contenant la demande
+        (prompt, genre, sound_type, duration_ms, sub_hz), la note (rating 1..5),
+        et le produit (file, dsp_params, ai_baseline_dsp_params, peak/rms).
+      * SampleHistory, PluginProcessor & PluginEditor : suivi par sample (userRating,
+        feedbackSubmitted), barre StarRatingBar (5 etoiles vectorielles interactives)
+        + bouton Submit a droite du selecteur Historique (A/B) et mise a jour de
+        l'entree active lors des ajustements DSP.
+      * Ajout du test unitaire #9 dans Tests/EngineTests.cpp.
+  - Web Backend & UI (server.ts + ui/) :
+      * server.ts : routes GET /api/feedback et POST /api/feedback validees (note 1..5,
+        controle en-tete RIFF/WAVE, confinement strict dans model/data/human_feedback/)
+        sauvegardant WAV + feedback.jsonl avec schema unifie C++/Web.
+      * ui/src/components/SampleHistoryRack.tsx & App.tsx : 5 etoiles cliquables +
+        bouton Submit a droite de chaque sample du rack (et acces rapide sur la barre
+        du sample actif), stockage localStorage + export secours oneshot_feedback_web.jsonl.
+  - Python ML (model/scripts/) :
+      * Creation de prepare_feedback_dataset.py : agrege feedback.jsonl (Web + VST3),
+        normalise les WAV en 44.1 kHz / 52920 samples dans data/human_feedback/prepared/,
+        genere data/feedback_manifest.jsonl avec poids par note (5*->1.6, 1*->-1.0)
+        et paires comparatives (bon produit vs mauvais produit sur requete proche).
+      * losses.py & train_kick_model.py : transmission de sound_type, ajout de
+        --init-ckpt (reprise de checkpoints/kick_gen.pt) et --feedback-manifest avec
+        reconstruction ponderee (4-5*), penalite discriminateur et repulsion temporelle/
+        spectrale (feedback_repulsion_loss) sur les rendus 1-2*.
 ================================================================================

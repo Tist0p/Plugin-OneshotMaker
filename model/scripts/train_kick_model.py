@@ -27,8 +27,10 @@ from losses import (
     SubBassEnergyLoss,
     discriminator_adversarial_loss,
     feature_matching_loss,
+    feedback_repulsion_loss,
     generator_adversarial_loss,
     latent_diversity_loss,
+    weighted_l1_loss,
 )
 from prompt_conditioning import encode_prompt_conditioning
 from text_encoder import (
@@ -41,16 +43,30 @@ from text_encoder import (
 class OneShotKickDataset(Dataset):
     def __init__(
         self,
-        manifest_path: Path,
+        manifest_path: Path | None,
         text_encoder: LightweightPromptTextEncoder | None = None,
         device: torch.device = torch.device("cpu"),
         augment: bool = True,
+        feedback_manifest_path: Path | None = None,
+        feedback_oversample: int = 4,
     ) -> None:
-        self.items = [
-            json.loads(line)
-            for line in manifest_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
+        self.items: list[dict] = []
+        if manifest_path is not None and manifest_path.exists():
+            self.items.extend(
+                json.loads(line)
+                for line in manifest_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            )
+        if feedback_manifest_path is not None and feedback_manifest_path.exists():
+            fb_items = [
+                json.loads(line)
+                for line in feedback_manifest_path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            repeat = max(1, int(feedback_oversample))
+            for _ in range(repeat):
+                self.items.extend(fb_items)
+
         self.augment = augment
 
         text_embs: np.ndarray | None = None
@@ -68,18 +84,26 @@ class OneShotKickDataset(Dataset):
                 duration_ms=int(item.get("duration_ms", 380)),
                 locked_sub_hz=float(item.get("sub_hz", 50.0)),
                 text_embedding=emb,
+                sound_type=int(item.get("sound_type", 0)),
             )
             self.conds.append(torch.from_numpy(cond_np))
 
     def __len__(self) -> int:
         return len(self.items)
 
-    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
-        item = self.items[idx]
-        audio, _ = sf.read(item["file"], dtype="float32")
+    def _load_wav_52920(self, file_path: str) -> torch.Tensor:
+        audio, _ = sf.read(file_path, dtype="float32")
         waveform = torch.from_numpy(audio)
         if waveform.dim() > 1:
             waveform = waveform.mean(dim=-1)
+        if waveform.numel() < 52920:
+            pad = torch.zeros(52920 - waveform.numel(), dtype=torch.float32)
+            waveform = torch.cat([waveform, pad], dim=0)
+        return waveform[:52920]
+
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        item = self.items[idx]
+        waveform = self._load_wav_52920(item["file"])
 
         if self.augment:
             gain = random.uniform(0.84, 1.03)
@@ -89,7 +113,22 @@ class OneShotKickDataset(Dataset):
                 waveform = torch.tanh(waveform * drive) / math.tanh(drive)
             waveform = torch.clamp(waveform, -1.0, 1.0)
 
-        return waveform, self.conds[idx]
+        sample_weight = float(item.get("sample_weight", 1.0))
+        neg_file = item.get("negative_file")
+        if neg_file and Path(neg_file).is_file():
+            neg_wav = self._load_wav_52920(str(neg_file))
+            has_neg = 1.0
+        else:
+            neg_wav = torch.zeros_like(waveform)
+            has_neg = 0.0
+
+        return (
+            waveform,
+            self.conds[idx],
+            torch.tensor(sample_weight, dtype=torch.float32),
+            neg_wav,
+            torch.tensor(has_neg, dtype=torch.float32),
+        )
 
 
 class ResidualDilatedBlock(nn.Module):
@@ -298,8 +337,21 @@ def save_generator_checkpoint(model: nn.Module, arch: str, out_ckpt: Path) -> No
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Entraînement GAN Multi-Échelles OneShot Forge (T3.2)")
+    parser = argparse.ArgumentParser(description="Entraînement GAN Multi-Échelles OneShot Forge (T3.2 + RLHF Feedback)")
     parser.add_argument("--manifest", type=Path, default=Path("data/manifest.jsonl"))
+    parser.add_argument(
+        "--feedback-manifest",
+        type=Path,
+        default=None,
+        help="Manifeste de retours humains généré par prepare_feedback_dataset.py",
+    )
+    parser.add_argument("--feedback-oversample", type=int, default=4)
+    parser.add_argument(
+        "--init-ckpt",
+        type=Path,
+        default=None,
+        help="Checkpoint existant à fine-tuner (ex: checkpoints/kick_gen.pt)",
+    )
     parser.add_argument("--arch", choices=("gan", "compact"), default="gan")
     parser.add_argument("--epochs", type=int, default=60)
     parser.add_argument("--warmup-epochs", type=int, default=12)
@@ -331,15 +383,20 @@ def main() -> None:
         text_encoder.eval()
         print(f"Encodeur texte chargé depuis : {args.text_ckpt}")
 
+    base_manifest = args.manifest if args.manifest.exists() else None
+    fb_manifest = args.feedback_manifest if (args.feedback_manifest and args.feedback_manifest.exists()) else None
     dataset = OneShotKickDataset(
-        args.manifest,
+        base_manifest,
         text_encoder=text_encoder,
         device=device,
         augment=not args.no_augment,
+        feedback_manifest_path=fb_manifest,
+        feedback_oversample=args.feedback_oversample,
     )
     if len(dataset) == 0:
         raise SystemExit(
-            f"Erreur : {args.manifest} est vide. Lancez d'abord generate_synthetic_seed_dataset.py ou prepare_oneshots.py."
+            f"Erreur : aucun échantillon chargé ({args.manifest} / {args.feedback_manifest}). "
+            "Lancez generate_synthetic_seed_dataset.py, prepare_oneshots.py ou prepare_feedback_dataset.py."
         )
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=False)
 
@@ -347,6 +404,12 @@ def main() -> None:
         gen: nn.Module = CompactKickGenerator().to(device)
     else:
         gen = StudioKickGANGenerator().to(device)
+
+    if args.init_ckpt is not None and args.init_ckpt.exists():
+        ckpt_payload = torch.load(args.init_ckpt, map_location=device)
+        state = ckpt_payload["state_dict"] if isinstance(ckpt_payload, dict) and "state_dict" in ckpt_payload else ckpt_payload
+        gen.load_state_dict(state, strict=True)
+        print(f"Poids générateur rechargés pour fine-tuning : {args.init_ckpt}")
 
     l1_loss = nn.L1Loss()
     stft_loss = MultiResolutionSTFTLoss().to(device)
@@ -360,11 +423,29 @@ def main() -> None:
         for epoch in range(1, args.epochs + 1):
             gen.train()
             total_loss = 0.0
-            for wav, cond in loader:
+            for wav, cond, sample_weight, neg_wav, has_neg in loader:
                 wav, cond = wav.to(device), cond.to(device)
+                sample_weight = sample_weight.to(device)
+                neg_wav, has_neg = neg_wav.to(device), has_neg.to(device)
                 z = torch.randn(wav.size(0), 64, device=device)
                 pred = gen(z, cond)
-                loss = l1_loss(pred, wav) + 0.65 * stft_loss(pred, wav) + 0.25 * sub_loss(pred, wav)
+
+                pos_mask = sample_weight > 0.0
+                loss = torch.tensor(0.0, device=device)
+                if torch.any(pos_mask):
+                    p_pos, w_pos, wt_pos = pred[pos_mask], wav[pos_mask], sample_weight[pos_mask]
+                    loss = (
+                        weighted_l1_loss(p_pos, w_pos, wt_pos)
+                        + 0.65 * stft_loss(p_pos, w_pos)
+                        + 0.25 * sub_loss(p_pos, w_pos)
+                    )
+                neg_mask = sample_weight < 0.0
+                if torch.any(neg_mask):
+                    loss = loss + 0.6 * feedback_repulsion_loss(pred[neg_mask], wav[neg_mask], -sample_weight[neg_mask])
+                pair_mask = has_neg > 0.5
+                if torch.any(pair_mask):
+                    loss = loss + 0.4 * feedback_repulsion_loss(pred[pair_mask], neg_wav[pair_mask], has_neg[pair_mask])
+
                 opt_g.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(gen.parameters(), 1.0)
@@ -396,18 +477,36 @@ def main() -> None:
         in_warmup = epoch <= args.warmup_epochs
 
         g_acc, d_acc, recon_acc = 0.0, 0.0, 0.0
-        for wav, cond in loader:
+        for wav, cond, sample_weight, neg_wav, has_neg in loader:
             wav, cond = wav.to(device), cond.to(device)
+            sample_weight = sample_weight.to(device)
+            neg_wav, has_neg = neg_wav.to(device), has_neg.to(device)
             bsz = wav.size(0)
             z1 = torch.randn(bsz, 64, device=device)
 
-            # 1. Mise à jour des Discriminateurs (après phase warmup + paires texte mal assorties)
+            pos_mask = sample_weight > 0.0
+            neg_mask = sample_weight < 0.0
+            pair_mask = has_neg > 0.5
+
+            # 1. Mise à jour des Discriminateurs (positifs -> 1, générés & négatifs 1-2★ -> 0)
             if not in_warmup:
                 with torch.no_grad():
                     fake_detached = gen(z1, cond)
-                y_df_r, y_df_g, _, _ = mpd(wav, fake_detached, cond)
-                y_ds_r, y_ds_g, _, _ = msd(wav, fake_detached, cond)
-                loss_d = discriminator_adversarial_loss(y_df_r, y_df_g) + discriminator_adversarial_loss(y_ds_r, y_ds_g)
+                loss_d = torch.tensor(0.0, device=device)
+                if torch.any(pos_mask):
+                    w_real, c_real, f_pos = wav[pos_mask], cond[pos_mask], fake_detached[pos_mask]
+                    y_df_r, y_df_g, _, _ = mpd(w_real, f_pos, c_real)
+                    y_ds_r, y_ds_g, _, _ = msd(w_real, f_pos, c_real)
+                    loss_d = loss_d + discriminator_adversarial_loss(y_df_r, y_df_g) + discriminator_adversarial_loss(y_ds_r, y_ds_g)
+
+                if torch.any(neg_mask):
+                    _, y_df_bad, _, _ = mpd(wav[neg_mask], wav[neg_mask], cond[neg_mask])
+                    _, y_ds_bad, _, _ = msd(wav[neg_mask], wav[neg_mask], cond[neg_mask])
+                    bad_loss = 0.5 * (
+                        sum(torch.mean(logit ** 2) for logit in y_df_bad) / max(1, len(y_df_bad))
+                        + sum(torch.mean(logit ** 2) for logit in y_ds_bad) / max(1, len(y_ds_bad))
+                    )
+                    loss_d = loss_d + bad_loss
 
                 if bsz > 1:
                     cond_wrong = torch.roll(cond, shifts=1, dims=0)
@@ -430,23 +529,43 @@ def main() -> None:
             z2 = torch.randn(bsz, 64, device=device)
             pred2 = gen(z2, cond)
 
-            loss_recon = (
-                2.5 * l1_loss(pred1, wav)
-                + 1.0 * stft_loss(pred1, wav)
-                + 0.55 * sub_loss(pred1, wav)
-                + 0.65 * env_loss(pred1, wav)
-                + 0.80 * hf_tilt_loss(pred1, wav)
-            )
+            loss_recon = torch.tensor(0.0, device=device)
+            if torch.any(pos_mask):
+                p_pos = pred1[pos_mask]
+                w_pos = wav[pos_mask]
+                wt_pos = sample_weight[pos_mask]
+                mean_w = wt_pos.mean().clamp(0.35, 1.6)
+                loss_recon = (
+                    2.5 * weighted_l1_loss(p_pos, w_pos, wt_pos)
+                    + mean_w
+                    * (
+                        1.0 * stft_loss(p_pos, w_pos)
+                        + 0.55 * sub_loss(p_pos, w_pos)
+                        + 0.65 * env_loss(p_pos, w_pos)
+                        + 0.80 * hf_tilt_loss(p_pos, w_pos)
+                    )
+                )
+
+            loss_repulsion = torch.tensor(0.0, device=device)
+            if torch.any(neg_mask):
+                loss_repulsion = loss_repulsion + 0.75 * feedback_repulsion_loss(
+                    pred1[neg_mask], wav[neg_mask], -sample_weight[neg_mask]
+                )
+            if torch.any(pair_mask):
+                loss_repulsion = loss_repulsion + 0.45 * feedback_repulsion_loss(
+                    pred1[pair_mask], neg_wav[pair_mask], has_neg[pair_mask]
+                )
+
             loss_div = 0.45 * latent_diversity_loss(pred1, pred2, z1, z2, target_ratio=0.05)
 
-            if in_warmup:
-                loss_g = loss_recon + loss_div
+            if in_warmup or not torch.any(pos_mask):
+                loss_g = loss_recon + loss_repulsion + loss_div
             else:
-                _, y_df_g, fmap_f_r, fmap_f_g = mpd(wav, pred1, cond)
-                _, y_ds_g, fmap_s_r, fmap_s_g = msd(wav, pred1, cond)
+                _, y_df_g, fmap_f_r, fmap_f_g = mpd(wav[pos_mask], pred1[pos_mask], cond[pos_mask])
+                _, y_ds_g, fmap_s_r, fmap_s_g = msd(wav[pos_mask], pred1[pos_mask], cond[pos_mask])
                 loss_adv = generator_adversarial_loss(y_df_g) + generator_adversarial_loss(y_ds_g)
                 loss_fm = 2.0 * (feature_matching_loss(fmap_f_r, fmap_f_g) + feature_matching_loss(fmap_s_r, fmap_s_g))
-                loss_g = loss_recon + loss_adv + loss_fm + loss_div
+                loss_g = loss_recon + loss_repulsion + loss_adv + loss_fm + loss_div
 
             opt_g.zero_grad()
             loss_g.backward()

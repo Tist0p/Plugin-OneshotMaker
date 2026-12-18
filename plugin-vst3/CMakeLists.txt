@@ -59,6 +59,8 @@ target_sources(OneShotForge
         Source/PromptConditioner.h
         Source/SampleHistory.cpp
         Source/SampleHistory.h
+        Source/FeedbackStore.cpp
+        Source/FeedbackStore.h
 )
 
 target_compile_definitions(OneShotForge
@@ -103,6 +105,8 @@ target_sources(OneShotForgeTests
         Source/PromptConditioner.h
         Source/SampleHistory.cpp
         Source/SampleHistory.h
+        Source/FeedbackStore.cpp
+        Source/FeedbackStore.h
 )
 target_compile_definitions(OneShotForgeTests
     PRIVATE

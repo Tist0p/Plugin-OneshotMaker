@@ -1,4 +1,4 @@
-import type { KickDspParams, MusicalKeyOption, TailShape } from "../types/plugin";
+import type { KickDspParams, MusicalKeyOption, SoundType, TailShape } from "../types/plugin";
 
 export const MUSICAL_KEYS: MusicalKeyOption[] = [
   { id: "free", label: "Libre (selon prompt)", freqHz: null },
@@ -168,7 +168,9 @@ export function generateLocalKickParams(input: {
   genre: string;
   durationMs: number;
   lockedKeyId: string;
+  soundType?: SoundType;
 }): KickDspParams {
+  const soundType: SoundType = input.soundType ?? "kick";
   const rawPrompt = input.prompt.trim();
   const text = rawPrompt
     .toLowerCase()
@@ -181,7 +183,7 @@ export function generateLocalKickParams(input: {
   let startFreqHz = base.startFreqHz;
   let endFreqHz = base.endFreqHz;
   let pitchDecayMs = base.pitchDecayMs;
-  let bodyDecayMs = Math.round(targetDuration * base.bodyRatio);
+  let bodyRatio = base.bodyRatio;
   let transientClickGain = base.transientClickGain;
   let transientToneHz = base.transientToneHz;
   let driveAmount = base.driveAmount;
@@ -189,6 +191,52 @@ export function generateLocalKickParams(input: {
   let lowpassCutoffHz = base.lowpassCutoffHz;
   let punchBoostDb = base.punchBoostDb;
   let tailShape: TailShape = base.tailShape;
+
+  // Calibration V.1 par type de percussion
+  if (soundType === "snare") {
+    startFreqHz = clamp(startFreqHz, 165, 320);
+    pitchDecayMs = 24;
+    bodyRatio = 0.62;
+    transientClickGain = Math.max(0.56, transientClickGain);
+    transientToneHz = clamp(transientToneHz + 1250, 2200, 4800);
+    subHarmonicBoost = 0.22;
+    lowpassCutoffHz = clamp(lowpassCutoffHz * 4.2, 5800, 9600);
+  } else if (soundType === "hihat") {
+    startFreqHz = 340;
+    pitchDecayMs = 16;
+    bodyRatio = 0.28;
+    transientClickGain = 0.72;
+    transientToneHz = 4600;
+    driveAmount = Math.min(driveAmount, 0.3);
+    subHarmonicBoost = 0.1;
+    lowpassCutoffHz = 9200;
+    punchBoostDb = 1.5;
+    tailShape = "tight";
+  } else if (soundType === "openhat") {
+    startFreqHz = 320;
+    pitchDecayMs = 20;
+    bodyRatio = 0.78;
+    transientClickGain = 0.66;
+    transientToneHz = 4300;
+    driveAmount = Math.min(driveAmount, 0.32);
+    subHarmonicBoost = 0.16;
+    lowpassCutoffHz = 9400;
+    punchBoostDb = 1.5;
+    tailShape = "round";
+  } else if (soundType === "tom") {
+    startFreqHz = clamp(startFreqHz * 1.05, 165, 360);
+    pitchDecayMs = 46;
+    bodyRatio = 0.74;
+    transientClickGain = 0.44;
+    transientToneHz = 1800;
+    subHarmonicBoost = 0.38;
+    lowpassCutoffHz = clamp(lowpassCutoffHz * 2.0, 2400, 5200);
+    tailShape = "round";
+  }
+
+  let bodyDecayMs = Math.round(targetDuration * bodyRatio);
+  const isSnare = soundType === "snare";
+  const isCymbal = soundType === "hihat" || soundType === "openhat";
 
   const detectedCues: string[] = [];
 
@@ -221,7 +269,9 @@ export function generateLocalKickParams(input: {
   if (hasAny(text, ["sub", "profond", "deep", "grave", "basse", "infra"])) {
     endFreqHz = Math.min(endFreqHz, 42);
     subHarmonicBoost = clamp(subHarmonicBoost + 0.24, 0, 1);
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, 1150);
+    if (!isCymbal && !isSnare) {
+      lowpassCutoffHz = Math.min(lowpassCutoffHz, 1150);
+    }
     detectedCues.push("sub profond");
   }
   if (hasAny(text, ["punchy", "punch", "percutant", "club", "frappe", "coffre"])) {
@@ -233,7 +283,7 @@ export function generateLocalKickParams(input: {
   // 3. Transient / Click cues
   if (hasAny(text, ["cliquant", "claquante", "claque", "click", "attaque", "tranchant", "beater", "pointu", "laser", "psy"])) {
     transientClickGain = clamp(Math.max(transientClickGain + 0.3, 0.7), 0, 1);
-    transientToneHz = clamp(transientToneHz + 450, 650, 3400);
+    transientToneHz = clamp(transientToneHz + 450, 650, 6500);
     startFreqHz = clamp(startFreqHz + 55, 110, 460);
     if (hasAny(text, ["laser", "psy"])) {
       startFreqHz = clamp(Math.max(startFreqHz + 60, 380), 110, 460);
@@ -243,10 +293,10 @@ export function generateLocalKickParams(input: {
     detectedCues.push("attaque transitoire marquée");
   }
   if (hasAny(text, ["doux", "douce", "feutre", "muffled", "mou", "sans click", "soft"])) {
-    transientClickGain = 0.06;
-    transientToneHz = Math.min(transientToneHz, 950);
+    transientClickGain = isCymbal ? 0.38 : isSnare ? 0.3 : 0.06;
+    transientToneHz = Math.min(transientToneHz, isCymbal ? 3200 : isSnare ? 1900 : 950);
     driveAmount *= 0.6;
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, 820);
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, isCymbal ? 5200 : isSnare ? 3600 : 820);
     detectedCues.push("attaque adoucie");
   }
 
@@ -258,8 +308,8 @@ export function generateLocalKickParams(input: {
   }
   if (hasAny(text, ["lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty"])) {
     driveAmount = clamp(Math.max(driveAmount, 0.28), 0, 0.55);
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, 920);
-    transientToneHz = Math.min(transientToneHz, 1100);
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, isCymbal ? 4600 : isSnare ? 3800 : 920);
+    transientToneHz = Math.min(transientToneHz, isCymbal ? 3400 : isSnare ? 2200 : 1100);
     detectedCues.push("chaleur analogique / lo-fi");
   }
   if (hasAny(text, ["909", "tr909", "tr-909"])) {
@@ -272,7 +322,9 @@ export function generateLocalKickParams(input: {
     bodyDecayMs = Math.max(bodyDecayMs, Math.round(targetDuration * 0.88));
     subHarmonicBoost = clamp(subHarmonicBoost + 0.26, 0, 1);
     driveAmount = clamp(driveAmount + 0.2, 0, 1);
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, 1150);
+    if (!isCymbal && !isSnare) {
+      lowpassCutoffHz = Math.min(lowpassCutoffHz, 1150);
+    }
     tailShape = "boomy";
     detectedCues.push("rumble warehouse");
   }
@@ -296,12 +348,12 @@ export function generateLocalKickParams(input: {
     detectedCues.push("compression punchy");
   }
   if (hasAny(text, ["filtre", "filtered", "etouffe", "sombre", "dark"])) {
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, 720);
-    transientClickGain *= 0.55;
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, isCymbal ? 3600 : isSnare ? 2400 : 720);
+    transientClickGain *= 0.65;
     detectedCues.push("filtre sombre");
   }
   if (hasAny(text, ["brillant", "bright", "airy", "ouvert", "open"])) {
-    lowpassCutoffHz = Math.max(lowpassCutoffHz, 3100);
+    lowpassCutoffHz = Math.max(lowpassCutoffHz, isCymbal ? 9600 : isSnare ? 8600 : 3100);
     transientToneHz = clamp(transientToneHz + 550, 650, 6500);
     detectedCues.push("brillance ouverte");
   }
@@ -326,6 +378,10 @@ export function generateLocalKickParams(input: {
     resolvedKeyId = "free";
   }
 
+  if (isCymbal) {
+    lowpassCutoffHz = Math.max(lowpassCutoffHz, 2600);
+  }
+
   // Normalize final bounds
   startFreqHz = Math.round(clamp(startFreqHz, 110, 460));
   endFreqHz = Number(clamp(endFreqHz, 32, 78).toFixed(2));
@@ -342,13 +398,19 @@ export function generateLocalKickParams(input: {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
-  const keySlug = resolvedKeyId !== "free" ? `_${resolvedKeyId.toLowerCase()}` : `_${Math.round(endFreqHz)}hz`;
-  const suggestedFilename = `kick_${genreSlug}${keySlug}`.slice(0, 48);
+  const keySlug =
+    resolvedKeyId !== "free"
+      ? `_${resolvedKeyId.toLowerCase()}`
+      : isCymbal
+      ? `_${lowpassCutoffHz}hz`
+      : `_${Math.round(endFreqHz)}hz`;
+  const suggestedFilename = `${soundType}_${genreSlug || "studio"}${keySlug}`.slice(0, 48);
 
+  const labelType = soundType.toUpperCase();
   const notes =
     detectedCues.length > 0
-      ? `Analyse locale (${input.genre}, ${targetDuration} ms) : ${detectedCues.join(" · ")}.`
-      : `Analyse locale calibrée sur le profil ${input.genre} (${targetDuration} ms, sub à ${endFreqHz} Hz).`;
+      ? `Analyse locale (${labelType} · ${input.genre}, ${targetDuration} ms) : ${detectedCues.join(" · ")}.`
+      : `Analyse locale calibrée (${labelType} · ${input.genre}, ${targetDuration} ms).`;
 
   return {
     startFreqHz,

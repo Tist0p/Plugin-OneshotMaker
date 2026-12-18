@@ -38,6 +38,11 @@ export interface GeneratedSample {
   category: PluginCategory;
   soundType: SoundType;
   params: KickDspParams;
+  aiBaseParams?: KickDspParams;
   peakDb: number;
   rmsDb: number;
+  rating?: number;
+  feedbackSubmitted?: boolean;
+  feedbackSubmitting?: boolean;
+  feedbackSubmittedAt?: number;
 }

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, GripVertical, Loader2, Play, Repeat, Square, Wand2 } from "lucide-react";
-import { encodeMp3Blob, encodeWavBlob, triggerDownload } from "./audio/exporters";
+import { Check, Download, GripVertical, Loader2, Play, Repeat, Square, Star, Wand2 } from "lucide-react";
+import { blobToBase64, encodeMp3Blob, encodeWavBlob, triggerDownload } from "./audio/exporters";
 import { playAudioBuffer, renderKickOneShot, renderPercussionOneShot } from "./audio/kickEngine";
 import { generateLocalKickParams, MUSICAL_KEYS } from "./audio/localPromptEngine";
 import { ParameterRack } from "./components/ParameterRack";
@@ -30,11 +30,11 @@ const GENRES = [
 ];
 
 const DRUM_OPTIONS: { value: DrumSoundType; label: string; available: boolean }[] = [
-  { value: "kick", label: "Kick (Actif V.0)", available: true },
-  { value: "snare", label: "Snare (V.1)", available: false },
-  { value: "hihat", label: "Hi-Hat (V.1)", available: false },
-  { value: "openhat", label: "OpenHat (V.1)", available: false },
-  { value: "tom", label: "Tom (V.1)", available: false },
+  { value: "kick", label: "Kick", available: true },
+  { value: "snare", label: "Snare", available: true },
+  { value: "hihat", label: "Hi-Hat", available: true },
+  { value: "openhat", label: "OpenHat", available: true },
+  { value: "tom", label: "Tom", available: true },
 ];
 
 const MELODIC_OPTIONS: { value: MelodicSoundType; label: string; available: boolean }[] = [
@@ -169,11 +169,16 @@ export default function App() {
     }
   }, [params.lockedKeyId, lockedKeyId]);
 
-  // Re-render audio & pre-build temporary WAV URL whenever DSP params change
+  // Re-render audio & pre-build temporary WAV URL whenever DSP params or V1 drum soundType change
   useEffect(() => {
     let cancelled = false;
-    if (!isKickMode) return;
-    renderKickOneShot(params)
+    if (category !== "drums") return;
+    const renderPromise =
+      soundType === "kick"
+        ? renderKickOneShot(params)
+        : renderPercussionOneShot(soundType as Exclude<DrumSoundType, "kick">, params);
+
+    renderPromise
       .then((res) => {
         if (cancelled) return;
         audioBufferRef.current = res.audioBuffer;
@@ -196,7 +201,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [params]);
+  }, [params, category, soundType]);
 
   const stopPlayheadAnim = useCallback(() => {
     if (rafRef.current !== null) {
@@ -336,6 +341,7 @@ export default function App() {
         genre,
         durationMs,
         lockedKeyId,
+        soundType,
       });
 
       setAiBaseParams(generatedParams);
@@ -359,8 +365,11 @@ export default function App() {
         category,
         soundType,
         params: generatedParams,
+        aiBaseParams: generatedParams,
         peakDb: rendered.peakDb,
         rmsDb: rendered.rmsDb,
+        rating: 0,
+        feedbackSubmitted: false,
       };
 
       setSamples((prev) => [newSample, ...prev].slice(0, 24));
@@ -378,7 +387,7 @@ export default function App() {
   const handleExportMp3 = () => {
     if (!audioBuffer) return;
     const blob = encodeMp3Blob(audioBuffer, 320);
-    const filename = `${params.suggestedFilename || "kick_oneshot"}.mp3`;
+    const filename = `${params.suggestedFilename || "oneshot"}.mp3`;
     triggerDownload(blob, filename);
     setExportStatus(`Exporté : ${filename} (320 kbps prêt pour FL Studio)`);
     window.setTimeout(() => setExportStatus(null), 4500);
@@ -387,7 +396,7 @@ export default function App() {
   const handleExportWav = () => {
     if (!audioBuffer) return;
     const blob = encodeWavBlob(audioBuffer);
-    const filename = `${params.suggestedFilename || "kick_oneshot"}.wav`;
+    const filename = `${params.suggestedFilename || "oneshot"}.wav`;
     triggerDownload(blob, filename);
     setExportStatus(`Exporté : ${filename} (PCM 16-bit prêt pour FL Studio)`);
     window.setTimeout(() => setExportStatus(null), 4500);
@@ -398,7 +407,7 @@ export default function App() {
       e.preventDefault();
       return;
     }
-    const filename = `${params.suggestedFilename || "kick_oneshot"}.wav`;
+    const filename = `${params.suggestedFilename || "oneshot"}.wav`;
     e.dataTransfer.effectAllowed = "copy";
     // Chromium / Electron / WebView2 Drag-Out file protocol
     e.dataTransfer.setData("DownloadURL", `audio/wav:${filename}:${cachedWavUrl}`);
@@ -423,14 +432,17 @@ export default function App() {
     setPrompt(sample.prompt);
     setDurationMs(sample.params.durationMs);
     setLockedKeyId(sample.params.lockedKeyId || "free");
-    setAiBaseParams(sample.params);
+    setAiBaseParams(sample.aiBaseParams ?? sample.params);
     setParams(sample.params);
     setActiveSampleId(sample.id);
   };
 
   const handlePlaySample = async (sample: GeneratedSample) => {
     handleLoadSample(sample);
-    const rendered = await renderKickOneShot(sample.params);
+    const rendered =
+      sample.soundType === "kick" || sample.category !== "drums"
+        ? await renderKickOneShot(sample.params)
+        : await renderPercussionOneShot(sample.soundType as Exclude<DrumSoundType, "kick">, sample.params);
     triggerSingleAudition(rendered.audioBuffer);
   };
 
@@ -440,6 +452,142 @@ export default function App() {
       setActiveSampleId(null);
     }
   };
+
+  const handleRateSample = (id: string, rating: number) => {
+    setSamples((prev) =>
+      prev.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              rating,
+              feedbackSubmitted: s.feedbackSubmitted && s.rating === rating,
+            }
+          : s
+      )
+    );
+  };
+
+  const handleSubmitSampleFeedback = async (sample: GeneratedSample) => {
+    const rating = sample.rating ?? 0;
+    if (rating < 1 || rating > 5 || sample.feedbackSubmitting) return;
+
+    // Si le sample évalué est celui en cours d'édition, on sauvegarde aussi les derniers réglages DSP écoutés
+    const effectiveParams = sample.id === activeSampleId ? params : sample.params;
+    const effectiveAiBase = sample.aiBaseParams ?? (sample.id === activeSampleId ? aiBaseParams : sample.params);
+
+    setSamples((prev) =>
+      prev.map((s) => (s.id === sample.id ? { ...s, feedbackSubmitting: true } : s))
+    );
+
+    try {
+      const rendered =
+        sample.soundType === "kick" || sample.category !== "drums"
+          ? await renderKickOneShot(effectiveParams)
+          : await renderPercussionOneShot(
+              sample.soundType as Exclude<DrumSoundType, "kick">,
+              effectiveParams
+            );
+
+      const wavBlob = encodeWavBlob(rendered.audioBuffer);
+      const wavBase64 = await blobToBase64(wavBlob);
+
+      const response = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: sample.id,
+          rating,
+          prompt: sample.prompt,
+          genre: sample.genre,
+          soundType: sample.soundType,
+          lockedKeyId: effectiveParams.lockedKeyId || "free",
+          params: effectiveParams,
+          aiBaseParams: effectiveAiBase,
+          peakDb: rendered.peakDb,
+          rmsDb: rendered.rmsDb,
+          wavBase64,
+        }),
+      });
+
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(typeof payload.error === "string" ? payload.error : "Erreur serveur /api/feedback");
+      }
+
+      setSamples((prev) =>
+        prev.map((s) =>
+          s.id === sample.id
+            ? {
+                ...s,
+                params: effectiveParams,
+                aiBaseParams: effectiveAiBase,
+                peakDb: rendered.peakDb,
+                rmsDb: rendered.rmsDb,
+                rating,
+                feedbackSubmitted: true,
+                feedbackSubmitting: false,
+                feedbackSubmittedAt: Date.now(),
+              }
+            : s
+        )
+      );
+      setExportStatus(
+        `Feedback ${rating}/5 enregistré (${payload.audioFile || "model/data/human_feedback/feedback.jsonl"})`
+      );
+      window.setTimeout(() => setExportStatus(null), 5000);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Erreur lors de l'envoi du feedback.";
+      setSamples((prev) =>
+        prev.map((s) => (s.id === sample.id ? { ...s, feedbackSubmitting: false } : s))
+      );
+      setGenerationError(
+        `${msg} Vous pouvez toujours exporter vos notes en JSONL via « Exporter feedback (.jsonl) ».`
+      );
+    }
+  };
+
+  const handleExportFeedbackJsonl = () => {
+    const rated = samples.filter((s) => (s.rating ?? 0) >= 1);
+    if (rated.length === 0) return;
+
+    const soundMap: Record<string, number> = {
+      kick: 0,
+      snare: 1,
+      hihat: 2,
+      openhat: 6,
+      tom: 7,
+    };
+
+    const lines = rated.map((s) =>
+      JSON.stringify({
+        id: s.id,
+        timestamp: new Date(s.feedbackSubmittedAt ?? s.createdAt).toISOString(),
+        source: "web_export",
+        rating: s.rating,
+        rating_norm: Number((((s.rating ?? 1) - 1) / 4).toFixed(4)),
+        prompt: s.prompt,
+        genre: s.genre,
+        sound_type: soundMap[s.soundType] ?? 0,
+        sound_type_name: s.soundType,
+        duration_ms: s.params.durationMs,
+        locked_key_id: s.params.lockedKeyId,
+        sub_hz: s.params.endFreqHz,
+        peak_db: s.peakDb,
+        rms_db: s.rmsDb,
+        dsp_params: s.params,
+        ai_baseline_dsp_params: s.aiBaseParams ?? s.params,
+      })
+    );
+    const blob = new Blob([lines.join("\n") + "\n"], { type: "application/x-ndjson" });
+    triggerDownload(blob, "oneshot_feedback_web.jsonl");
+    setExportStatus(`${rated.length} évaluation(s) exportée(s) vers oneshot_feedback_web.jsonl`);
+    window.setTimeout(() => setExportStatus(null), 4500);
+  };
+
+  const activeSample = useMemo(
+    () => samples.find((s) => s.id === activeSampleId) ?? null,
+    [samples, activeSampleId]
+  );
 
   const hasAiDiff = useMemo(() => {
     return (
@@ -644,15 +792,15 @@ export default function App() {
 
           {/* Plugin Body */}
           <div className="p-6 space-y-6">
-            {/* V.0 Scope Notice when user previews V.1 categories */}
+            {/* V.2 Scope Notice when user previews Melodies */}
             {!canGenerate && (
               <div className="bg-[#231D15] border border-[#FF8C24]/30 rounded-lg px-5 py-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="text-sm font-semibold text-[#FFB36B]">
-                    Prototype V.0 dédié à la génération de Kick One-Shot
+                    Module Mélodies réservé à la V.2
                   </h2>
                   <p className="text-xs text-[#D6C7B2] mt-1">
-                    Les modules {soundType.toUpperCase()} ({category === "drums" ? "Drums" : "Mélodies"}) sont prévus pour les prochaines itérations avec modèle audio local ONNX/C++.
+                    La V.1 couvre l&apos;ensemble des percussions Drums (Kick, Snare, Hi-Hat, OpenHat, Tom). Le module {soundType.toUpperCase()} sera intégré en V.2.
                   </p>
                 </div>
                 <button
@@ -663,7 +811,7 @@ export default function App() {
                   }}
                   className="px-4 py-2 text-xs font-semibold bg-[#FF8C24] hover:bg-[#FFA048] text-[#111419] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Revenir au Kick V.0
+                  Revenir aux Drums V.1
                 </button>
               </div>
             )}
@@ -859,8 +1007,8 @@ export default function App() {
               </div>
             </div>
 
-            {/* Local AI Interpretation Summary */}
-            <div className="bg-[#13161B] border border-white/[0.07] rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            {/* Local AI Interpretation Summary + Quick 5-Star Rating for Active Sample */}
+            <div className="bg-[#13161B] border border-white/[0.07] rounded-lg px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-[#CBD2DE]">
                   Compréhension locale du prompt (hors-ligne, sans API)
@@ -869,7 +1017,7 @@ export default function App() {
                   {params.soundDesignNotes}
                 </p>
               </div>
-              <div className="flex items-center gap-4 text-xs font-mono text-[#9AA3B2] shrink-0">
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#9AA3B2] shrink-0">
                 <span>
                   Sub {Number.isInteger(params.endFreqHz) ? params.endFreqHz : params.endFreqHz.toFixed(2)} Hz
                   {params.lockedKeyId !== "free" ? ` (${params.lockedKeyId})` : ""}
@@ -878,6 +1026,54 @@ export default function App() {
                 <span>Drive {Math.round(params.driveAmount * 100)}%</span>
                 <span aria-hidden="true">·</span>
                 <span>Tail {params.tailShape}</span>
+
+                {activeSample && (
+                  <div className="flex items-center gap-2 bg-[#0F1217] border border-white/[0.08] rounded-md px-2.5 py-1 font-sans">
+                    <div className="flex items-center gap-0.5" aria-label="Noter le sample actif sur 5">
+                      {[1, 2, 3, 4, 5].map((starValue) => {
+                        const active = starValue <= (activeSample.rating ?? 0);
+                        return (
+                          <button
+                            key={starValue}
+                            type="button"
+                            onClick={() => handleRateSample(activeSample.id, starValue)}
+                            aria-label={`Noter ${starValue} sur 5`}
+                            className="p-0.5 cursor-pointer hover:scale-110 transition-transform"
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                active ? "text-[#FF8C24] fill-[#FF8C24]" : "text-[#586274] hover:text-[#9AA3B2]"
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!(activeSample.rating && activeSample.rating >= 1) || activeSample.feedbackSubmitting}
+                      onClick={() => handleSubmitSampleFeedback(activeSample)}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                        activeSample.feedbackSubmitted
+                          ? "bg-[#193326] text-[#6EE7B7] border border-[#22C55E]/35"
+                          : (activeSample.rating ?? 0) >= 1
+                          ? "bg-[#FF8C24] hover:bg-[#FFA048] text-[#111419]"
+                          : "bg-[#222730] text-[#9AA3B2]"
+                      }`}
+                    >
+                      {activeSample.feedbackSubmitting ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : activeSample.feedbackSubmitted ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>Envoyé</span>
+                        </>
+                      ) : (
+                        <span>Submit</span>
+                      )}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -898,18 +1094,29 @@ export default function App() {
 
         {/* Session Sample Rack */}
         <section id="sample-rack" className="space-y-3">
-          <div className="flex items-baseline justify-between gap-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-4">
             <div>
               <h2 className="text-base font-semibold text-[#E6E9EF]">
                 Rack de Samples de la Session
               </h2>
               <p className="text-xs text-[#9AA3B2] mt-0.5">
-                Comparez vos générations précédentes, rechargez leurs réglages ou exportez-les vers FL Studio.
+                Notez chaque génération sur 5 étoiles puis cliquez sur Submit pour sauvegarder la demande, le WAV et les réglages pour ré-entraîner l&apos;IA.
               </p>
             </div>
-            <span className="text-xs font-mono text-[#9AA3B2]">
-              {samples.length} {samples.length > 1 ? "kicks" : "kick"}
-            </span>
+            <div className="flex items-center gap-3">
+              {samples.some((s) => (s.rating ?? 0) >= 1) && (
+                <button
+                  type="button"
+                  onClick={handleExportFeedbackJsonl}
+                  className="px-3 py-1.5 text-xs font-medium bg-[#1F242C] hover:bg-[#282E38] text-[#CBD2DE] border border-white/10 rounded-md transition-colors cursor-pointer"
+                >
+                  Exporter feedback (.jsonl)
+                </button>
+              )}
+              <span className="text-xs font-mono text-[#9AA3B2]">
+                {samples.length} {samples.length > 1 ? "samples" : "sample"}
+              </span>
+            </div>
           </div>
 
           <SampleHistoryRack
@@ -918,6 +1125,8 @@ export default function App() {
             onSelect={handleLoadSample}
             onPlaySample={handlePlaySample}
             onDelete={handleDeleteSample}
+            onRateSample={handleRateSample}
+            onSubmitFeedback={handleSubmitSampleFeedback}
           />
         </section>
       </main>

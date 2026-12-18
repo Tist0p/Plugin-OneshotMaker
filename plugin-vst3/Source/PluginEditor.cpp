@@ -42,7 +42,11 @@ const std::array<PromptPresetDef, 5> kPresets = {{
 OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeAudioProcessor& p)
     : AudioProcessorEditor(&p),
       audioProcessor(p),
-      dragToFlButton([this] { triggerExternalDragToFlStudio(); })
+      dragToFlButton([this] { triggerExternalDragToFlStudio(); }),
+      starRatingBar([this](int star) {
+          audioProcessor.setActiveSampleRating(star);
+          refreshFeedbackUi();
+      })
 {
     setLookAndFeel(&studioLookAndFeel);
     auto& apvts = audioProcessor.getApvts();
@@ -52,45 +56,52 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     brandLabel.setColour(juce::Label::textColourId, kTextPrimary);
     addAndMakeVisible(brandLabel);
 
-    auto styleTab = [this](juce::TextButton& btn, bool active) {
-        btn.setColour(juce::TextButton::buttonColourId, active ? kAccentOrange : kSurfaceDark);
-        btn.setColour(juce::TextButton::textColourOffId, active ? kSurfaceDark : kTextMuted);
-    };
-
     addAndMakeVisible(drumsTabButton);
     addAndMakeVisible(melodicTabButton);
-    styleTab(drumsTabButton, true);
-    styleTab(melodicTabButton, false);
 
-    drumsTabButton.onClick = [this, &apvts, styleTab]() {
+    drumsTabButton.onClick = [this, &apvts]() {
+        const int curType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
+        if (curType == 3 || curType == 4 || curType == 5)
+        {
+            if (auto* st = apvts.getParameter("soundType"))
+                st->setValueNotifyingHost(st->convertTo0to1(0.0f));
+        }
         if (auto* cat = apvts.getParameter("category"))
             cat->setValueNotifyingHost(0.0f);
-        styleTab(drumsTabButton, true);
-        styleTab(melodicTabButton, false);
         updateSoundTypeDropdown();
     };
 
-    melodicTabButton.onClick = [this, &apvts, styleTab]() {
+    melodicTabButton.onClick = [this, &apvts]() {
+        const int curType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
+        if (curType != 3 && curType != 4 && curType != 5)
+        {
+            if (auto* st = apvts.getParameter("soundType"))
+                st->setValueNotifyingHost(st->convertTo0to1(3.0f));
+        }
         if (auto* cat = apvts.getParameter("category"))
             cat->setValueNotifyingHost(1.0f);
-        styleTab(drumsTabButton, false);
-        styleTab(melodicTabButton, true);
         updateSoundTypeDropdown();
     };
 
     addAndMakeVisible(soundTypeBox);
-    updateSoundTypeDropdown();
     soundTypeBox.onChange = [this, &apvts]() {
+        if (updatingSoundTypeUi)
+            return;
         const int id = soundTypeBox.getSelectedId();
         if (id > 0)
         {
             if (auto* param = apvts.getParameter("soundType"))
                 param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(id - 1)));
         }
-        const bool supported = id == 1 || id == 2 || id == 3 || id == 7 || id == 8;
+        const bool isDrums = juce::roundToInt(apvts.getRawParameterValue("category")->load()) == 0;
+        const bool supported = isDrums && (id == 1 || id == 2 || id == 3 || id == 7 || id == 8);
+        const bool wasVisible = v0NoticeLabel.isVisible();
         v0NoticeLabel.setVisible(!supported);
         generateButton.setEnabled(supported);
+        if (wasVisible != v0NoticeLabel.isVisible())
+            resized();
     };
+    updateSoundTypeDropdown();
 
     const auto& genres = PromptConditioner::getGenres();
     for (int i = 0; i < static_cast<int>(genres.size()); ++i)
@@ -117,7 +128,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         apvts, "durationMs", durationSlider);
 
     v0NoticeLabel.setText(
-        "Prototype V.0 dedie au Kick One-Shot. Selectionnez Kick sous Drums pour generer.",
+        "Onglet Melodies (Synth, Vocal, Bass) reporte a la V.2. Utilisez Drums (Kick, Snare, Hi-Hat, OpenHat, Tom) en V.1.",
         juce::dontSendNotification);
     v0NoticeLabel.setColour(juce::Label::textColourId, kAccentOrange);
     v0NoticeLabel.setFont(juce::Font(juce::FontOptions(12.5f)));
@@ -234,6 +245,17 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
             audioProcessor.recallHistoryEntry(static_cast<uint64_t>(selectedId));
     };
 
+    addAndMakeVisible(starRatingBar);
+    submitFeedbackButton.setColour(juce::TextButton::buttonColourId, kHeaderBg);
+    submitFeedbackButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    submitFeedbackButton.onClick = [this]() {
+        const int rating = starRatingBar.getRating();
+        audioProcessor.submitActiveSampleFeedback(rating);
+        refreshFeedbackUi();
+        statusLabel.setText(audioProcessor.getLastEngineStatus(), juce::dontSendNotification);
+    };
+    addAndMakeVisible(submitFeedbackButton);
+
     for (size_t i = 0; i < dspControls.size(); ++i)
     {
         auto& ctrl = dspControls[i];
@@ -272,6 +294,8 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     apvts.addParameterListener("durationMs", this);
     apvts.addParameterListener("tailShape", this);
     apvts.addParameterListener("lockedKeyIndex", this);
+    apvts.addParameterListener("category", this);
+    apvts.addParameterListener("soundType", this);
 
     refreshHistoryComboBox();
     lastSyncedHistoryRevision = audioProcessor.getHistoryRevision();
@@ -289,6 +313,8 @@ OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
     apvts.removeParameterListener("durationMs", this);
     apvts.removeParameterListener("tailShape", this);
     apvts.removeParameterListener("lockedKeyIndex", this);
+    apvts.removeParameterListener("category", this);
+    apvts.removeParameterListener("soundType", this);
     setLookAndFeel(nullptr);
 }
 
@@ -297,7 +323,12 @@ void OneShotForgeAudioProcessorEditor::applyPreset(int presetIndex)
     const auto& preset = kPresets[static_cast<size_t>(juce::jlimit(0, 4, presetIndex))];
     auto& apvts = audioProcessor.getApvts();
 
-    drumsTabButton.triggerClick();
+    if (auto* cat = apvts.getParameter("category"))
+        cat->setValueNotifyingHost(0.0f);
+    if (auto* st = apvts.getParameter("soundType"))
+        st->setValueNotifyingHost(st->convertTo0to1(0.0f));
+    updateSoundTypeDropdown();
+
     if (auto* gp = apvts.getParameter("genreIndex"))
         gp->setValueNotifyingHost(gp->convertTo0to1(static_cast<float>(preset.genreIndex)));
     if (auto* kp = apvts.getParameter("lockedKeyIndex"))
@@ -308,21 +339,45 @@ void OneShotForgeAudioProcessorEditor::applyPreset(int presetIndex)
     promptEditor.setText(preset.prompt, juce::dontSendNotification);
     const auto& gList = PromptConditioner::getGenres();
     audioProcessor.requestGenerateFromPrompt(
-        preset.prompt, gList[static_cast<size_t>(preset.genreIndex)], preset.durationMs, preset.keyIndex);
+        preset.prompt, gList[static_cast<size_t>(preset.genreIndex)], preset.durationMs, preset.keyIndex, 0);
 }
 
 void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
 {
+    auto& apvts = audioProcessor.getApvts();
+    const bool isDrums = juce::roundToInt(apvts.getRawParameterValue("category")->load()) == 0;
+    const int currentSoundType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
+
+    auto styleTab = [](juce::TextButton& btn, bool active) {
+        btn.setColour(juce::TextButton::buttonColourId, active ? kAccentOrange : kSurfaceDark);
+        btn.setColour(juce::TextButton::textColourOffId, active ? kSurfaceDark : kTextMuted);
+    };
+    styleTab(drumsTabButton, isDrums);
+    styleTab(melodicTabButton, !isDrums);
+
+    updatingSoundTypeUi = true;
     soundTypeBox.clear(juce::dontSendNotification);
-    const bool isDrums = juce::roundToInt(audioProcessor.getApvts().getRawParameterValue("category")->load()) == 0;
+
+    const bool wasVisible = v0NoticeLabel.isVisible();
     if (isDrums)
     {
-        soundTypeBox.addItem("Kick (Actif V.0)", 1);
+        soundTypeBox.addItem("Kick", 1);
         soundTypeBox.addItem("Snare", 2);
         soundTypeBox.addItem("Hi-Hat", 3);
         soundTypeBox.addItem("OpenHat", 7);
         soundTypeBox.addItem("Tom", 8);
-        soundTypeBox.setSelectedId(1, juce::dontSendNotification);
+
+        const bool validDrum = (currentSoundType == 0 || currentSoundType == 1
+                             || currentSoundType == 2 || currentSoundType == 6
+                             || currentSoundType == 7);
+        const int targetId = validDrum ? (currentSoundType + 1) : 1;
+        soundTypeBox.setSelectedId(targetId, juce::dontSendNotification);
+        if (!validDrum)
+        {
+            if (auto* st = apvts.getParameter("soundType"))
+                st->setValueNotifyingHost(st->convertTo0to1(0.0f));
+        }
+
         v0NoticeLabel.setVisible(false);
         generateButton.setEnabled(true);
     }
@@ -331,14 +386,40 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
         soundTypeBox.addItem("Synth (V.2)", 4);
         soundTypeBox.addItem("Vocal (V.2)", 5);
         soundTypeBox.addItem("Bass (V.2)", 6);
-        soundTypeBox.setSelectedId(4, juce::dontSendNotification);
+
+        const bool validMelodic = (currentSoundType == 3 || currentSoundType == 4 || currentSoundType == 5);
+        const int targetId = validMelodic ? (currentSoundType + 1) : 4;
+        soundTypeBox.setSelectedId(targetId, juce::dontSendNotification);
+        if (!validMelodic)
+        {
+            if (auto* st = apvts.getParameter("soundType"))
+                st->setValueNotifyingHost(st->convertTo0to1(3.0f));
+        }
+
         v0NoticeLabel.setVisible(true);
         generateButton.setEnabled(false);
     }
+    updatingSoundTypeUi = false;
+
+    if (wasVisible != v0NoticeLabel.isVisible())
+        resized();
 }
 
 void OneShotForgeAudioProcessorEditor::parameterChanged(const juce::String& parameterID, float newValue)
 {
+    if (parameterID == "category" || parameterID == "soundType")
+    {
+        if (!updatingSoundTypeUi)
+        {
+            juce::Component::SafePointer<OneShotForgeAudioProcessorEditor> safeThis(this);
+            juce::MessageManager::callAsync([safeThis]() {
+                if (safeThis != nullptr)
+                    safeThis->updateSoundTypeDropdown();
+            });
+        }
+        return;
+    }
+
     if (audioProcessor.isSuppressingDspRerender() || updatingFromKeyLock)
         return;
 
@@ -394,7 +475,10 @@ void OneShotForgeAudioProcessorEditor::refreshHistoryComboBox()
     for (size_t i = 0; i < summaries.size(); ++i)
     {
         const int itemId = static_cast<int>(summaries[i].id);
-        historyBox.addItem(summaries[i].label, itemId);
+        juce::String itemText = summaries[i].label;
+        if (summaries[i].userRating > 0)
+            itemText << "  [" << summaries[i].userRating << "/5" << (summaries[i].feedbackSubmitted ? " OK" : "") << "]";
+        historyBox.addItem(itemText, itemId);
         if (summaries[i].isActive)
         {
             activeIdx = static_cast<int>(i);
@@ -415,6 +499,35 @@ void OneShotForgeAudioProcessorEditor::refreshHistoryComboBox()
         promptEditor.setText(procPrompt, juce::dontSendNotification);
 
     updatingHistoryBox = false;
+    refreshFeedbackUi();
+    updateSoundTypeDropdown();
+}
+
+void OneShotForgeAudioProcessorEditor::refreshFeedbackUi()
+{
+    const int rating = audioProcessor.getActiveSampleRating();
+    const bool submitted = audioProcessor.isActiveSampleFeedbackSubmitted();
+
+    starRatingBar.setRating(rating);
+    submitFeedbackButton.setEnabled(rating >= 1 && rating <= 5);
+    if (submitted)
+    {
+        submitFeedbackButton.setButtonText("Envoye ✓");
+        submitFeedbackButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1e3a2f));
+        submitFeedbackButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff6ee7b7));
+    }
+    else if (rating >= 1)
+    {
+        submitFeedbackButton.setButtonText("Submit (" + juce::String(rating) + "/5)");
+        submitFeedbackButton.setColour(juce::TextButton::buttonColourId, kAccentOrange);
+        submitFeedbackButton.setColour(juce::TextButton::textColourOffId, kSurfaceDark);
+    }
+    else
+    {
+        submitFeedbackButton.setButtonText("Submit");
+        submitFeedbackButton.setColour(juce::TextButton::buttonColourId, kHeaderBg);
+        submitFeedbackButton.setColour(juce::TextButton::textColourOffId, kTextMuted);
+    }
 }
 
 void OneShotForgeAudioProcessorEditor::timerCallback()
@@ -598,12 +711,16 @@ void OneShotForgeAudioProcessorEditor::resized()
 
     area.removeFromTop(8);
 
-    // Session History (A/B Compare)
+    // Session History (A/B Compare) + 5-star Human Feedback on the right
     auto historyRow = area.removeFromTop(28);
-    historyLabel.setBounds(historyRow.removeFromLeft(112));
-    prevHistoryButton.setBounds(historyRow.removeFromLeft(74).reduced(2, 1));
-    nextHistoryButton.setBounds(historyRow.removeFromLeft(74).reduced(2, 1));
+    historyLabel.setBounds(historyRow.removeFromLeft(106));
+    prevHistoryButton.setBounds(historyRow.removeFromLeft(66).reduced(2, 1));
+    nextHistoryButton.setBounds(historyRow.removeFromLeft(66).reduced(2, 1));
     historyRow.removeFromLeft(6);
+    submitFeedbackButton.setBounds(historyRow.removeFromRight(104).reduced(2, 1));
+    historyRow.removeFromRight(6);
+    starRatingBar.setBounds(historyRow.removeFromRight(140).reduced(0, 1));
+    historyRow.removeFromRight(8);
     historyBox.setBounds(historyRow.reduced(0, 1));
 
     area.removeFromTop(10);

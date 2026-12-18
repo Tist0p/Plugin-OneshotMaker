@@ -99,6 +99,10 @@ private:
                                       std::vector<float>& outMonoSamples, uint64_t seed) const;
     void synthesizePhysicalSnare(const KickDspParams& params, std::vector<float>& outMonoSamples,
                                  uint64_t seed) const;
+    void synthesizePhysicalHiHat(const KickDspParams& params, std::vector<float>& outMonoSamples,
+                                 uint64_t seed, bool isOpen) const;
+    void synthesizePhysicalTom(const KickDspParams& params, std::vector<float>& outMonoSamples,
+                               uint64_t seed) const;
     void applyHybridSubLockAndPostDsp(std::vector<float>& monoSamples,
                                       const KickDspParams& params,
                                       bool blendSubOnly) const;
