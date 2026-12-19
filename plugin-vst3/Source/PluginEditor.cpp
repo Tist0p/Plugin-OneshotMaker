@@ -162,6 +162,13 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
           simpleStyleMode = isStyle;
           updateDspControlLabels();
       }),
+      channelModeToggle(
+          [this](bool isStereo) {
+              audioProcessor.setStereoOutputEnabled(isStereo);
+          },
+          "MONO",
+          "STEREO",
+          "Sortie MONO (L=R centre) / STEREO (sub centre, elargissement > 180 Hz)"),
       dragToFlButton([this] { triggerExternalDragToFlStudio(); }),
       starRatingBar([this](int star) {
           audioProcessor.setActiveSampleRating(star);
@@ -262,6 +269,9 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     addAndMakeVisible(keyLockBox);
     keyLockAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, "lockedKeyIndex", keyLockBox);
+
+    channelModeToggle.setStyleMode(audioProcessor.isStereoOutputEnabled());
+    addAndMakeVisible(channelModeToggle);
 
     durationLabel.setColour(juce::Label::textColourId, kTextMuted);
     durationLabel.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
@@ -505,7 +515,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     updateDspControlLabels();
     refreshOscilloscope();
     startTimerHz(30);
-    setSize(1120, 918);
+    setSize(1120, 932);
 }
 
 OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
@@ -850,6 +860,7 @@ void OneShotForgeAudioProcessorEditor::timerCallback()
         lastSyncedUndoRevision = uRev;
         undoButton.setEnabled(audioProcessor.canUndo());
         redoButton.setEnabled(audioProcessor.canRedo());
+        channelModeToggle.setStyleMode(audioProcessor.isStereoOutputEnabled());
         refreshPostTransformButtons();
     }
 
@@ -997,8 +1008,8 @@ void OneShotForgeAudioProcessorEditor::resized()
     // Top Control Plate (2 clean rows):
     // Left: Fixed-width vertical slide switch (Pro/Style — ZERO shift!)
     // Row 1: Brand + 7 family category tabs (Drums, Basse, Cordes, Vent, Claviers, Synth V3, Vocals V3)
-    // Row 2: Sound | Genre | Key Lock | Duree horizontal fader
-    headerPlateBounds = area.removeFromTop(90).expanded(4, 2);
+    // Row 2: Sound | Genre | Key Lock | Mono/Stereo switch | Duree horizontal fader
+    headerPlateBounds = area.removeFromTop(104).expanded(4, 2);
     auto topBar = headerPlateBounds.reduced(14, 8);
 
     uiModeToggle.setBounds(topBar.removeFromLeft(50).withSizeKeepingCentre(50, 60));
@@ -1017,17 +1028,19 @@ void OneShotForgeAudioProcessorEditor::resized()
             row1.removeFromLeft(tabGap);
     }
 
-    topBar.removeFromTop(8);
-    auto row2 = topBar.removeFromTop(28);
-    soundTypeBox.setBounds(row2.removeFromLeft(190).reduced(0, 0));
+    topBar.removeFromTop(6);
+    auto row2 = topBar.removeFromTop(48);
+    soundTypeBox.setBounds(row2.removeFromLeft(172).withSizeKeepingCentre(172, 28));
     row2.removeFromLeft(8);
-    genreBox.setBounds(row2.removeFromLeft(205).reduced(0, 0));
+    genreBox.setBounds(row2.removeFromLeft(186).withSizeKeepingCentre(186, 28));
     row2.removeFromLeft(8);
-    keyLockBox.setBounds(row2.removeFromLeft(205).reduced(0, 0));
-    row2.removeFromLeft(14);
-    durationLabel.setBounds(row2.removeFromLeft(52));
+    keyLockBox.setBounds(row2.removeFromLeft(188).withSizeKeepingCentre(188, 28));
+    row2.removeFromLeft(10);
+    channelModeToggle.setBounds(row2.removeFromLeft(56).withSizeKeepingCentre(56, 46));
+    row2.removeFromLeft(10);
+    durationLabel.setBounds(row2.removeFromLeft(48).withSizeKeepingCentre(48, 28));
     row2.removeFromLeft(4);
-    durationSlider.setBounds(row2);
+    durationSlider.setBounds(row2.withSizeKeepingCentre(row2.getWidth(), 28));
 
     area.removeFromTop(10);
 

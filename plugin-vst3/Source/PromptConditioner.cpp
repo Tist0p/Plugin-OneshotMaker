@@ -100,6 +100,125 @@ bool containsAny(const std::string& text, std::initializer_list<const char*> wor
     return false;
 }
 
+bool isWordCharLocal(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+}
+
+size_t findTokenBoundary(const std::string& text, const char* phrase)
+{
+    const std::string p(phrase);
+    if (p.empty())
+        return std::string::npos;
+
+    size_t pos = 0;
+    while ((pos = text.find(p, pos)) != std::string::npos)
+    {
+        const bool leftOk = (pos == 0) || !isWordCharLocal(text[pos - 1]);
+        const size_t end = pos + p.size();
+        const bool rightOk = (end >= text.size()) || !isWordCharLocal(text[end]);
+        if (leftOk && rightOk)
+            return pos;
+        pos += 1;
+    }
+    return std::string::npos;
+}
+
+float getMatchIntensity(const std::string& text, std::initializer_list<const char*> words)
+{
+    size_t foundPos = std::string::npos;
+    for (const auto* w : words)
+    {
+        const size_t p = findTokenBoundary(text, w);
+        if (p != std::string::npos)
+        {
+            foundPos = p;
+            break;
+        }
+    }
+    if (foundPos == std::string::npos)
+        return 0.0f;
+
+    const size_t start = (foundPos > 32) ? (foundPos - 32) : 0;
+    std::string cleaned;
+    cleaned.reserve(foundPos - start);
+    for (size_t i = start; i < foundPos; ++i)
+    {
+        const char ch = text[i];
+        if (isWordCharLocal(ch))
+            cleaned.push_back(ch);
+        else if (!cleaned.empty() && cleaned.back() != ' ')
+            cleaned.push_back(' ');
+    }
+    while (!cleaned.empty() && cleaned.back() == ' ')
+        cleaned.pop_back();
+
+    std::vector<std::string> toks;
+    size_t cur = 0;
+    while (cur < cleaned.size())
+    {
+        const size_t sp = cleaned.find(' ', cur);
+        if (sp == std::string::npos)
+        {
+            toks.push_back(cleaned.substr(cur));
+            break;
+        }
+        toks.push_back(cleaned.substr(cur, sp - cur));
+        cur = sp + 1;
+    }
+
+    auto tail = [&toks](size_t n) -> std::string {
+        if (toks.size() < n)
+            return {};
+        std::string out;
+        for (size_t i = toks.size() - n; i < toks.size(); ++i)
+        {
+            if (!out.empty())
+                out.push_back(' ');
+            out += toks[i];
+        }
+        return out;
+    };
+
+    const std::string l1 = tail(1);
+    const std::string l2 = tail(2);
+    const std::string l3 = tail(3);
+    const std::string l4 = tail(4);
+
+    if (l4 == "un tout petit peu" || l2 == "pas trop" || l2 == "a peine" ||
+        l1 == "legerement" || l1 == "subtilement" || l1 == "faiblement" ||
+        l1 == "peu" || l1 == "softly")
+        return 0.42f;
+
+    if (l2 == "un peu" || l2 == "assez peu" || l1 == "plutot" ||
+        l1 == "moyennement" || l1 == "slightly")
+        return 0.58f;
+
+    if (l3 == "pas du tout" || l2 == "pas de" || l2 == "pas d" ||
+        l2 == "pas le" || l2 == "pas la" || l2 == "sans aucun" ||
+        l2 == "sans aucune" || l1 == "sans" || l1 == "pas" ||
+        l1 == "zero" || l1 == "aucun" || l1 == "aucune" || l1 == "no")
+        return 0.0f;
+
+    if (l2 == "a fond" || l2 == "vraiment tres" || l2 == "tres tres" ||
+        l1 == "hyper" || l1 == "super" || l1 == "mega" || l1 == "ultra" ||
+        l1 == "extremement" || l1 == "enormement" || l1 == "trop" ||
+        l1 == "max" || l1 == "maximum" || l1 == "totalement" ||
+        l1 == "completement" || l1 == "tellement" || l1 == "dingue" ||
+        l1 == "monstrueux" || l1 == "monstrueuse")
+        return 1.72f;
+
+    if (l2 == "beaucoup de" || l2 == "beaucoup d" || l2 == "plein de" ||
+        l2 == "bien plus" || l1 == "tres" || l1 == "beaucoup" || l1 == "bien" ||
+        l1 == "fort" || l1 == "fortement" || l1 == "carrement" ||
+        l1 == "franchement" || l1 == "vraiment" || l1 == "massivement" ||
+        l1 == "plus" || l1 == "davantage" || l1 == "very" || l1 == "really" ||
+        l1 == "extremely")
+        return 1.42f;
+
+    return 1.0f;
+}
+
 uint32_t fnv1a32(const std::string& text)
 {
     uint32_t h = 2166136261u;
@@ -350,80 +469,102 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     const std::string text = normalizeAsciiLower(prompt).toStdString();
     juce::StringArray cues;
 
-    if (containsAny(text, { "sec", "tight", "court", "short", "snappy", "precis", "clean", "propre" }))
+    auto intensityTag = [](double w) -> juce::String {
+        if (w >= 1.6) return " (tres fort)";
+        if (w >= 1.3) return " (renforce)";
+        if (w > 0.0 && w <= 0.65) return " (leger)";
+        return {};
+    };
+
+    const double dryW = getMatchIntensity(text, { "sec", "tight", "court", "courte", "short", "snappy", "precis", "clean", "propre" });
+    if (dryW > 0.0)
     {
-        p.bodyDecayMs = static_cast<int>(p.durationMs * (isHiHatClosed ? 0.14 : (isSnare ? 0.26 : (isTom ? 0.36 : 0.46))));
-        p.pitchDecayMs = static_cast<int>(p.pitchDecayMs * 0.65);
-        p.subHarmonicBoost = juce::jmin(p.subHarmonicBoost, isTom ? 0.32 : 0.24);
-        p.driveAmount *= 0.72;
+        const double baseTightRatio = isHiHatClosed ? 0.14 : (isSnare ? 0.26 : (isTom ? 0.36 : 0.46));
+        const double tightRatio = juce::jlimit(0.10, 0.72, baseTightRatio / std::pow(dryW, 0.35));
+        p.bodyDecayMs = static_cast<int>(p.durationMs * tightRatio);
+        p.pitchDecayMs = static_cast<int>(p.pitchDecayMs * juce::jlimit(0.35, 0.88, 1.0 - 0.32 * dryW));
+        p.subHarmonicBoost = juce::jmin(p.subHarmonicBoost, juce::jlimit(0.08, isTom ? 0.38 : 0.30, 0.32 - 0.08 * dryW));
+        p.driveAmount *= juce::jlimit(0.45, 0.90, 1.0 - 0.25 * dryW);
         p.tailShape = TailShape::Tight;
-        cues.add("enveloppe seche");
+        cues.add("enveloppe seche" + intensityTag(dryW));
     }
-    if (containsAny(text, { "long", "ronde", "rond", "round", "boomy", "tenue", "sustain", "808", "lourd", "gras" }))
+    const double longW = getMatchIntensity(text, { "long", "longue", "ronde", "rond", "round", "boomy", "tenue", "sustain", "808", "lourd", "lourde", "gras", "grasse" });
+    if (longW > 0.0)
     {
-        p.bodyDecayMs = static_cast<int>(p.durationMs * 0.88);
-        p.subHarmonicBoost = juce::jmax(p.subHarmonicBoost, 0.72);
+        p.bodyDecayMs = static_cast<int>(p.durationMs * juce::jlimit(0.72, 0.94, 0.76 + 0.12 * longW));
+        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, juce::jmax(p.subHarmonicBoost, 0.60 + 0.14 * longW));
         if (containsAny(text, { "808" }))
         {
             p.startFreqHz = juce::jmin(p.startFreqHz, 185.0);
             p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1050.0);
         }
-        p.tailShape = containsAny(text, { "808", "boomy", "lourd", "gras" }) ? TailShape::Boomy : TailShape::Round;
-        cues.add("corps rond/boomy");
+        p.tailShape = containsAny(text, { "808", "boomy", "lourd", "lourde", "gras", "grasse" }) ? TailShape::Boomy : TailShape::Round;
+        cues.add("corps rond/boomy" + intensityTag(longW));
     }
-    if (containsAny(text, { "gated", "gate", "coupe" }))
+    if (getMatchIntensity(text, { "gated", "gate", "coupe", "coupee" }) > 0.0f)
     {
         p.tailShape = TailShape::Gated;
         p.bodyDecayMs = static_cast<int>(p.durationMs * 0.84);
         cues.add("queue gated");
     }
-    if (containsAny(text, { "sub", "profond", "deep", "grave", "basse", "infra" }))
+    const double subW = getMatchIntensity(text, { "sub", "profond", "profonde", "deep", "grave", "graves", "basse", "basses", "infra" });
+    if (subW > 0.0)
     {
-        p.endFreqHz = juce::jmin(p.endFreqHz, 42.0);
-        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.24);
+        p.endFreqHz = juce::jmin(p.endFreqHz, juce::jlimit(33.0, 45.0, 45.0 - 3.5 * subW));
+        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.22 * subW);
         if (!isCymbal && !isSnare && !isTonalV2)
-            p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1150.0);
-        cues.add("sub profond");
+            p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, juce::jlimit(650.0, 1400.0, 1350.0 - 220.0 * subW));
+        cues.add("sub profond" + intensityTag(subW));
     }
-    if (containsAny(text, { "punchy", "punch", "percutant", "club", "frappe", "coffre" }))
+    const double punchW = getMatchIntensity(text, { "punchy", "punch", "percutant", "percutante", "club", "frappe", "coffre" });
+    if (punchW > 0.0)
     {
-        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 2.6);
-        p.startFreqHz = juce::jlimit(110.0, 460.0, p.startFreqHz + 35.0);
-        cues.add("punch 105 Hz");
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 2.3 * punchW);
+        p.startFreqHz = juce::jlimit(110.0, 460.0, p.startFreqHz + 30.0 * punchW);
+        cues.add("punch 105 Hz" + intensityTag(punchW));
     }
-    if (containsAny(text, { "cliquant", "claquante", "claque", "click", "attaque", "tranchant", "beater", "pointu", "laser", "psy" }))
+    const double clickW = getMatchIntensity(text, { "cliquant", "claquante", "claque", "click", "clic", "attaque", "tranchant", "tranchante", "beater", "pointu", "pointue", "laser", "psy" });
+    if (clickW > 0.0)
     {
-        p.transientClickGain = juce::jlimit(0.0, 1.0, juce::jmax(p.transientClickGain + 0.30, 0.70));
-        p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 450.0);
-        p.startFreqHz = juce::jlimit(110.0, 460.0, p.startFreqHz + 55.0);
+        p.transientClickGain = juce::jlimit(0.0, 1.0, juce::jmax(p.transientClickGain + 0.24 * clickW, 0.56 + 0.14 * clickW));
+        p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 380.0 * clickW);
+        p.startFreqHz = juce::jlimit(110.0, 460.0, p.startFreqHz + 45.0 * clickW);
         if (containsAny(text, { "laser", "psy" }))
         {
-            p.startFreqHz = juce::jlimit(110.0, 460.0, juce::jmax(p.startFreqHz + 60.0, 380.0));
-            p.pitchDecayMs = juce::jlimit(14, 160, p.pitchDecayMs + 55);
+            p.startFreqHz = juce::jlimit(110.0, 460.0, juce::jmax(p.startFreqHz + 60.0 * clickW, 380.0));
+            p.pitchDecayMs = juce::jlimit(14, 160, p.pitchDecayMs + static_cast<int>(std::round(45.0 * clickW)));
             p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 2100.0);
         }
-        cues.add("attaque transitoire");
+        cues.add("attaque transitoire" + intensityTag(clickW));
     }
-    if (containsAny(text, { "doux", "douce", "feutre", "muffled", "mou", "sans click", "soft" }))
+    const double softW = containsAny(text, { "sans click", "sans clic", "sans attaque" })
+        ? 1.25
+        : static_cast<double>(getMatchIntensity(text, { "doux", "douce", "feutre", "feutree", "muffled", "mou", "molle", "soft", "doucement" }));
+    if (softW > 0.0)
     {
-        p.transientClickGain = isCymbal ? 0.38 : (isSnare ? 0.30 : 0.06);
-        p.transientToneHz = juce::jmin(p.transientToneHz, isCymbal ? 3200.0 : (isSnare ? 1900.0 : 950.0));
-        p.driveAmount *= 0.60;
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 5200.0 : (isSnare ? 3600.0 : 820.0));
-        cues.add("attaque adoucie");
+        const double k = juce::jlimit(0.4, 1.8, softW);
+        const double baseClick = isCymbal ? 0.42 : (isSnare ? 0.34 : 0.12);
+        p.transientClickGain = juce::jlimit(0.02, 0.55, baseClick / std::pow(k, 0.65));
+        p.transientToneHz = juce::jmin(p.transientToneHz, isCymbal ? 3400.0 : (isSnare ? 2000.0 : 1050.0));
+        p.driveAmount *= juce::jlimit(0.25, 0.85, 1.0 - 0.34 * k);
+        const double baseLp = isCymbal ? 5600.0 : (isSnare ? 3900.0 : 960.0);
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, juce::jlimit(420.0, 7200.0, baseLp / std::pow(k, 0.35)));
+        cues.add("attaque adoucie" + intensityTag(softW));
     }
-    if (containsAny(text, { "distordu", "sature", "saturation", "industriel", "indus", "raw", "hard", "agressif", "mordant", "crunch", "overdrive" }))
+    const double satW = getMatchIntensity(text, { "distordu", "distordue", "sature", "saturee", "saturation", "industriel", "industrielle", "indus", "raw", "hard", "agressif", "agressive", "mordant", "crunch", "overdrive", "disto" });
+    if (satW > 0.0)
     {
-        p.driveAmount = juce::jlimit(0.0, 1.0, juce::jmax(p.driveAmount + 0.44, 0.74));
-        p.lowpassCutoffHz = juce::jlimit(280.0, 10000.0, juce::jmax(p.lowpassCutoffHz, 2350.0));
-        cues.add("saturation forte");
+        p.driveAmount = juce::jlimit(0.0, 1.0, juce::jmax(p.driveAmount + 0.34 * satW, 0.56 + 0.18 * satW));
+        p.lowpassCutoffHz = juce::jlimit(280.0, 10000.0, juce::jmax(p.lowpassCutoffHz, 2100.0 + 350.0 * satW));
+        cues.add("saturation forte" + intensityTag(satW));
     }
-    if (containsAny(text, { "lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty" }))
+    const double warmW = getMatchIntensity(text, { "lo-fi", "lofi", "vintage", "chaud", "chaude", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty" });
+    if (warmW > 0.0)
     {
-        p.driveAmount = juce::jlimit(0.0, isTonalV2 ? 0.38 : 0.55, juce::jmax(p.driveAmount, 0.22));
+        p.driveAmount = juce::jlimit(0.0, isTonalV2 ? 0.38 : 0.60, juce::jmax(p.driveAmount, 0.18 * warmW));
         p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 4600.0 : (isSnare ? 3800.0 : (isTonalV2 ? 3200.0 : 920.0)));
         p.transientToneHz = juce::jmin(p.transientToneHz, isCymbal ? 3400.0 : (isSnare ? 2200.0 : (isTonalV2 ? 2600.0 : 1100.0)));
-        cues.add("chaleur analogique");
+        cues.add("chaleur analogique" + intensityTag(warmW));
     }
     if (containsAny(text, { "909", "tr909", "tr-909" }))
     {
@@ -432,15 +573,16 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
         p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.8);
         cues.add("caractere 909");
     }
-    if (containsAny(text, { "rumble", "warehouse", "berlin", "berliner" }))
+    const double rumbleW = getMatchIntensity(text, { "rumble", "warehouse", "berlin", "berliner" });
+    if (rumbleW > 0.0)
     {
         p.bodyDecayMs = juce::jmax(p.bodyDecayMs, static_cast<int>(p.durationMs * 0.88));
-        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.26);
-        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.20);
+        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.24 * rumbleW);
+        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.18 * rumbleW);
         if (!isCymbal && !isSnare)
             p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, 1150.0);
         p.tailShape = TailShape::Boomy;
-        cues.add("rumble warehouse");
+        cues.add("rumble warehouse" + intensityTag(rumbleW));
     }
     if (containsAny(text, { "gabber", "uptempo", "piep", "terror", "hardcore" }))
     {
@@ -450,31 +592,105 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
         p.tailShape = TailShape::Gated;
         cues.add("distorsion gabber");
     }
-    if (containsAny(text, { "bois", "woody", "wood", "boise", "creux", "hollow" }))
+    const double woodW = getMatchIntensity(text, { "bois", "woody", "wood", "boise", "creux", "creuse", "hollow" });
+    if (woodW > 0.0)
     {
         p.transientToneHz = juce::jlimit(650.0, 6500.0, juce::jmin(p.transientToneHz, 1050.0));
-        p.transientClickGain = juce::jmax(p.transientClickGain, 0.52);
-        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.8);
-        cues.add("resonance bois/creuse");
+        p.transientClickGain = juce::jmax(p.transientClickGain, juce::jlimit(0.35, 0.78, 0.45 * woodW));
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.6 * woodW);
+        cues.add("resonance bois/creuse" + intensityTag(woodW));
     }
-    if (containsAny(text, { "compresse", "compressed", "squash", "slam", "brickwall", "snap" }))
+    const double compW = getMatchIntensity(text, { "compresse", "compressed", "squash", "slam", "brickwall", "snap" });
+    if (compW > 0.0)
     {
-        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 2.0);
-        p.transientClickGain = juce::jlimit(0.0, 1.0, p.transientClickGain + 0.18);
-        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.16);
-        cues.add("compression punchy");
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.8 * compW);
+        p.transientClickGain = juce::jlimit(0.0, 1.0, p.transientClickGain + 0.16 * compW);
+        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.14 * compW);
+        cues.add("compression punchy" + intensityTag(compW));
     }
-    if (containsAny(text, { "filtre", "filtered", "etouffe", "sombre", "dark" }))
+    const double darkW = getMatchIntensity(text, { "filtre", "filtered", "etouffe", "etouffee", "sombre", "dark" });
+    if (darkW > 0.0)
     {
-        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 3600.0 : (isSnare ? 2400.0 : (isTonalV2 ? 1950.0 : 720.0)));
-        p.transientClickGain *= 0.65;
-        cues.add("filtre sombre");
+        const double cap = isCymbal ? 3800.0 : (isSnare ? 2600.0 : (isTonalV2 ? 2100.0 : 780.0));
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, juce::jlimit(320.0, 4800.0, cap / std::pow(darkW, 0.38)));
+        p.transientClickGain *= juce::jlimit(0.25, 0.85, 1.0 - 0.32 * darkW);
+        cues.add("filtre sombre" + intensityTag(darkW));
     }
-    if (containsAny(text, { "brillant", "bright", "airy", "ouvert", "open", "cristallin", "celeste" }))
+    const double brightW = getMatchIntensity(text, { "brillant", "brillante", "bright", "airy", "ouvert", "ouverte", "open", "cristallin", "cristalline", "celeste" });
+    if (brightW > 0.0)
     {
-        p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, isCymbal ? 9200.0 : (isSnare ? 6200.0 : (isTonalV2 ? 8400.0 : 3000.0)));
-        p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 450.0);
-        cues.add("brillance ouverte");
+        const double floorHz = isCymbal ? 8800.0 : (isSnare ? 5800.0 : (isTonalV2 ? 7800.0 : 2600.0));
+        p.lowpassCutoffHz = juce::jlimit(280.0, 10000.0, juce::jmax(p.lowpassCutoffHz, floorHz + 700.0 * brightW));
+        p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 420.0 * brightW);
+        cues.add("brillance ouverte" + intensityTag(brightW));
+    }
+
+    // Expressions naives / debutants ("gros", "enorme", "petit", "qui tape", "sale", "sourdingue"...)
+    const double bigW = getMatchIntensity(text, { "gros", "grosse", "enorme", "massif", "massive", "fat", "puissant", "puissante", "bourrin", "epais", "epaisse" });
+    if (bigW > 0.0)
+    {
+        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.18 * bigW);
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 1.8 * bigW);
+        p.bodyDecayMs = juce::jmax(p.bodyDecayMs, static_cast<int>(p.durationMs * juce::jlimit(0.65, 0.92, 0.68 + 0.14 * bigW)));
+        p.driveAmount = juce::jlimit(0.0, isTonalV2 ? 0.55 : 0.95, p.driveAmount + 0.10 * bigW);
+        cues.add("presence massive" + intensityTag(bigW));
+    }
+    const double smallW = getMatchIntensity(text, { "petit", "petite", "mini", "fin", "fine", "discret", "discrete", "leger", "legere", "subtil", "subtile", "timide" });
+    if (smallW > 0.0)
+    {
+        p.bodyDecayMs = static_cast<int>(p.bodyDecayMs * juce::jlimit(0.42, 0.85, 1.0 - 0.28 * smallW));
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb - 1.5 * smallW);
+        p.driveAmount *= juce::jlimit(0.20, 0.85, 1.0 - 0.30 * smallW);
+        p.transientClickGain *= juce::jlimit(0.35, 0.92, 1.0 - 0.16 * smallW);
+        cues.add("rendu fin/discret" + intensityTag(smallW));
+    }
+    const double hitW = getMatchIntensity(text, { "qui tape", "qui cogne", "qui pousse", "qui defonce", "qui pete", "qui frappe", "qui envoie", "violent", "violente", "enerve", "enervee", "brutal", "brutale", "fort", "forte" });
+    if (hitW > 0.0)
+    {
+        p.punchBoostDb = juce::jlimit(0.0, 9.0, p.punchBoostDb + 2.2 * hitW);
+        p.transientClickGain = juce::jlimit(0.0, 1.0, p.transientClickGain + 0.22 * hitW);
+        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.22 * hitW);
+        p.startFreqHz = juce::jlimit(110.0, 460.0, p.startFreqHz + 32.0 * hitW);
+        cues.add("impact energique" + intensityTag(hitW));
+    }
+    const double snapNaiveW = getMatchIntensity(text, { "qui claque", "qui pique", "clac", "tic", "net", "nette", "aigu", "aigue", "percant", "percante", "cristal" });
+    if (snapNaiveW > 0.0)
+    {
+        p.transientClickGain = juce::jlimit(0.0, 1.0, p.transientClickGain + 0.24 * snapNaiveW);
+        p.transientToneHz = juce::jlimit(650.0, 6500.0, p.transientToneHz + 480.0 * snapNaiveW);
+        p.lowpassCutoffHz = juce::jlimit(280.0, 10000.0, juce::jmax(p.lowpassCutoffHz, isCymbal ? 8800.0 : 4800.0));
+        cues.add("attaque nette" + intensityTag(snapNaiveW));
+    }
+    const double muffledNaiveW = getMatchIntensity(text, { "bouchon", "sous l eau", "sous leau", "loin", "lointain", "ferme", "fermee", "sourdingue", "sourd", "sourde", "rondouillard" });
+    if (muffledNaiveW > 0.0)
+    {
+        const double cap = isCymbal ? 3200.0 : (isSnare ? 2200.0 : (isTonalV2 ? 1750.0 : 680.0));
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, juce::jlimit(320.0, 4200.0, cap / std::pow(muffledNaiveW, 0.35)));
+        p.transientClickGain *= juce::jlimit(0.18, 0.80, 1.0 - 0.35 * muffledNaiveW);
+        cues.add("son feutre/etouffe" + intensityTag(muffledNaiveW));
+    }
+    const double dirtyNaiveW = getMatchIntensity(text, { "sale", "crade", "degueu", "casse", "cassee", "gresille", "bruit", "bruyant", "bruyante", "rapeux", "rapeuse" });
+    if (dirtyNaiveW > 0.0)
+    {
+        p.driveAmount = juce::jlimit(0.0, 1.0, p.driveAmount + 0.32 * dirtyNaiveW);
+        p.transientClickGain = juce::jlimit(0.0, 1.0, p.transientClickGain + 0.14 * dirtyNaiveW);
+        cues.add("grain sale/texture" + intensityTag(dirtyNaiveW));
+    }
+    const double vibeNaiveW = getMatchIntensity(text, { "qui tremble", "qui vibre", "qui resonne", "qui dure", "infini", "interminable" });
+    if (vibeNaiveW > 0.0)
+    {
+        p.bodyDecayMs = juce::jmax(p.bodyDecayMs, static_cast<int>(p.durationMs * juce::jlimit(0.80, 0.94, 0.84 + 0.08 * vibeNaiveW)));
+        p.pitchDecayMs = juce::jlimit(14, 160, p.pitchDecayMs + static_cast<int>(std::round(18.0 * vibeNaiveW)));
+        p.subHarmonicBoost = juce::jlimit(0.0, 1.0, p.subHarmonicBoost + 0.18 * vibeNaiveW);
+        cues.add("resonance prolongee" + intensityTag(vibeNaiveW));
+    }
+    const double calmNaiveW = getMatchIntensity(text, { "calme", "tranquille", "zen", "reposant", "apaisant", "tout doux", "joli", "mignon" });
+    if (calmNaiveW > 0.0)
+    {
+        p.driveAmount *= juce::jlimit(0.08, 0.65, 1.0 - 0.45 * calmNaiveW);
+        p.transientClickGain *= juce::jlimit(0.15, 0.78, 1.0 - 0.25 * calmNaiveW);
+        p.lowpassCutoffHz = juce::jmin(p.lowpassCutoffHz, isCymbal ? 6200.0 : (isSnare ? 4200.0 : 3800.0));
+        cues.add("caractere doux/pose" + intensityTag(calmNaiveW));
     }
     if (isBass)
     {

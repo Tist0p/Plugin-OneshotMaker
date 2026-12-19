@@ -159,6 +159,129 @@ function hasAny(text: string, words: string[]): boolean {
   return words.some((w) => text.includes(w));
 }
 
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function isTokenMatch(text: string, phrase: string): number {
+  const re = new RegExp(`(^|[^a-z0-9])${escapeRegExp(phrase)}([^a-z0-9]|$)`, "i");
+  const m = re.exec(text);
+  if (!m) return -1;
+  return m.index + m[1].length;
+}
+
+/**
+ * Computes how strongly a matched descriptor should be applied based on
+ * French/English beginner intensifiers & attenuators immediately before it.
+ * Returns 0 if absent or negated ("pas", "sans", "zero", "aucun").
+ */
+function getMatchIntensity(text: string, words: string[]): number {
+  let foundPos = -1;
+  for (const w of words) {
+    const pos = isTokenMatch(text, w);
+    if (pos >= 0) {
+      foundPos = pos;
+      break;
+    }
+  }
+  if (foundPos < 0) return 0;
+
+  const prefix = text
+    .slice(Math.max(0, foundPos - 32), foundPos)
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  const toks = prefix ? prefix.split(" ") : [];
+  const last1 = toks.slice(-1).join(" ");
+  const last2 = toks.slice(-2).join(" ");
+  const last3 = toks.slice(-3).join(" ");
+  const last4 = toks.slice(-4).join(" ");
+
+  if (
+    last4 === "un tout petit peu" ||
+    last2 === "pas trop" ||
+    last2 === "a peine" ||
+    last1 === "legerement" ||
+    last1 === "subtilement" ||
+    last1 === "faiblement" ||
+    last1 === "peu" ||
+    last1 === "softly"
+  ) {
+    return 0.42;
+  }
+  if (
+    last2 === "un peu" ||
+    last2 === "assez peu" ||
+    last1 === "plutot" ||
+    last1 === "moyennement" ||
+    last1 === "slightly"
+  ) {
+    return 0.58;
+  }
+  if (
+    last3 === "pas du tout" ||
+    last2 === "pas de" ||
+    last2 === "pas d" ||
+    last2 === "pas le" ||
+    last2 === "pas la" ||
+    last2 === "sans aucun" ||
+    last2 === "sans aucune" ||
+    last1 === "sans" ||
+    last1 === "pas" ||
+    last1 === "zero" ||
+    last1 === "aucun" ||
+    last1 === "aucune" ||
+    last1 === "no"
+  ) {
+    return 0;
+  }
+  if (
+    last2 === "a fond" ||
+    last2 === "vraiment tres" ||
+    last2 === "tres tres" ||
+    last1 === "hyper" ||
+    last1 === "super" ||
+    last1 === "mega" ||
+    last1 === "ultra" ||
+    last1 === "extremement" ||
+    last1 === "enormement" ||
+    last1 === "trop" ||
+    last1 === "max" ||
+    last1 === "maximum" ||
+    last1 === "totalement" ||
+    last1 === "completement" ||
+    last1 === "tellement" ||
+    last1 === "superbement" ||
+    last1 === "dingue" ||
+    last1 === "monstrueux" ||
+    last1 === "monstrueuse"
+  ) {
+    return 1.72;
+  }
+  if (
+    last2 === "beaucoup de" ||
+    last2 === "beaucoup d" ||
+    last2 === "plein de" ||
+    last2 === "bien plus" ||
+    last1 === "tres" ||
+    last1 === "beaucoup" ||
+    last1 === "bien" ||
+    last1 === "fort" ||
+    last1 === "fortement" ||
+    last1 === "carrement" ||
+    last1 === "franchement" ||
+    last1 === "vraiment" ||
+    last1 === "massivement" ||
+    last1 === "plus" ||
+    last1 === "davantage" ||
+    last1 === "very" ||
+    last1 === "really" ||
+    last1 === "extremely"
+  ) {
+    return 1.42;
+  }
+  return 1.0;
+}
+
 /**
  * 100% local, zero-API semantic prompt parser that converts French/English sound
  * design cues + genre + duration + optional Key/Note lock into exact Kick DSP parameters.
@@ -354,75 +477,97 @@ export function generateLocalKickParams(input: {
 
   const detectedCues: string[] = [];
 
+  const intensityTag = (w: number) =>
+    w >= 1.6 ? " (très fort)" : w >= 1.3 ? " (renforcé)" : w > 0 && w <= 0.65 ? " (léger)" : "";
+
   // 1. Envelope / Length cues
-  if (hasAny(text, ["sec", "tight", "court", "short", "snappy", "precis", "clean", "propre"])) {
-    const tightRatio = isHiHatClosed ? 0.14 : isSnare ? 0.26 : isTom ? 0.36 : 0.46;
+  const dryW = getMatchIntensity(text, ["sec", "tight", "court", "courte", "short", "snappy", "precis", "clean", "propre"]);
+  if (dryW > 0) {
+    const baseTightRatio = isHiHatClosed ? 0.14 : isSnare ? 0.26 : isTom ? 0.36 : 0.46;
+    const tightRatio = clamp(baseTightRatio / Math.pow(dryW, 0.35), 0.1, 0.72);
     bodyDecayMs = Math.round(targetDuration * tightRatio);
-    pitchDecayMs = Math.round(pitchDecayMs * 0.65);
-    subHarmonicBoost = Math.min(subHarmonicBoost, isTom ? 0.32 : 0.24);
-    driveAmount *= 0.72;
+    pitchDecayMs = Math.round(pitchDecayMs * clamp(1 - 0.32 * dryW, 0.35, 0.88));
+    subHarmonicBoost = Math.min(subHarmonicBoost, clamp(0.32 - 0.08 * dryW, 0.08, isTom ? 0.38 : 0.3));
+    driveAmount *= clamp(1 - 0.25 * dryW, 0.45, 0.9);
     tailShape = "tight";
-    detectedCues.push("enveloppe courte et sèche");
+    detectedCues.push(`enveloppe courte et sèche${intensityTag(dryW)}`);
   }
-  if (hasAny(text, ["long", "ronde", "rond", "round", "boomy", "tenue", "sustain", "808", "lourd", "gras"])) {
-    bodyDecayMs = Math.round(targetDuration * 0.88);
-    subHarmonicBoost = Math.max(subHarmonicBoost, 0.72);
+  const longW = getMatchIntensity(text, ["long", "longue", "ronde", "rond", "round", "boomy", "tenue", "sustain", "808", "lourd", "lourde", "gras", "grasse"]);
+  if (longW > 0) {
+    bodyDecayMs = Math.round(targetDuration * clamp(0.76 + 0.12 * longW, 0.72, 0.94));
+    subHarmonicBoost = clamp(Math.max(subHarmonicBoost, 0.6 + 0.14 * longW), 0, 1);
     if (hasAny(text, ["808"])) {
       startFreqHz = Math.min(startFreqHz, 185);
       lowpassCutoffHz = Math.min(lowpassCutoffHz, 1050);
     }
-    tailShape = hasAny(text, ["808", "boomy", "lourd", "gras"]) ? "boomy" : "round";
-    detectedCues.push("sub étendu et corps rond");
+    tailShape = hasAny(text, ["808", "boomy", "lourd", "lourde", "gras", "grasse"]) ? "boomy" : "round";
+    detectedCues.push(`sub étendu et corps rond${intensityTag(longW)}`);
   }
-  if (hasAny(text, ["gated", "gate", "coupe"])) {
+  if (getMatchIntensity(text, ["gated", "gate", "coupe", "coupee"]) > 0) {
     tailShape = "gated";
     bodyDecayMs = Math.round(targetDuration * 0.84);
     detectedCues.push("queue gated");
   }
 
   // 2. Frequency / Sub cues
-  if (hasAny(text, ["sub", "profond", "deep", "grave", "basse", "infra"])) {
-    endFreqHz = Math.min(endFreqHz, 42);
-    subHarmonicBoost = clamp(subHarmonicBoost + 0.24, 0, 1);
+  const subW = getMatchIntensity(text, ["sub", "profond", "profonde", "deep", "grave", "graves", "basse", "basses", "infra"]);
+  if (subW > 0) {
+    endFreqHz = Math.min(endFreqHz, clamp(45 - 3.5 * subW, 33, 45));
+    subHarmonicBoost = clamp(subHarmonicBoost + 0.22 * subW, 0, 1);
     if (!isCymbal && !isSnare && !isTonalV2) {
-      lowpassCutoffHz = Math.min(lowpassCutoffHz, 1150);
+      lowpassCutoffHz = Math.min(lowpassCutoffHz, clamp(1350 - 220 * subW, 650, 1400));
     }
-    detectedCues.push("sub profond");
+    detectedCues.push(`sub profond${intensityTag(subW)}`);
   }
-  if (hasAny(text, ["punchy", "punch", "percutant", "club", "frappe", "coffre"])) {
-    punchBoostDb = clamp(punchBoostDb + 2.6, 0, 9);
-    startFreqHz = clamp(startFreqHz + 35, 110, 460);
-    detectedCues.push("punch 105 Hz renforcé");
+  const punchW = getMatchIntensity(text, ["punchy", "punch", "percutant", "percutante", "club", "frappe", "coffre"]);
+  if (punchW > 0) {
+    punchBoostDb = clamp(punchBoostDb + 2.3 * punchW, 0, 9);
+    startFreqHz = clamp(startFreqHz + 30 * punchW, 110, 460);
+    detectedCues.push(`punch 105 Hz renforcé${intensityTag(punchW)}`);
   }
 
   // 3. Transient / Click cues
-  if (hasAny(text, ["cliquant", "claquante", "claque", "click", "attaque", "tranchant", "beater", "pointu", "laser", "psy"])) {
-    transientClickGain = clamp(Math.max(transientClickGain + 0.3, 0.7), 0, 1);
-    transientToneHz = clamp(transientToneHz + 450, 650, 6500);
-    startFreqHz = clamp(startFreqHz + 55, 110, 460);
+  const clickW = getMatchIntensity(text, ["cliquant", "claquante", "claque", "click", "clic", "attaque", "tranchant", "tranchante", "beater", "pointu", "pointue", "laser", "psy"]);
+  if (clickW > 0) {
+    transientClickGain = clamp(Math.max(transientClickGain + 0.24 * clickW, 0.56 + 0.14 * clickW), 0, 1);
+    transientToneHz = clamp(transientToneHz + 380 * clickW, 650, 6500);
+    startFreqHz = clamp(startFreqHz + 45 * clickW, 110, 460);
     if (hasAny(text, ["laser", "psy"])) {
-      startFreqHz = clamp(Math.max(startFreqHz + 60, 380), 110, 460);
-      pitchDecayMs = clamp(pitchDecayMs + 55, 14, 160);
+      startFreqHz = clamp(Math.max(startFreqHz + 60 * clickW, 380), 110, 460);
+      pitchDecayMs = clamp(pitchDecayMs + Math.round(45 * clickW), 14, 160);
       lowpassCutoffHz = Math.max(lowpassCutoffHz, 2100);
     }
-    detectedCues.push("attaque transitoire marquée");
+    detectedCues.push(`attaque transitoire marquée${intensityTag(clickW)}`);
   }
-  if (hasAny(text, ["doux", "douce", "feutre", "muffled", "mou", "sans click", "soft"])) {
-    transientClickGain = isCymbal ? 0.38 : isSnare ? 0.3 : 0.06;
-    transientToneHz = Math.min(transientToneHz, isCymbal ? 3200 : isSnare ? 1900 : 950);
-    driveAmount *= 0.6;
-    lowpassCutoffHz = Math.min(lowpassCutoffHz, isCymbal ? 5200 : isSnare ? 3600 : 820);
-    detectedCues.push("attaque adoucie");
+  const softW = hasAny(text, ["sans click", "sans clic", "sans attaque"])
+    ? 1.25
+    : getMatchIntensity(text, ["doux", "douce", "feutre", "feutree", "muffled", "mou", "molle", "soft", "doucement"]);
+  if (softW > 0) {
+    const k = clamp(softW, 0.4, 1.8);
+    transientClickGain = clamp(
+      (isCymbal ? 0.42 : isSnare ? 0.34 : 0.12) / Math.pow(k, 0.65),
+      0.02,
+      0.55
+    );
+    transientToneHz = Math.min(transientToneHz, isCymbal ? 3400 : isSnare ? 2000 : 1050);
+    driveAmount *= clamp(1 - 0.34 * k, 0.25, 0.85);
+    lowpassCutoffHz = Math.min(
+      lowpassCutoffHz,
+      clamp((isCymbal ? 5600 : isSnare ? 3900 : 960) / Math.pow(k, 0.35), 420, 7200)
+    );
+    detectedCues.push(`attaque adoucie${intensityTag(softW)}`);
   }
 
   // 4. Saturation / Tone cues
-  if (hasAny(text, ["distordu", "sature", "saturation", "industriel", "indus", "raw", "hard", "agressif", "mordant", "crunch", "overdrive"])) {
-    driveAmount = clamp(Math.max(driveAmount + 0.44, 0.74), 0, 1);
-    lowpassCutoffHz = clamp(Math.max(lowpassCutoffHz, 2350), 280, 10000);
-    detectedCues.push("saturation agressive");
+  const satW = getMatchIntensity(text, ["distordu", "distordue", "sature", "saturee", "saturation", "industriel", "industrielle", "indus", "raw", "hard", "agressif", "agressive", "mordant", "crunch", "overdrive", "disto"]);
+  if (satW > 0) {
+    driveAmount = clamp(Math.max(driveAmount + 0.34 * satW, 0.56 + 0.18 * satW), 0, 1);
+    lowpassCutoffHz = clamp(Math.max(lowpassCutoffHz, 2100 + 350 * satW), 280, 10000);
+    detectedCues.push(`saturation agressive${intensityTag(satW)}`);
   }
-  if (hasAny(text, ["lo-fi", "lofi", "vintage", "chaud", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty"])) {
-    driveAmount = clamp(Math.max(driveAmount, 0.22), 0, isTonalV2 ? 0.38 : 0.55);
+  const warmW = getMatchIntensity(text, ["lo-fi", "lofi", "vintage", "chaud", "chaude", "warm", "analogique", "analog", "12-bit", "tape", "vinyl", "vinyle", "dusty"]);
+  if (warmW > 0) {
+    driveAmount = clamp(Math.max(driveAmount, 0.18 * warmW), 0, isTonalV2 ? 0.38 : 0.6);
     lowpassCutoffHz = Math.min(
       lowpassCutoffHz,
       isCymbal ? 4600 : isSnare ? 3800 : isTonalV2 ? 3200 : 920
@@ -431,7 +576,7 @@ export function generateLocalKickParams(input: {
       transientToneHz,
       isCymbal ? 3400 : isSnare ? 2200 : isTonalV2 ? 2600 : 1100
     );
-    detectedCues.push("chaleur analogique / lo-fi");
+    detectedCues.push(`chaleur analogique / lo-fi${intensityTag(warmW)}`);
   }
   if (hasAny(text, ["909", "tr909", "tr-909"])) {
     startFreqHz = clamp(Math.max(startFreqHz, 245), 110, 460);
@@ -439,15 +584,16 @@ export function generateLocalKickParams(input: {
     punchBoostDb = clamp(punchBoostDb + 1.8, 0, 9);
     detectedCues.push("caractère 909");
   }
-  if (hasAny(text, ["rumble", "warehouse", "berlin", "berliner"])) {
+  const rumbleW = getMatchIntensity(text, ["rumble", "warehouse", "berlin", "berliner"]);
+  if (rumbleW > 0) {
     bodyDecayMs = Math.max(bodyDecayMs, Math.round(targetDuration * 0.88));
-    subHarmonicBoost = clamp(subHarmonicBoost + 0.26, 0, 1);
-    driveAmount = clamp(driveAmount + 0.2, 0, 1);
+    subHarmonicBoost = clamp(subHarmonicBoost + 0.24 * rumbleW, 0, 1);
+    driveAmount = clamp(driveAmount + 0.18 * rumbleW, 0, 1);
     if (!isCymbal && !isSnare) {
       lowpassCutoffHz = Math.min(lowpassCutoffHz, 1150);
     }
     tailShape = "boomy";
-    detectedCues.push("rumble warehouse");
+    detectedCues.push(`rumble warehouse${intensityTag(rumbleW)}`);
   }
   if (hasAny(text, ["gabber", "uptempo", "piep", "terror", "hardcore"])) {
     startFreqHz = clamp(Math.max(startFreqHz, 370), 110, 460);
@@ -456,31 +602,95 @@ export function generateLocalKickParams(input: {
     tailShape = "gated";
     detectedCues.push("distorsion gabber/hardcore");
   }
-  if (hasAny(text, ["bois", "woody", "wood", "boise", "creux", "hollow"])) {
+  const woodW = getMatchIntensity(text, ["bois", "woody", "wood", "boise", "creux", "creuse", "hollow"]);
+  if (woodW > 0) {
     transientToneHz = clamp(Math.min(transientToneHz, 1050), 650, 6500);
-    transientClickGain = Math.max(transientClickGain, 0.52);
-    punchBoostDb = clamp(punchBoostDb + 1.8, 0, 9);
-    detectedCues.push("résonance bois / creuse");
+    transientClickGain = Math.max(transientClickGain, clamp(0.45 * woodW, 0.35, 0.78));
+    punchBoostDb = clamp(punchBoostDb + 1.6 * woodW, 0, 9);
+    detectedCues.push(`résonance bois / creuse${intensityTag(woodW)}`);
   }
-  if (hasAny(text, ["compresse", "compressed", "squash", "slam", "brickwall", "snap"])) {
-    punchBoostDb = clamp(punchBoostDb + 2.0, 0, 9);
-    transientClickGain = clamp(transientClickGain + 0.18, 0, 1);
-    driveAmount = clamp(driveAmount + 0.16, 0, 1);
-    detectedCues.push("compression punchy");
+  const compW = getMatchIntensity(text, ["compresse", "compressed", "squash", "slam", "brickwall", "snap"]);
+  if (compW > 0) {
+    punchBoostDb = clamp(punchBoostDb + 1.8 * compW, 0, 9);
+    transientClickGain = clamp(transientClickGain + 0.16 * compW, 0, 1);
+    driveAmount = clamp(driveAmount + 0.14 * compW, 0, 1);
+    detectedCues.push(`compression punchy${intensityTag(compW)}`);
   }
-  if (hasAny(text, ["filtre", "filtered", "etouffe", "sombre", "dark"])) {
-    lowpassCutoffHz = Math.min(
-      lowpassCutoffHz,
-      isCymbal ? 3600 : isSnare ? 2400 : isTonalV2 ? 1950 : 720
-    );
-    transientClickGain *= 0.65;
-    detectedCues.push("filtre sombre");
+  const darkW = getMatchIntensity(text, ["filtre", "filtered", "etouffe", "etouffee", "sombre", "dark"]);
+  if (darkW > 0) {
+    const cap = isCymbal ? 3800 : isSnare ? 2600 : isTonalV2 ? 2100 : 780;
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, clamp(cap / Math.pow(darkW, 0.38), 320, 4800));
+    transientClickGain *= clamp(1 - 0.32 * darkW, 0.25, 0.85);
+    detectedCues.push(`filtre sombre${intensityTag(darkW)}`);
   }
-  if (hasAny(text, ["brillant", "bright", "airy", "ouvert", "open", "cristallin", "celeste"])) {
-    lowpassCutoffHz = Math.max(lowpassCutoffHz, isCymbal ? 9200 : isSnare ? 6200 : isTonalV2 ? 8400 : 3000);
-    transientToneHz = clamp(transientToneHz + 450, 650, 6500);
-    detectedCues.push("brillance ouverte");
+  const brightW = getMatchIntensity(text, ["brillant", "brillante", "bright", "airy", "ouvert", "ouverte", "open", "cristallin", "cristalline", "celeste"]);
+  if (brightW > 0) {
+    const floor = isCymbal ? 8800 : isSnare ? 5800 : isTonalV2 ? 7800 : 2600;
+    lowpassCutoffHz = clamp(Math.max(lowpassCutoffHz, floor + 700 * brightW), 280, 10000);
+    transientToneHz = clamp(transientToneHz + 420 * brightW, 650, 6500);
+    detectedCues.push(`brillance ouverte${intensityTag(brightW)}`);
   }
+
+  // 4b. Beginner / naive everyday expressions ("gros", "enorme", "petit", "qui tape", "sale", "sourdingue"...)
+  const bigW = getMatchIntensity(text, ["gros", "grosse", "enorme", "massif", "massive", "fat", "puissant", "puissante", "bourrin", "epais", "epaisse"]);
+  if (bigW > 0) {
+    subHarmonicBoost = clamp(subHarmonicBoost + 0.18 * bigW, 0, 1);
+    punchBoostDb = clamp(punchBoostDb + 1.8 * bigW, 0, 9);
+    bodyDecayMs = Math.max(bodyDecayMs, Math.round(targetDuration * clamp(0.68 + 0.14 * bigW, 0.65, 0.92)));
+    driveAmount = clamp(driveAmount + 0.1 * bigW, 0, isTonalV2 ? 0.55 : 0.95);
+    detectedCues.push(`présence massive${intensityTag(bigW)}`);
+  }
+  const smallW = getMatchIntensity(text, ["petit", "petite", "mini", "fin", "fine", "discret", "discrete", "leger", "legere", "subtil", "subtile", "timide"]);
+  if (smallW > 0) {
+    bodyDecayMs = Math.round(bodyDecayMs * clamp(1 - 0.28 * smallW, 0.42, 0.85));
+    punchBoostDb = clamp(punchBoostDb - 1.5 * smallW, 0, 9);
+    driveAmount *= clamp(1 - 0.3 * smallW, 0.2, 0.85);
+    transientClickGain *= clamp(1 - 0.16 * smallW, 0.35, 0.92);
+    detectedCues.push(`rendu fin / discret${intensityTag(smallW)}`);
+  }
+  const hitW = getMatchIntensity(text, ["qui tape", "qui cogne", "qui pousse", "qui defonce", "qui pete", "qui frappe", "qui envoie", "violent", "violente", "enerve", "enervee", "brutal", "brutale", "fort", "forte"]);
+  if (hitW > 0) {
+    punchBoostDb = clamp(punchBoostDb + 2.2 * hitW, 0, 9);
+    transientClickGain = clamp(transientClickGain + 0.22 * hitW, 0, 1);
+    driveAmount = clamp(driveAmount + 0.22 * hitW, 0, 1);
+    startFreqHz = clamp(startFreqHz + 32 * hitW, 110, 460);
+    detectedCues.push(`impact énergique${intensityTag(hitW)}`);
+  }
+  const snapNaiveW = getMatchIntensity(text, ["qui claque", "qui pique", "clac", "tic", "net", "nette", "aigu", "aigue", "percant", "percante", "cristal"]);
+  if (snapNaiveW > 0) {
+    transientClickGain = clamp(transientClickGain + 0.24 * snapNaiveW, 0, 1);
+    transientToneHz = clamp(transientToneHz + 480 * snapNaiveW, 650, 6500);
+    lowpassCutoffHz = clamp(Math.max(lowpassCutoffHz, isCymbal ? 8800 : 4800), 280, 10000);
+    detectedCues.push(`attaque nette et claquante${intensityTag(snapNaiveW)}`);
+  }
+  const muffledNaiveW = getMatchIntensity(text, ["bouchon", "sous l eau", "sous leau", "loin", "lointain", "ferme", "fermee", "sourdingue", "sourd", "sourde", "rondouillard"]);
+  if (muffledNaiveW > 0) {
+    const cap = isCymbal ? 3200 : isSnare ? 2200 : isTonalV2 ? 1750 : 680;
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, clamp(cap / Math.pow(muffledNaiveW, 0.35), 320, 4200));
+    transientClickGain *= clamp(1 - 0.35 * muffledNaiveW, 0.18, 0.8);
+    detectedCues.push(`son feutré / étouffé${intensityTag(muffledNaiveW)}`);
+  }
+  const dirtyNaiveW = getMatchIntensity(text, ["sale", "crade", "degueu", "casse", "cassee", "gresille", "bruit", "bruyant", "bruyante", "rapeux", "rapeuse"]);
+  if (dirtyNaiveW > 0) {
+    driveAmount = clamp(driveAmount + 0.32 * dirtyNaiveW, 0, 1);
+    transientClickGain = clamp(transientClickGain + 0.14 * dirtyNaiveW, 0, 1);
+    detectedCues.push(`grain sale / texturé${intensityTag(dirtyNaiveW)}`);
+  }
+  const vibeNaiveW = getMatchIntensity(text, ["qui tremble", "qui vibre", "qui resonne", "qui dure", "infini", "interminable"]);
+  if (vibeNaiveW > 0) {
+    bodyDecayMs = Math.max(bodyDecayMs, Math.round(targetDuration * clamp(0.84 + 0.08 * vibeNaiveW, 0.8, 0.94)));
+    pitchDecayMs = clamp(pitchDecayMs + Math.round(18 * vibeNaiveW), 14, 160);
+    subHarmonicBoost = clamp(subHarmonicBoost + 0.18 * vibeNaiveW, 0, 1);
+    detectedCues.push(`résonance prolongée${intensityTag(vibeNaiveW)}`);
+  }
+  const calmNaiveW = getMatchIntensity(text, ["calme", "tranquille", "zen", "reposant", "apaisant", "tout doux", "joli", "mignon"]);
+  if (calmNaiveW > 0) {
+    driveAmount *= clamp(1 - 0.45 * calmNaiveW, 0.08, 0.65);
+    transientClickGain *= clamp(1 - 0.25 * calmNaiveW, 0.15, 0.78);
+    lowpassCutoffHz = Math.min(lowpassCutoffHz, isCymbal ? 6200 : isSnare ? 4200 : 3800);
+    detectedCues.push(`caractère doux et posé${intensityTag(calmNaiveW)}`);
+  }
+
   if (isBass) {
     if (hasAny(text, ["reese", "detune", "unison", "wide", "epais"])) {
       transientToneHz = clamp(3400, 2800, 4200);

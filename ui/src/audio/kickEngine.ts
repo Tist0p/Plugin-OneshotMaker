@@ -1140,48 +1140,82 @@ function downsampleWaveform(samples: Float32Array, bins: number): Float32Array {
 export function applyPostBufferTransform(
   source: AudioBuffer,
   reverse: boolean,
-  targetPeakDb: number
+  targetPeakDb: number,
+  channelMode: "mono" | "stereo" = "stereo"
 ): { audioBuffer: AudioBuffer; waveform: Float32Array; peakDb: number; rmsDb: number } {
-  const numChannels = source.numberOfChannels;
+  const numChannels = Math.max(2, source.numberOfChannels);
   const len = source.length;
+  const sr = source.sampleRate;
   const out = new AudioBuffer({
     length: len,
     numberOfChannels: numChannels,
-    sampleRate: source.sampleRate,
+    sampleRate: sr,
   });
 
+  const srcL = source.getChannelData(0);
+  const srcR = source.numberOfChannels > 1 ? source.getChannelData(1) : srcL;
+
+  const workL = new Float32Array(len);
+  const workR = new Float32Array(len);
+
+  // 1-pole crossover (~180 Hz) keeps sub-bass strictly centered in stereo mode
+  const lpAlpha = 1 - Math.exp((-2 * Math.PI * 180) / Math.max(8000, sr));
+  const delaySamples = Math.max(12, Math.min(len - 1, Math.round(sr * 0.0068)));
+  const sideDelayBuf = new Float32Array(delaySamples);
+  let lpMid = 0;
+  let dIdx = 0;
+
   let maxAbs = 0;
-  for (let ch = 0; ch < numChannels; ch++) {
-    const srcData = source.getChannelData(ch);
-    for (let i = 0; i < len; i++) {
-      const a = Math.abs(srcData[i]);
-      if (a > maxAbs) maxAbs = a;
+  for (let i = 0; i < len; i++) {
+    const srcIdx = reverse ? len - 1 - i : i;
+    const lIn = srcL[srcIdx];
+    const rIn = srcR[srcIdx];
+    const mid = 0.5 * (lIn + rIn);
+    const sideIn = 0.5 * (lIn - rIn);
+
+    if (channelMode === "mono") {
+      workL[i] = mid;
+      workR[i] = mid;
+    } else {
+      lpMid += lpAlpha * (mid - lpMid);
+      const hiMid = mid - lpMid;
+      const delayedHi = sideDelayBuf[dIdx];
+      sideDelayBuf[dIdx] = hiMid;
+      dIdx = (dIdx + 1) % delaySamples;
+
+      // Mono-compatible complementary high-band side (sub stays 100% centered!)
+      const wideSide = sideIn * 1.15 + delayedHi * 0.36;
+      workL[i] = lpMid + hiMid + wideSide;
+      workR[i] = lpMid + hiMid - wideSide;
     }
+
+    const aL = Math.abs(workL[i]);
+    const aR = Math.abs(workR[i]);
+    if (aL > maxAbs) maxAbs = aL;
+    if (aR > maxAbs) maxAbs = aR;
   }
 
   const targetLin = Math.pow(10, Math.max(-24, Math.min(0, targetPeakDb)) / 20);
   const gain = maxAbs > 1e-5 ? targetLin / maxAbs : 1;
 
+  const dstL = out.getChannelData(0);
+  const dstR = out.getChannelData(1);
   let finalPeak = 0;
   let squares = 0;
-  for (let ch = 0; ch < numChannels; ch++) {
-    const srcData = source.getChannelData(ch);
-    const dstData = out.getChannelData(ch);
-    for (let i = 0; i < len; i++) {
-      const s = srcData[reverse ? len - 1 - i : i] * gain;
-      dstData[i] = s;
-      if (ch === 0) {
-        const a = Math.abs(s);
-        if (a > finalPeak) finalPeak = a;
-        squares += s * s;
-      }
-    }
+  for (let i = 0; i < len; i++) {
+    const sL = Math.max(-1, Math.min(1, workL[i] * gain));
+    const sR = Math.max(-1, Math.min(1, workR[i] * gain));
+    dstL[i] = sL;
+    dstR[i] = sR;
+    const a = Math.max(Math.abs(sL), Math.abs(sR));
+    if (a > finalPeak) finalPeak = a;
+    squares += 0.5 * (sL * sL + sR * sR);
   }
 
   const rms = Math.sqrt(squares / Math.max(1, len));
   return {
     audioBuffer: out,
-    waveform: downsampleWaveform(out.getChannelData(0), 160),
+    waveform: downsampleWaveform(dstL, 160),
     peakDb: finalPeak > 0 ? Number((20 * Math.log10(finalPeak)).toFixed(1)) : -60,
     rmsDb: rms > 0 ? Number((20 * Math.log10(rms)).toFixed(1)) : -60,
   };

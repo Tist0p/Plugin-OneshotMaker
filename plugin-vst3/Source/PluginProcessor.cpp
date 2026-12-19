@@ -341,48 +341,81 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
 }
 
 std::shared_ptr<const juce::AudioBuffer<float>> OneShotForgeAudioProcessor::applyPostTransformToBuffer(
-    const juce::AudioBuffer<float>& src, bool reverse, float targetPeakDb,
+    const juce::AudioBuffer<float>& src, bool reverse, float targetPeakDb, bool stereoOutput,
     float& outPeakDb, float& outRmsDb)
 {
-    const int numCh = src.getNumChannels();
+    const int srcCh = src.getNumChannels();
     const int numSamples = src.getNumSamples();
-    auto dst = std::make_shared<juce::AudioBuffer<float>>(numCh, numSamples);
+    const int outCh = juce::jmax(2, srcCh);
+    auto dst = std::make_shared<juce::AudioBuffer<float>>(outCh, numSamples);
 
-    if (numCh <= 0 || numSamples <= 0)
+    if (srcCh <= 0 || numSamples <= 0)
     {
         outPeakDb = -60.0f;
         outRmsDb = -60.0f;
         return dst;
     }
 
+    const float* srcL = src.getReadPointer(0);
+    const float* srcR = (srcCh > 1) ? src.getReadPointer(1) : srcL;
+
+    std::vector<float> workL(static_cast<size_t>(numSamples), 0.0f);
+    std::vector<float> workR(static_cast<size_t>(numSamples), 0.0f);
+
+    constexpr double sr = 44100.0;
+    const float lpAlpha = static_cast<float>(1.0 - std::exp((-2.0 * juce::MathConstants<double>::pi * 180.0) / sr));
+    const int delayLen = juce::jlimit(12, juce::jmax(12, numSamples - 1), static_cast<int>(std::round(sr * 0.0068)));
+    std::vector<float> sideDelay(static_cast<size_t>(delayLen), 0.0f);
+    float lpMid = 0.0f;
+    int dIdx = 0;
+
     float maxAbs = 0.0f;
-    for (int ch = 0; ch < numCh; ++ch)
+    for (int i = 0; i < numSamples; ++i)
     {
-        const float* inPtr = src.getReadPointer(ch);
-        for (int i = 0; i < numSamples; ++i)
-            maxAbs = juce::jmax(maxAbs, std::abs(inPtr[i]));
+        const int srcIdx = reverse ? (numSamples - 1 - i) : i;
+        const float lIn = srcL[srcIdx];
+        const float rIn = srcR[srcIdx];
+        const float mid = 0.5f * (lIn + rIn);
+        const float sideIn = 0.5f * (lIn - rIn);
+
+        if (!stereoOutput)
+        {
+            workL[static_cast<size_t>(i)] = mid;
+            workR[static_cast<size_t>(i)] = mid;
+        }
+        else
+        {
+            lpMid += lpAlpha * (mid - lpMid);
+            const float hiMid = mid - lpMid;
+            const float delayedHi = sideDelay[static_cast<size_t>(dIdx)];
+            sideDelay[static_cast<size_t>(dIdx)] = hiMid;
+            dIdx = (dIdx + 1) % delayLen;
+
+            // Mono-compatible complementary high-band side (sub < 180 Hz stays strictly centered)
+            const float wideSide = sideIn * 1.15f + delayedHi * 0.36f;
+            workL[static_cast<size_t>(i)] = lpMid + hiMid + wideSide;
+            workR[static_cast<size_t>(i)] = lpMid + hiMid - wideSide;
+        }
+
+        maxAbs = juce::jmax(maxAbs, std::abs(workL[static_cast<size_t>(i)]), std::abs(workR[static_cast<size_t>(i)]));
     }
 
     const float targetLin = std::pow(10.0f, snapNormTargetDb(targetPeakDb) / 20.0f);
     const float gain = (maxAbs > 1.0e-5f) ? (targetLin / maxAbs) : 1.0f;
 
+    float* outL = dst->getWritePointer(0);
+    float* outR = dst->getWritePointer(1);
     double sumSq = 0.0;
     float finalPeak = 0.0f;
-    for (int ch = 0; ch < numCh; ++ch)
+    for (int i = 0; i < numSamples; ++i)
     {
-        const float* inPtr = src.getReadPointer(ch);
-        float* outPtr = dst->getWritePointer(ch);
-        for (int i = 0; i < numSamples; ++i)
-        {
-            const int srcIdx = reverse ? (numSamples - 1 - i) : i;
-            const float s = juce::jlimit(-1.0f, 1.0f, inPtr[srcIdx] * gain);
-            outPtr[i] = s;
-            if (ch == 0)
-            {
-                finalPeak = juce::jmax(finalPeak, std::abs(s));
-                sumSq += static_cast<double>(s) * static_cast<double>(s);
-            }
-        }
+        const float sL = juce::jlimit(-1.0f, 1.0f, workL[static_cast<size_t>(i)] * gain);
+        const float sR = juce::jlimit(-1.0f, 1.0f, workR[static_cast<size_t>(i)] * gain);
+        outL[i] = sL;
+        outR[i] = sR;
+        finalPeak = juce::jmax(finalPeak, std::abs(sL), std::abs(sR));
+        sumSq += 0.5 * (static_cast<double>(sL) * static_cast<double>(sL)
+                      + static_cast<double>(sR) * static_cast<double>(sR));
     }
 
     const float rms = static_cast<float>(std::sqrt(sumSq / static_cast<double>(numSamples)));
@@ -404,7 +437,7 @@ void OneShotForgeAudioProcessor::refreshPostProcessedBuffer(bool autoPlay)
     float peakDb = -0.1f;
     float rmsDb = -10.0f;
     auto transformed = applyPostTransformToBuffer(
-        *rawCopy, reverseEnabled.load(), normTargetDb.load(), peakDb, rmsDb);
+        *rawCopy, reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load(), peakDb, rmsDb);
 
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
@@ -458,6 +491,16 @@ void OneShotForgeAudioProcessor::setReverseEnabled(bool enabled)
     refreshPostProcessedBuffer(true);
 }
 
+void OneShotForgeAudioProcessor::setStereoOutputEnabled(bool enabled)
+{
+    if (stereoOutputEnabled.load() == enabled)
+        return;
+    pushUndoSnapshot();
+    stereoOutputEnabled.store(enabled);
+    refreshPostProcessedBuffer(false);
+    undoRevision.fetch_add(1);
+}
+
 void OneShotForgeAudioProcessor::setNormTargetDb(float targetDb)
 {
     const float snapped = snapNormTargetDb(targetDb);
@@ -474,6 +517,7 @@ void OneShotForgeAudioProcessor::pushUndoSnapshot()
     snap.dsp = readDspParamsFromApvts();
     snap.reverse = reverseEnabled.load();
     snap.normDb = normTargetDb.load();
+    snap.stereo = stereoOutputEnabled.load();
 
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
@@ -488,6 +532,7 @@ void OneShotForgeAudioProcessor::pushUndoSnapshot()
 void OneShotForgeAudioProcessor::applyUndoSnapshot(const UndoSnapshot& snap)
 {
     reverseEnabled.store(snap.reverse);
+    stereoOutputEnabled.store(snap.stereo);
     normTargetDb.store(snapNormTargetDb(snap.normDb));
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
@@ -500,7 +545,7 @@ void OneShotForgeAudioProcessor::applyUndoSnapshot(const UndoSnapshot& snap)
 
 bool OneShotForgeAudioProcessor::undo()
 {
-    const UndoSnapshot current { readDspParamsFromApvts(), reverseEnabled.load(), normTargetDb.load() };
+    const UndoSnapshot current { readDspParamsFromApvts(), reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load() };
     UndoSnapshot target;
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
@@ -518,7 +563,7 @@ bool OneShotForgeAudioProcessor::undo()
 
 bool OneShotForgeAudioProcessor::redo()
 {
-    const UndoSnapshot current { readDspParamsFromApvts(), reverseEnabled.load(), normTargetDb.load() };
+    const UndoSnapshot current { readDspParamsFromApvts(), reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load() };
     UndoSnapshot target;
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
@@ -591,7 +636,7 @@ void OneShotForgeAudioProcessor::commitRenderedResult(const KickRenderResult& re
     if (rawBuf != nullptr && rawBuf->getNumSamples() > 0)
     {
         processedBuf = applyPostTransformToBuffer(
-            *rawBuf, reverseEnabled.load(), normTargetDb.load(), finalPeakDb, finalRmsDb);
+            *rawBuf, reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load(), finalPeakDb, finalRmsDb);
     }
 
     {
@@ -1102,6 +1147,7 @@ void OneShotForgeAudioProcessor::getStateInformation(juce::MemoryBlock& destData
     auto state = apvts.copyState();
     state.setProperty("promptText", getCurrentPrompt(), nullptr);
     state.setProperty("reverseEnabled", reverseEnabled.load(), nullptr);
+    state.setProperty("stereoOutputEnabled", stereoOutputEnabled.load(), nullptr);
     state.setProperty("normTargetDb", static_cast<double>(normTargetDb.load()), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
@@ -1119,6 +1165,8 @@ void OneShotForgeAudioProcessor::setStateInformation(const void* data, int sizeI
                 setCurrentPrompt(savedPrompt);
             if (tree.hasProperty("reverseEnabled"))
                 reverseEnabled.store(static_cast<bool>(tree.getProperty("reverseEnabled")));
+            if (tree.hasProperty("stereoOutputEnabled"))
+                stereoOutputEnabled.store(static_cast<bool>(tree.getProperty("stereoOutputEnabled")));
             if (tree.hasProperty("normTargetDb"))
                 normTargetDb.store(snapNormTargetDb(static_cast<float>(static_cast<double>(tree.getProperty("normTargetDb")))));
             apvts.replaceState(tree);

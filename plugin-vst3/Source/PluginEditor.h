@@ -44,11 +44,16 @@ private:
 class VerticalModeToggleButton : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    explicit VerticalModeToggleButton(std::function<void(bool)> onToggled)
-        : toggleCallback(std::move(onToggled))
+    explicit VerticalModeToggleButton(std::function<void(bool)> onToggled,
+                                        juce::String topLbl = "PRO",
+                                        juce::String botLbl = "STYLE",
+                                        juce::String tip = "Basculer entre termes techniques (Pro) et controles contextuels (Style)")
+        : toggleCallback(std::move(onToggled)),
+          topLabel(std::move(topLbl)),
+          bottomLabel(std::move(botLbl))
     {
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
-        setTooltip("Basculer entre termes techniques (Pro) et controles contextuels (Style)");
+        setTooltip(std::move(tip));
     }
 
     void setStyleMode(bool isStyle)
@@ -68,11 +73,11 @@ public:
         const juce::Colour neonBlue   { 0xff7ee8ff };
         const juce::Colour neonBright { 0xffb8f5ff };
 
-        // Recessed square vertical switch housing
+        // Compact height adapts smoothly when placed inside header row2 (44px) or row1+2 (60px)
         const float housingW = 24.0f;
-        const float housingH = 40.0f;
+        const float housingH = juce::jlimit(26.0f, 40.0f, bounds.getHeight() - 19.0f);
         const float housingX = (bounds.getWidth() - housingW) * 0.5f;
-        const float housingY = 2.0f;
+        const float housingY = 1.0f;
         const juce::Rectangle<float> housing(housingX, housingY, housingW, housingH);
 
         g.setColour(juce::Colour(0xff05070a));
@@ -80,9 +85,9 @@ public:
         g.setColour(juce::Colour(0xff303744));
         g.drawRoundedRectangle(housing.reduced(0.5f), 2.0f, 1.2f);
 
-        // Sliding ridged dark actuator block (top = PRO, bottom = STYLE)
+        // Sliding ridged dark actuator block (top = topLabel, bottom = bottomLabel)
         const float actW = housingW - 4.0f;
-        const float actH = 16.0f;
+        const float actH = juce::jlimit(11.0f, 16.0f, housingH * 0.40f);
         const float actX = housingX + 2.0f;
         const float actY = styleMode ? (housing.getBottom() - actH - 2.0f) : (housingY + 2.0f);
         const juce::Rectangle<float> act(actX, actY, actW, actH);
@@ -94,9 +99,10 @@ public:
 
         // Tactile horizontal grip ridges
         g.setColour(juce::Colours::white.withAlpha(0.14f));
-        for (int r = 0; r < 3; ++r)
+        const int ridgeCount = actH >= 14.0f ? 3 : 2;
+        for (int r = 0; r < ridgeCount; ++r)
         {
-            const float ry = actY + 4.0f + static_cast<float>(r) * 4.0f;
+            const float ry = actY + (actH >= 14.0f ? 4.0f : 3.5f) + static_cast<float>(r) * 4.0f;
             g.drawHorizontalLine(static_cast<int>(ry), actX + 3.0f, act.getRight() - 3.0f);
         }
 
@@ -129,8 +135,8 @@ public:
         }
 
         g.setColour(neonBlue);
-        g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-        g.drawText(styleMode ? "STYLE" : "PRO",
+        g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
+        g.drawText(styleMode ? bottomLabel : topLabel,
                    tag.withTrimmedLeft(10.0f).withTrimmedRight(2.0f),
                    juce::Justification::centred,
                    false);
@@ -146,6 +152,8 @@ public:
 
 private:
     std::function<void(bool)> toggleCallback;
+    juce::String topLabel;
+    juce::String bottomLabel;
     bool styleMode = false;
 };
 
@@ -749,6 +757,7 @@ private:
     juce::ComboBox soundTypeBox;
     juce::ComboBox genreBox;
     juce::ComboBox keyLockBox;
+    VerticalModeToggleButton channelModeToggle;
     juce::Slider durationSlider;
     juce::Label durationLabel { {}, "DUREE" };
 

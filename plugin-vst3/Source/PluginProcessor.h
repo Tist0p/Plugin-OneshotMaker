@@ -55,9 +55,11 @@ public:
     void setParamLocked(int index, bool locked);
     bool isParamLocked(int index) const noexcept;
 
-    // Inversion (Reverse) & Normalisation non destructives (-0.1 / -3 / -6 dB)
+    // Inversion (Reverse), Sortie Mono/Stéréo & Normalisation non destructives (-0.1 / -3 / -6 dB)
     void setReverseEnabled(bool enabled);
     bool isReverseEnabled() const noexcept { return reverseEnabled.load(); }
+    void setStereoOutputEnabled(bool enabled);
+    bool isStereoOutputEnabled() const noexcept { return stereoOutputEnabled.load(); }
     void setNormTargetDb(float targetDb);
     float getNormTargetDb() const noexcept { return normTargetDb.load(); }
 
@@ -113,12 +115,13 @@ private:
         KickDspParams dsp;
         bool reverse = false;
         float normDb = -0.1f;
+        bool stereo = true;
     };
 
     static constexpr size_t kMaxUndoSteps = 20;
 
     static std::shared_ptr<const juce::AudioBuffer<float>> applyPostTransformToBuffer(
-        const juce::AudioBuffer<float>& src, bool reverse, float targetPeakDb,
+        const juce::AudioBuffer<float>& src, bool reverse, float targetPeakDb, bool stereoOutput,
         float& outPeakDb, float& outRmsDb);
     void refreshPostProcessedBuffer(bool autoPlay);
     KickDspParams mergeDspWithLocks(const KickDspParams& incoming, const KickDspParams& current) const;
@@ -151,6 +154,7 @@ private:
     std::deque<UndoSnapshot> redoStack;
     std::array<std::atomic<bool>, kNumLockableParams> paramLocks {};
     std::atomic<bool> reverseEnabled { false };
+    std::atomic<bool> stereoOutputEnabled { true };
     std::atomic<float> normTargetDb { -0.1f };
     std::atomic<uint64_t> undoRevision { 0 };
 

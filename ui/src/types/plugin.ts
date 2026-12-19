@@ -16,6 +16,7 @@ export type SoundType = DrumSoundType | MelodicSoundType;
 
 export type TailShape = "tight" | "round" | "boomy" | "gated";
 export type NormTargetDb = -0.1 | -3 | -6;
+export type OutputChannelMode = "mono" | "stereo";
 
 export type LockableParamKey =
   | "startFreqHz"

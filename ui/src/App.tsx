@@ -17,6 +17,7 @@ import type {
   LockableParamKey,
   LockedParams,
   NormTargetDb,
+  OutputChannelMode,
   PluginCategory,
   SoundType,
 } from "./types/plugin";
@@ -36,6 +37,7 @@ const GENRES = [
 ];
 
 const STYLE_MODE_STORAGE_KEY = "oneshot_forge_style_mode_v1";
+const CHANNEL_MODE_STORAGE_KEY = "oneshot_forge_channel_mode_v1";
 
 const CATEGORY_TABS: { id: PluginCategory; label: string; isV3?: boolean }[] = [
   { id: "drums", label: "Drums" },
@@ -224,6 +226,7 @@ interface UndoSnapshot {
   params: KickDspParams;
   reverse: boolean;
   normDb: NormTargetDb;
+  channelMode: OutputChannelMode;
 }
 
 function loadSavedSamples(): GeneratedSample[] {
@@ -267,6 +270,13 @@ export default function App() {
   const xyBaseParamsRef = useRef<KickDspParams>(INITIAL_PARAMS);
   const [reverseEnabled, setReverseEnabled] = useState<boolean>(false);
   const [normTargetDb, setNormTargetDb] = useState<NormTargetDb>(-0.1);
+  const [channelMode, setChannelMode] = useState<OutputChannelMode>(() => {
+    try {
+      return localStorage.getItem(CHANNEL_MODE_STORAGE_KEY) === "mono" ? "mono" : "stereo";
+    } catch {
+      return "stereo";
+    }
+  });
   const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<UndoSnapshot[]>([]);
   const undoTimerRef = useRef<number | null>(null);
@@ -311,6 +321,14 @@ export default function App() {
     }
   }, [simpleStyleMode]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHANNEL_MODE_STORAGE_KEY, channelMode);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [channelMode]);
+
   // Sync localStorage
   useEffect(() => {
     try {
@@ -343,7 +361,12 @@ export default function App() {
     renderPromise
       .then((res) => {
         if (cancelled) return;
-        const post = applyPostBufferTransform(res.audioBuffer, reverseEnabled, normTargetDb);
+        const post = applyPostBufferTransform(
+          res.audioBuffer,
+          reverseEnabled,
+          normTargetDb,
+          channelMode
+        );
         audioBufferRef.current = post.audioBuffer;
         setAudioBuffer(post.audioBuffer);
         setWaveform(post.waveform);
@@ -364,7 +387,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [params, category, soundType, renderSeed, canGenerate, reverseEnabled, normTargetDb]);
+  }, [params, category, soundType, renderSeed, canGenerate, reverseEnabled, normTargetDb, channelMode]);
 
   const stopPlayheadAnim = useCallback(() => {
     if (rafRef.current !== null) {
@@ -458,7 +481,12 @@ export default function App() {
 
   const commitParamsWithUndo = useCallback(
     (next: KickDspParams, coalesce = false) => {
-      const currentSnap: UndoSnapshot = { params, reverse: reverseEnabled, normDb: normTargetDb };
+      const currentSnap: UndoSnapshot = {
+        params,
+        reverse: reverseEnabled,
+        normDb: normTargetDb,
+        channelMode,
+      };
       if (!coalesce) {
         if (undoTimerRef.current !== null) {
           window.clearTimeout(undoTimerRef.current);
@@ -483,7 +511,7 @@ export default function App() {
       }
       setParams(next);
     },
-    [params, reverseEnabled, normTargetDb, pushUndoSnapshot]
+    [params, reverseEnabled, normTargetDb, channelMode, pushUndoSnapshot]
   );
 
   const handleUndo = useCallback(() => {
@@ -492,15 +520,16 @@ export default function App() {
       const last = prev[prev.length - 1];
       setRedoStack((rPrev) => [
         ...rPrev.slice(-(MAX_UNDO_STEPS - 1)),
-        { params, reverse: reverseEnabled, normDb: normTargetDb },
+        { params, reverse: reverseEnabled, normDb: normTargetDb, channelMode },
       ]);
       setParams(last.params);
       setDurationMs(last.params.durationMs);
       setReverseEnabled(last.reverse);
       setNormTargetDb(last.normDb);
+      setChannelMode(last.channelMode);
       return prev.slice(0, -1);
     });
-  }, [params, reverseEnabled, normTargetDb]);
+  }, [params, reverseEnabled, normTargetDb, channelMode]);
 
   const handleRedo = useCallback(() => {
     setRedoStack((prev) => {
@@ -508,15 +537,16 @@ export default function App() {
       const next = prev[prev.length - 1];
       setUndoStack((uPrev) => [
         ...uPrev.slice(-(MAX_UNDO_STEPS - 1)),
-        { params, reverse: reverseEnabled, normDb: normTargetDb },
+        { params, reverse: reverseEnabled, normDb: normTargetDb, channelMode },
       ]);
       setParams(next.params);
       setDurationMs(next.params.durationMs);
       setReverseEnabled(next.reverse);
       setNormTargetDb(next.normDb);
+      setChannelMode(next.channelMode);
       return prev.slice(0, -1);
     });
-  }, [params, reverseEnabled, normTargetDb]);
+  }, [params, reverseEnabled, normTargetDb, channelMode]);
 
   // Global Ctrl+Z / Ctrl+Y shortcuts (disabled while typing inside prompt input)
   useEffect(() => {
@@ -603,18 +633,23 @@ export default function App() {
   }, [params, commitParamsWithUndo, mergeWithLocks]);
 
   const handleToggleReverse = useCallback(() => {
-    pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb });
+    pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb, channelMode });
     setReverseEnabled((prev) => !prev);
-  }, [params, reverseEnabled, normTargetDb, pushUndoSnapshot]);
+  }, [params, reverseEnabled, normTargetDb, channelMode, pushUndoSnapshot]);
 
   const handleSetNormDb = useCallback(
     (nextDb: NormTargetDb) => {
       if (nextDb === normTargetDb) return;
-      pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb });
+      pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb, channelMode });
       setNormTargetDb(nextDb);
     },
-    [params, reverseEnabled, normTargetDb, pushUndoSnapshot]
+    [params, reverseEnabled, normTargetDb, channelMode, pushUndoSnapshot]
   );
+
+  const handleToggleChannelMode = useCallback(() => {
+    pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb, channelMode });
+    setChannelMode((prev) => (prev === "stereo" ? "mono" : "stereo"));
+  }, [params, reverseEnabled, normTargetDb, channelMode, pushUndoSnapshot]);
 
   const applySoundTypeDefaults = (nextSound: SoundType) => {
     setSoundType(nextSound);
@@ -696,7 +731,7 @@ export default function App() {
       });
       const generatedParams = mergeWithLocks(rawGenerated, params);
 
-      pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb });
+      pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb, channelMode });
       const nextSeed = Math.floor(Math.random() * 0x7ffffffe) + 1;
       setRenderSeed(nextSeed);
       setXyPos({ x: 0.5, y: 0.5 });
@@ -712,7 +747,12 @@ export default function App() {
             generatedParams,
             nextSeed
           );
-      const post = applyPostBufferTransform(rendered.audioBuffer, reverseEnabled, normTargetDb);
+      const post = applyPostBufferTransform(
+        rendered.audioBuffer,
+        reverseEnabled,
+        normTargetDb,
+        channelMode
+      );
       audioBufferRef.current = post.audioBuffer;
       setAudioBuffer(post.audioBuffer);
       setWaveform(post.waveform);
@@ -808,7 +848,13 @@ export default function App() {
             sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
             sample.params
           );
-    triggerSingleAudition(rendered.audioBuffer);
+    const post = applyPostBufferTransform(
+      rendered.audioBuffer,
+      reverseEnabled,
+      normTargetDb,
+      channelMode
+    );
+    triggerSingleAudition(post.audioBuffer);
   };
 
   const handleDeleteSample = (id: string) => {
@@ -1181,6 +1227,47 @@ export default function App() {
                   </select>
                 </div>
               </div>
+
+              {/* Fixed-width vertical analog slide switch for Mono / Stéréo between Tonalité Sub and Durée */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={channelMode === "stereo"}
+                aria-label={
+                  channelMode === "stereo"
+                    ? "Sortie Stéréo active — cliquer pour passer en Mono"
+                    : "Sortie Mono active — cliquer pour passer en Stéréo"
+                }
+                title={
+                  channelMode === "stereo"
+                    ? "Sortie STÉRÉO (sub centré, élargissement > 180 Hz) — cliquer pour MONO"
+                    : "Sortie MONO (L=R centré) — cliquer pour STÉRÉO"
+                }
+                onClick={handleToggleChannelMode}
+                className="w-[56px] flex flex-col items-center justify-center gap-1 cursor-pointer shrink-0 select-none focus-visible:outline-2 focus-visible:outline-[#7EE8FF] focus-visible:outline-offset-2 rounded-[2px]"
+              >
+                <span className="hw-slide-switch">
+                  <span
+                    className={`hw-slide-actuator ${
+                      channelMode === "stereo" ? "hw-slide-actuator-bot" : "hw-slide-actuator-top"
+                    }`}
+                  />
+                </span>
+                <span className="w-[56px] h-[14px] flex items-center justify-center gap-1 bg-[#07090d] border border-[#2a313c] rounded-[1px] text-[8.5px] font-mono font-bold tracking-[0.04em] text-[#7EE8FF]">
+                  <span
+                    className="w-1.5 h-1.5 rounded-[1px] shrink-0"
+                    style={{
+                      backgroundColor: channelMode === "stereo" ? "#B8F5FF" : "#161d26",
+                      border: "1px solid rgba(126,232,255,0.45)",
+                      boxShadow: channelMode === "stereo" ? "0 0 5px #7EE8FF" : "none",
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span className="w-[38px] text-center">
+                    {channelMode === "stereo" ? "STÉRÉO" : "MONO"}
+                  </span>
+                </span>
+              </button>
 
               {/* Horizontal physical synth fader for Durée with inline editable numeric input */}
               <div className="hw-subpanel px-3.5 py-1.5 flex items-center gap-3">

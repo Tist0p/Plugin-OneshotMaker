@@ -1029,3 +1029,36 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       * VST3 : ./pull.sh && ./compile.sh && ./execute.sh
       * IA   : ./pull.sh && ./train_ai.sh
 ================================================================================
+
+[2026-12-19 - Etape 27]
+  - Securite pendant train_ai.sh :
+      * Aucun fichier dans model/ ni encodeConditioningVector() (conditioning[128])
+        n'a ete modifie. L'entrainement local en cours n'est pas impacte.
+  - Comprehensibilite debutant / mots "naifs" & intensifieurs (Web & C++ VST3) :
+      * localPromptEngine.ts & PromptConditioner.cpp (parsePromptToDsp uniquement) :
+        ajout de getMatchIntensity() avec frontieres de mots (evite les faux positifs) :
+        - Intensifieurs forts (~1.42x) : "tres", "beaucoup", "bien", "fort", "vraiment",
+          "carrement", "franchement", "massivement", "plus", "very", "really"...
+        - Intensifieurs extremes (~1.72x) : "hyper", "super", "mega", "ultra", "trop",
+          "enormement", "extremement", "a fond", "max", "totalement", "completement"...
+        - Attenuateurs (~0.42x - 0.58x) : "un peu", "pas trop", "legerement", "peu",
+          "a peine", "subtilement", "plutot", "moyennement", "un tout petit peu"...
+        - Negations (0x) : "pas", "sans", "zero", "aucun", "no" (exception conservee
+          pour "sans click" / "sans attaque").
+      * Nouveaux groupes de synonymes naifs/debutants :
+        gros/enorme/massif/fat, petit/fin/discret/leger, qui tape/qui cogne/qui pousse,
+        qui claque/qui pique/net/aigu, bouchon/sous l'eau/loin/sourdingue,
+        sale/crade/casse/gresille/bruit, qui tremble/qui vibre/qui dure,
+        calme/tranquille/zen/reposant/tout doux.
+  - Interrupteur vertical analogique MONO / STEREO (Web & C++ VST3) :
+      * Place directement entre Tonalite Sub (keyLockBox) et Duree (durationSlider),
+        meme style analogique encastre que l'interrupteur PRO/STYLE (largeur fixe).
+      * Audio mono-compatible dans applyPostBufferTransform (Web) et
+        applyPostTransformToBuffer (C++ VST3) :
+        - MONO : sommation pure L=R au centre.
+        - STEREO : sub < 180 Hz garde strictement centre en mono + elargissement
+          stereo doux haute-frequence (micro-delai ~6.8 ms en opposition M/S).
+      * Applique a la pre-ecoute, l'oscilloscope, l'export WAV/MP3 et le drag-and-drop.
+      * Sauvegarde dans localStorage (Web), get/setStateInformation (VST3) et Undo/Redo.
+      * Hauteur de fenetre VST3 ajustee a 1120x932 pour conserver la hauteur des faders.
+================================================================================
