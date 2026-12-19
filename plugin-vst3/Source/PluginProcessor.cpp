@@ -795,7 +795,7 @@ bool OneShotForgeAudioProcessor::recallHistoryEntry(uint64_t id)
         if (found->buffer != nullptr && found->buffer->getNumSamples() > 0)
         {
             activeBuffer = applyPostTransformToBuffer(
-                *found->buffer, reverseEnabled.load(), normTargetDb.load(), finalPeakDb, finalRmsDb);
+                *found->buffer, reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load(), finalPeakDb, finalRmsDb);
         }
         else
         {
