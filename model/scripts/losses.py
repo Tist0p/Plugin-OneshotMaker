@@ -69,7 +69,7 @@ class MultiResolutionSTFTLoss(nn.Module):
 
 
 class SubBassEnergyLoss(nn.Module):
-    """Compare le spectre basse fréquence (25–140 Hz) pour stabiliser le corps du kick."""
+    """Compare le spectre basse fréquence (25–140 Hz) uniquement sur les instruments graves (Kick/Bass/Tom)."""
 
     def __init__(self, sample_rate: int = 44100, n_fft: int = 8192) -> None:
         super().__init__()
@@ -77,11 +77,22 @@ class SubBassEnergyLoss(nn.Module):
         freqs = torch.fft.rfftfreq(n_fft, d=1.0 / sample_rate)
         self.register_buffer("sub_mask", (freqs >= 25.0) & (freqs <= 140.0), persistent=False)
 
-    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        pred: torch.Tensor,
+        target: torch.Tensor,
+        sample_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
         seg_len = min(pred.shape[-1], self.n_fft)
         p_fft = torch.abs(torch.fft.rfft(pred[:, :seg_len], n=self.n_fft))[:, self.sub_mask]
         t_fft = torch.abs(torch.fft.rfft(target[:, :seg_len], n=self.n_fft))[:, self.sub_mask]
-        return F.l1_loss(torch.log1p(p_fft), torch.log1p(t_fft))
+        per_item = F.l1_loss(torch.log1p(p_fft), torch.log1p(t_fft), reduction="none").mean(dim=-1)
+        if sample_mask is None:
+            return per_item.mean()
+        m = sample_mask.float()
+        if m.sum() < 1e-6:
+            return torch.tensor(0.0, device=pred.device)
+        return (per_item * m).sum() / m.sum().clamp_min(1e-6)
 
 
 class EnvelopeLoss(nn.Module):
@@ -98,8 +109,10 @@ class EnvelopeLoss(nn.Module):
 
 class HighFreqTiltLoss(nn.Module):
     """
-    Contrôle la brillance (> 3 kHz) pour éviter tout grésillement aigu sur le corps
-    et la queue des kicks tout en préservant les transitoires présents dans la cible.
+    Contrôle la brillance (> 3 kHz) pour tous les instruments via matching spectral log.
+    La pénalité de ratio excess_hf (contre le grésillement sur les sub/kicks) est
+    strictement limitée aux Kicks (kick_mask) pour éviter d'écraser les aigus des
+    flûtes, violons, pianos, guitares, cloches, snares et cymbales !
     """
 
     def __init__(self, sample_rate: int = 44100, cutoff_hz: float = 3000.0, n_fft: int = 4096) -> None:
@@ -109,7 +122,12 @@ class HighFreqTiltLoss(nn.Module):
         self.register_buffer("hf_mask", freqs >= cutoff_hz, persistent=False)
         self.register_buffer("lf_mask", (freqs >= 30.0) & (freqs <= 240.0), persistent=False)
 
-    def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        pred: torch.Tensor,
+        target: torch.Tensor,
+        kick_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
         seg_len = min(pred.shape[-1], self.n_fft)
         p_fft = torch.abs(torch.fft.rfft(pred[:, :seg_len], n=self.n_fft))
         t_fft = torch.abs(torch.fft.rfft(target[:, :seg_len], n=self.n_fft))
@@ -118,10 +136,17 @@ class HighFreqTiltLoss(nn.Module):
         t_hf = t_fft[:, self.hf_mask]
         hf_match = F.l1_loss(torch.log1p(p_hf), torch.log1p(t_hf))
 
-        p_ratio = p_hf.mean(dim=-1) / (p_fft[:, self.lf_mask].mean(dim=-1) + 1e-4)
-        t_ratio = t_hf.mean(dim=-1) / (t_fft[:, self.lf_mask].mean(dim=-1) + 1e-4)
-        excess_hf = torch.mean(F.relu(p_ratio - t_ratio * 1.15))
-        return hf_match + 0.5 * excess_hf
+        if kick_mask is None:
+            return hf_match
+        km = kick_mask.float()
+        if km.sum() < 1e-6:
+            return hf_match
+
+        p_ratio = p_hf.mean(dim=-1) / (p_fft[:, self.lf_mask].mean(dim=-1) + 1e-3)
+        t_ratio = t_hf.mean(dim=-1) / (t_fft[:, self.lf_mask].mean(dim=-1) + 1e-3)
+        excess_per_item = F.relu(p_ratio - t_ratio * 1.15)
+        excess_hf = (excess_per_item * km).sum() / km.sum().clamp_min(1e-6)
+        return hf_match + 0.45 * excess_hf
 
 
 def discriminator_adversarial_loss(

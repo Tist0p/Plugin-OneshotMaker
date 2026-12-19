@@ -30,6 +30,12 @@ def main() -> None:
     parser.add_argument("--duration-ms", type=int, default=380)
     parser.add_argument("--sub-hz", type=float, default=49.0)
     parser.add_argument("--out-wav", type=Path, default=Path("exported/test_preview.wav"))
+    parser.add_argument(
+        "--max-low-ratio",
+        type=float,
+        default=1.0,
+        help="Echoue si le ratio d'energie < 160 Hz depasse ce seuil (detection mode collapse kick)",
+    )
     args = parser.parse_args()
 
     text_emb: np.ndarray | None = None
@@ -72,13 +78,30 @@ def main() -> None:
     wav1_cut = wav1[:target_samples]
     wav2_cut = wav2[:target_samples]
     div_l1 = float(np.mean(np.abs(wav1_cut - wav2_cut)))
+    peak = float(np.max(np.abs(wav1_cut))) if len(wav1_cut) > 0 else 0.0
+
+    spec = np.abs(np.fft.rfft(wav1_cut))
+    freqs = np.fft.rfftfreq(len(wav1_cut), d=1.0 / 44100.0)
+    energy = spec ** 2
+    total_e = float(np.sum(energy)) + 1e-12
+    low_ratio = float(np.sum(energy[freqs < 160.0])) / total_e
+    centroid_hz = float(np.sum(freqs * spec)) / (float(np.sum(spec)) + 1e-12)
 
     args.out_wav.parent.mkdir(parents=True, exist_ok=True)
     sf.write(args.out_wav, wav1_cut, 44100, subtype="PCM_24")
     print(
-        f"Inférence Audio ONNX OK en {elapsed_ms:.1f} ms | Samples: {len(wav1_cut)} | "
+        f"Inférence Audio ONNX [{args.sound_type}] OK en {elapsed_ms:.1f} ms | "
+        f"Peak={peak:.3f} | Centroid={centroid_hz:.0f} Hz | Low<160Hz={low_ratio * 100:.1f}% | "
         f"Diversité z1/z2 (L1): {div_l1:.4f} | WAV: {args.out_wav}"
     )
+
+    if peak < 0.02:
+        raise SystemExit(f"ERREUR : sortie quasi silencieuse pour {args.sound_type} (peak={peak:.4f}).")
+    if args.max_low_ratio < 1.0 and low_ratio > args.max_low_ratio:
+        raise SystemExit(
+            f"ERREUR : mode collapse kick detecte pour {args.sound_type} "
+            f"(energie < 160 Hz = {low_ratio * 100:.1f}% > max {args.max_low_ratio * 100:.1f}%)."
+        )
 
 
 if __name__ == "__main__":

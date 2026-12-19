@@ -1503,9 +1503,40 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
     std::vector<float> mono;
     std::vector<float> rawFull;
     bool usedOnnx = false;
+    bool rejectedCollapsedOnnx = false;
 
     if (tryOnnxInference && supportsSoundType(soundType))
+    {
         usedOnnx = runOnnxInference(prompt, genre, dspParams, variationSeed, soundType, mono, rawFull);
+
+        // Runtime anti-collapse safeguard: if a multi-instrument ONNX model collapsed into
+        // silence or a sub/kick thump on a mid/high/melodic instrument, fall back cleanly to DSP.
+        if (usedOnnx && soundType != 0 && soundType != 5 && soundType != 7 && !mono.empty())
+        {
+            const double lpAlpha = 1.0 - std::exp((-2.0 * juce::MathConstants<double>::pi * 170.0) / kSampleRate);
+            double lp = 0.0;
+            double totalE = 0.0;
+            double lowE = 0.0;
+            float peak = 0.0f;
+            for (float s : mono)
+            {
+                const double ds = static_cast<double>(s);
+                lp += lpAlpha * (ds - lp);
+                totalE += ds * ds;
+                lowE += lp * lp;
+                peak = std::max(peak, std::abs(s));
+            }
+            const double lowRatio = (totalE > 1e-10) ? (lowE / totalE) : 1.0;
+            const double maxAllowedLow = (soundType == 2 || soundType == 6) ? 0.30 : 0.62;
+            if (peak < 0.018f || lowRatio > maxAllowedLow)
+            {
+                usedOnnx = false;
+                rejectedCollapsedOnnx = true;
+                mono.clear();
+                rawFull.clear();
+            }
+        }
+    }
 
     if (!usedOnnx && soundType != 0)
     {
@@ -1550,6 +1581,8 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
             case 14: statusMsg = "Synthèse DSP locale Accordeon"; break;
             default: statusMsg = "Synthèse DSP locale Kick"; break;
         }
+        if (rejectedCollapsedOnnx)
+            statusMsg += " (repli auto : ONNX hors profil)";
     }
 
     return buildStereoResult(mono, usedOnnx, statusMsg, std::move(rawFull));

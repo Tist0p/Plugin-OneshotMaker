@@ -1062,3 +1062,47 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       * Sauvegarde dans localStorage (Web), get/setStateInformation (VST3) et Undo/Redo.
       * Hauteur de fenetre VST3 ajustee a 1120x932 pour conserver la hauteur des faders.
 ================================================================================
+
+[2026-12-19 - Etape 28]
+  - Incident signale : dernier entrainement train_ai.sh effondre (tous les sons
+    ressemblaient plus ou moins a des kicks).
+  - Causes racines identifiees :
+      1. Pertes dediees Kick appliquees a tous les instruments (losses.py) :
+         SubBassEnergyLoss (25-140 Hz) et HighFreqTiltLoss (ratio HF/LF avec
+         denominateur fragile +1e-4) ecrasaient les aigus et gonflaient le sub
+         des instruments non-kick.
+      2. L1 temporelle trop forte (moyennage de phase des hautes frequences),
+         reprise a chaud depuis un ancien checkpoint Kick-only pour 15 epoques
+         avec --feedback-oversample 6 sans equilibrage par instrument.
+      3. Aucune verification anti-effondrement avant ecrasement de
+         ~/Documents/OneShotForge/models/ et aucun garde-fou runtime C++.
+  - Correctifs appliques :
+      1. model/scripts/losses.py :
+         - SubBassEnergyLoss restreinte aux instruments graves (0=kick, 5=bass, 7=tom).
+         - HighFreqTiltLoss garde hf_match log-spectral pour tous, restreint
+           excess_hf au masque kick et stabilise le denominateur (+1e-3).
+      2. model/scripts/train_kick_model.py :
+         - OneShotKickDataset retourne aussi sound_type_id.
+         - WeightedRandomSampler en mode multi-instruments (equilibrage des 13 sons).
+         - Garde-fou --init-ckpt : refuse de reprendre un checkpoint Kick-only /
+           sous-ensemble pour un entrainement multi-instruments (depart a zero).
+         - Ponderation des pertes par famille (L1 faible 0.08, Sub=0, MR-STFT=2.1,
+           Envelope=0.85, hf_match=0.80 pour mid/high/melodiques).
+      3. model/scripts/verify_onnx.py :
+         - Flag --max-low-ratio + calcul peak / centroid_hz / low_ratio (< 160 Hz)
+           et echec explicite (SystemExit) si silence ou effondrement grave.
+      4. train_ai.sh :
+         - --feedback-oversample 6 -> 2, --epochs 35 --warmup-epochs 8.
+         - Controles --max-low-ratio sur snare (0.55), hihat (0.25), bell (0.55),
+           flute (0.55), piano (0.60), guitar (0.60).
+         - Sauvegarde prealable dans ~/Documents/OneShotForge/models_backup/.
+      5. plugin-vst3/Source/OnnxAudioEngine.cpp :
+         - Garde-fou runtime dans renderFromDspParams() pour tout soundType hors
+           0, 5, 7 : filtre passe-bas 1 pole 170 Hz, repli automatique vers la
+           synthese DSP calibree si peak < 0.018 ou lowRatio > seuil (0.30 pour
+           hihat/openhat, 0.62 pour snare et melodiques), mention "(repli auto :
+           ONNX hors profil)".
+  - Verification : py_compile OK, bash -n train_ai.sh OK.
+  - Note utilisateur : supprimer l'ancien model/checkpoints/kick_gen.pt effondre
+    avant de relancer ./train_ai.sh.
+================================================================================

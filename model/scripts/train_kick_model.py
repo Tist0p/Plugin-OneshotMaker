@@ -17,7 +17,7 @@ import numpy as np
 import soundfile as sf
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 
 from discriminators import MultiPeriodDiscriminator, MultiScaleDiscriminator
 from losses import (
@@ -101,7 +101,7 @@ class OneShotKickDataset(Dataset):
             waveform = torch.cat([waveform, pad], dim=0)
         return waveform[:52920]
 
-    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         item = self.items[idx]
         waveform = self._load_wav_52920(item["file"])
 
@@ -114,6 +114,7 @@ class OneShotKickDataset(Dataset):
             waveform = torch.clamp(waveform, -1.0, 1.0)
 
         sample_weight = float(item.get("sample_weight", 1.0))
+        sound_type_id = parse_sound_type_id(item.get("sound_type", 0))
         neg_file = item.get("negative_file")
         if neg_file and Path(neg_file).is_file():
             neg_wav = self._load_wav_52920(str(neg_file))
@@ -128,6 +129,7 @@ class OneShotKickDataset(Dataset):
             torch.tensor(sample_weight, dtype=torch.float32),
             neg_wav,
             torch.tensor(has_neg, dtype=torch.float32),
+            torch.tensor(sound_type_id, dtype=torch.long),
         )
 
 
@@ -412,7 +414,16 @@ def main() -> None:
         sound_type_counts[st_id] = sound_type_counts.get(st_id, 0) + 1
     supported_sound_types = sorted(sound_type_counts.keys())
     print(f"Instruments chargés (sound_type -> nb): {sound_type_counts}")
-    loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=False)
+    if len(supported_sound_types) > 1:
+        item_weights = [
+            1.0 / max(1, sound_type_counts[parse_sound_type_id(it.get("sound_type", 0))])
+            for it in dataset.items
+        ]
+        sampler = WeightedRandomSampler(item_weights, num_samples=len(dataset), replacement=True)
+        loader = DataLoader(dataset, batch_size=args.batch_size, sampler=sampler, drop_last=False)
+        print("Echantillonnage equilibre par instrument active (WeightedRandomSampler).")
+    else:
+        loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=False)
 
     effective_arch = args.arch
     ckpt_state: dict | None = None
@@ -421,14 +432,29 @@ def main() -> None:
     if args.init_ckpt is not None and args.init_ckpt.exists():
         ckpt_payload = torch.load(args.init_ckpt, map_location=device)
         if isinstance(ckpt_payload, dict) and "state_dict" in ckpt_payload:
-            ckpt_state = ckpt_payload["state_dict"]
-            model_cfg = ckpt_payload.get("model_cfg", {}) or {}
-            if ckpt_payload.get("arch") == "compact":
-                effective_arch = "compact"
+            cand_state = ckpt_payload["state_dict"]
+            cand_cfg = ckpt_payload.get("model_cfg", {}) or {}
+            ckpt_types = sorted({int(t) for t in cand_cfg.get("supported_sound_types", [0])})
+            if len(supported_sound_types) > 1 and not set(supported_sound_types).issubset(set(ckpt_types)):
+                print(
+                    f"[Securite] Checkpoint {args.init_ckpt} entraine seulement sur {ckpt_types} "
+                    f"!= {supported_sound_types} : entrainement a neuf pour eviter le mode collapse Kick !"
+                )
+            else:
+                ckpt_state = cand_state
+                model_cfg = cand_cfg
+                if ckpt_payload.get("arch") == "compact":
+                    effective_arch = "compact"
         else:
-            ckpt_state = ckpt_payload
-            if isinstance(ckpt_state, dict) and "proj.0.weight" in ckpt_state:
-                effective_arch = "compact"
+            if len(supported_sound_types) > 1:
+                print(
+                    f"[Securite] Checkpoint legacy Kick-only ignore pour l'entrainement multi-instruments "
+                    f"{supported_sound_types} : entrainement a neuf !"
+                )
+            else:
+                ckpt_state = ckpt_payload
+                if isinstance(ckpt_state, dict) and "proj.0.weight" in ckpt_state:
+                    effective_arch = "compact"
 
     if effective_arch == "compact":
         gen: nn.Module = CompactKickGenerator().to(device)
@@ -459,21 +485,24 @@ def main() -> None:
         for epoch in range(1, args.epochs + 1):
             gen.train()
             total_loss = 0.0
-            for wav, cond, sample_weight, neg_wav, has_neg in loader:
+            for wav, cond, sample_weight, neg_wav, has_neg, st_ids in loader:
                 wav, cond = wav.to(device), cond.to(device)
                 sample_weight = sample_weight.to(device)
                 neg_wav, has_neg = neg_wav.to(device), has_neg.to(device)
+                st_ids = st_ids.to(device)
                 z = torch.randn(wav.size(0), 64, device=device)
                 pred = gen(z, cond)
 
                 pos_mask = sample_weight > 0.0
                 loss = torch.tensor(0.0, device=device)
                 if torch.any(pos_mask):
-                    p_pos, w_pos, wt_pos = pred[pos_mask], wav[pos_mask], sample_weight[pos_mask]
+                    p_pos, w_pos, wt_pos, st_pos = pred[pos_mask], wav[pos_mask], sample_weight[pos_mask], st_ids[pos_mask]
+                    low_end_mask = (st_pos == 0) | (st_pos == 5) | (st_pos == 7)
+                    l1_w = torch.where(low_end_mask, wt_pos * 0.55, wt_pos * 0.08)
                     loss = (
-                        weighted_l1_loss(p_pos, w_pos, wt_pos)
-                        + 0.65 * stft_loss(p_pos, w_pos)
-                        + 0.25 * sub_loss(p_pos, w_pos)
+                        weighted_l1_loss(p_pos, w_pos, l1_w)
+                        + 1.6 * stft_loss(p_pos, w_pos)
+                        + 0.35 * sub_loss(p_pos, w_pos, sample_mask=low_end_mask)
                     )
                 neg_mask = sample_weight < 0.0
                 if torch.any(neg_mask):
@@ -513,10 +542,11 @@ def main() -> None:
         in_warmup = epoch <= args.warmup_epochs
 
         g_acc, d_acc, recon_acc = 0.0, 0.0, 0.0
-        for wav, cond, sample_weight, neg_wav, has_neg in loader:
+        for wav, cond, sample_weight, neg_wav, has_neg, st_ids in loader:
             wav, cond = wav.to(device), cond.to(device)
             sample_weight = sample_weight.to(device)
             neg_wav, has_neg = neg_wav.to(device), has_neg.to(device)
+            st_ids = st_ids.to(device)
             bsz = wav.size(0)
             z1 = torch.randn(bsz, 64, device=device)
 
@@ -570,15 +600,20 @@ def main() -> None:
                 p_pos = pred1[pos_mask]
                 w_pos = wav[pos_mask]
                 wt_pos = sample_weight[pos_mask]
+                st_pos = st_ids[pos_mask]
+                kick_mask = st_pos == 0
+                low_end_mask = (st_pos == 0) | (st_pos == 5) | (st_pos == 7)
+                # Raw time-domain L1 kept light on melodic/cymbal sounds so high frequencies aren't averaged out
+                l1_weights = torch.where(low_end_mask, wt_pos * 0.65, wt_pos * 0.08)
                 mean_w = wt_pos.mean().clamp(0.35, 1.6)
                 loss_recon = (
-                    2.5 * weighted_l1_loss(p_pos, w_pos, wt_pos)
+                    weighted_l1_loss(p_pos, w_pos, l1_weights)
                     + mean_w
                     * (
-                        1.0 * stft_loss(p_pos, w_pos)
-                        + 0.55 * sub_loss(p_pos, w_pos)
-                        + 0.65 * env_loss(p_pos, w_pos)
-                        + 0.80 * hf_tilt_loss(p_pos, w_pos)
+                        2.1 * stft_loss(p_pos, w_pos)
+                        + 0.50 * sub_loss(p_pos, w_pos, sample_mask=low_end_mask)
+                        + 0.85 * env_loss(p_pos, w_pos)
+                        + 0.80 * hf_tilt_loss(p_pos, w_pos, kick_mask=kick_mask)
                     )
                 )
 
