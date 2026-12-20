@@ -4,16 +4,18 @@ export type DrumSoundType = "kick" | "snare" | "hihat" | "openhat" | "tom";
 export type BassSoundType = "bass";
 export type StringSoundType = "harp" | "violin" | "guitar";
 export type WindSoundType = "flute" | "accordion" | "trumpet";
-export type KeysSoundType = "piano" | "bell";
+export type KeysSoundType = "piano" | "bell" | "pluck";
+export type SynthSoundType = "synth_lead" | "synth_pad" | "synth_stab" | "synth_acid" | "synth_brass";
+export type VocalSoundType = "vocal_en" | "vocal_fr";
 export type VfxSoundType = "riser" | "noise_texture";
 export type MelodicSoundType =
   | BassSoundType
   | StringSoundType
   | WindSoundType
   | KeysSoundType
-  | VfxSoundType
-  | "synth"
-  | "vocal";
+  | SynthSoundType
+  | VocalSoundType
+  | VfxSoundType;
 export type SoundType = DrumSoundType | MelodicSoundType;
 
 export type TailShape = "tight" | "round" | "boomy" | "gated";
@@ -63,6 +65,7 @@ export interface GeneratedSample {
   id: string;
   createdAt: number;
   prompt: string;
+  vocalText?: string;
   genre: string;
   category: PluginCategory;
   soundType: SoundType;

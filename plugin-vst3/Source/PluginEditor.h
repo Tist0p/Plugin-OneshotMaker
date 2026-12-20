@@ -895,6 +895,7 @@ private:
     void updateDspControlLabels();
     void refreshPostTransformButtons();
     void applyDefaultDurationForSound(int soundType);
+    void clearPromptsForInstrumentSwitch();
     void applyRandomPrompt();
     void refreshOscilloscope();
     void refreshHistoryComboBox();
@@ -921,6 +922,7 @@ private:
     VerticalModeToggleButton uiModeToggle;
     juce::Label brandLabel;
     std::array<juce::TextButton, 8> categoryTabButtons;
+    juce::Label soundTypeLabel { {}, "SON" };
     juce::ComboBox soundTypeBox;
     juce::ComboBox genreBox;
     juce::ComboBox keyLockBox;
@@ -932,7 +934,10 @@ private:
     juce::Label v0NoticeLabel;
 
     // Prompt, Random & ONNX Controls
+    juce::Label promptLabel { {}, "DESCRIPTION DE LA VOIX" };
     juce::TextEditor promptEditor;
+    juce::Label vocalTextLabel { {}, "TEXTE A PRONONCER" };
+    juce::TextEditor vocalTextEditor;
     juce::TextButton generateButton { "Generer le One-Shot" };
     juce::TextButton randomPromptButton { "Random" };
     juce::TextButton loadOnnxButton { "Charger .onnx" };

@@ -1,4 +1,5 @@
 import type { KickDspParams, SoundType } from "../types/plugin";
+import { synthesizeVocalSpeech } from "./vocalEngine";
 
 const SAMPLE_RATE = 44100;
 
@@ -10,17 +11,47 @@ export interface RenderedKickResult {
   durationSec: number;
 }
 
-/** Local procedural one-shot renderer for non-kick drums, V2 instruments, Trumpet, and VFX. */
+/** Local procedural one-shot renderer for drums, instruments, V3 synths, Vocals, and VFX. */
 export async function renderPercussionOneShot(
-  type: Exclude<SoundType, "kick" | "synth" | "vocal">,
+  type: Exclude<SoundType, "kick">,
   params: KickDspParams,
   variationSeed = 0,
-  prompt = ""
+  prompt = "",
+  vocalText = ""
 ): Promise<RenderedKickResult> {
   const isVfx = type === "riser" || type === "noise_texture";
-  const maxDurSec = isVfx ? 3.6 : 1.25;
-  const maxBodySec = isVfx ? 3.2 : 1.15;
+  const isVocal = type === "vocal_en" || type === "vocal_fr";
+  const isExtended = isVfx || isVocal || type === "synth_pad";
+  const maxDurSec = isExtended ? 3.6 : 1.25;
+  const maxBodySec = isExtended ? 3.2 : 1.15;
   const durationSec = Math.max(0.15, Math.min(maxDurSec, params.durationMs / 1000));
+
+  if (isVocal) {
+    const lang = type === "vocal_fr" ? "fr" : "en";
+    const mono = synthesizeVocalSpeech(lang, prompt, vocalText, params, SAMPLE_RATE, variationSeed, durationSec);
+    const outBuf = new AudioBuffer({ length: mono.length, numberOfChannels: 2, sampleRate: SAMPLE_RATE });
+    const left = outBuf.getChannelData(0);
+    const right = outBuf.getChannelData(1);
+    let squares = 0;
+    let finalPeak = 0;
+    for (let i = 0; i < mono.length; i++) {
+      const s = mono[i];
+      left[i] = s;
+      right[i] = s;
+      const a = Math.abs(s);
+      if (a > finalPeak) finalPeak = a;
+      squares += s * s;
+    }
+    const rms = Math.sqrt(squares / Math.max(1, mono.length));
+    return {
+      audioBuffer: outBuf,
+      waveform: downsampleWaveform(left, 160),
+      peakDb: finalPeak > 0 ? Number((20 * Math.log10(finalPeak)).toFixed(1)) : -60,
+      rmsDb: rms > 0 ? Number((20 * Math.log10(rms)).toFixed(1)) : -60,
+      durationSec: mono.length / SAMPLE_RATE,
+    };
+  }
+
   const length = Math.floor(durationSec * SAMPLE_RATE);
 
   let seed =
@@ -381,6 +412,7 @@ export async function renderPercussionOneShot(
     bassSrc.start(0);
   } else if (
     type === "bell" ||
+    type === "pluck" ||
     type === "flute" ||
     type === "harp" ||
     type === "violin" ||
@@ -388,20 +420,27 @@ export async function renderPercussionOneShot(
     type === "guitar" ||
     type === "accordion" ||
     type === "trumpet" ||
+    type === "synth_lead" ||
+    type === "synth_pad" ||
+    type === "synth_stab" ||
+    type === "synth_acid" ||
+    type === "synth_brass" ||
     type === "riser" ||
     type === "noise_texture"
   ) {
-    // V.2/V.3 physical models: Bell, Flûte, Harpe, Violon, Piano, Guitare, Accordéon, Trompette, Riser, Noise/Texture
+    // Physical & V3 Synth models: Bell, Pluck, Flûte, Harpe, Violon, Piano, Guitare, Accordéon, Trompette, Synth V3, VFX
     const rawTone = new Float32Array(length);
     const rootSub = Math.max(32.7, Math.min(65.41, params.endFreqHz));
     const octScale =
-      type === "guitar"
+      type === "synth_acid"
+        ? 2.0
+        : type === "guitar" || type === "synth_brass"
         ? 3.0
-        : type === "piano" || type === "accordion" || type === "riser"
+        : type === "piano" || type === "accordion" || type === "riser" || type === "synth_pad" || type === "synth_stab"
         ? 4.0
-        : type === "harp" || type === "trumpet"
+        : type === "harp" || type === "trumpet" || type === "pluck"
         ? 5.0
-        : type === "violin"
+        : type === "violin" || type === "synth_lead"
         ? 6.0
         : 8.0; // bell, flute, noise_texture
     const f0 = rootSub * octScale * (1 + 0.002 * vA);
@@ -1011,6 +1050,218 @@ export async function renderPercussionOneShot(
         const rel = u > releaseStart ? Math.cos(((u - releaseStart) / Math.max(0.01, 1 - releaseStart)) * (Math.PI / 2)) : 1;
         const swell = 0.90 + 0.10 * Math.sin(2 * Math.PI * (0.35 + vA * 0.1) * t);
         rawTone[i] = mixed * atk * Math.max(0, rel) * swell;
+      }
+    } else if (type === "pluck") {
+      // Keys Pluck: snappy modern keyboard pluck (saw-tri hybrid + FM tine click + resonant LP decay)
+      let p1 = 0, p2 = 0, pFm = 0;
+      let lp1 = 0, lp2 = 0;
+      const pluckTau = Math.max(0.032, Math.min(0.26, bodySec * 0.42));
+      const det = 1.004 + harmLevel * 0.004;
+      const baseCut = Math.max(240, Math.min(2600, params.lowpassCutoffHz * 0.28));
+      const envCut = Math.max(baseCut, Math.min(11000, params.lowpassCutoffHz * (0.85 + clickGain * 0.5)));
+      const qRes = Math.min(0.55, 0.14 + (params.punchBoostDb / 9) * 0.28);
+
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        p1 += f0 / SAMPLE_RATE;
+        p2 += (f0 * det) / SAMPLE_RATE;
+        if (p1 >= 1) p1 -= 1;
+        if (p2 >= 1) p2 -= 1;
+        pFm += (2 * Math.PI * f0 * 3.0) / SAMPLE_RATE;
+
+        const saw1 = 2 * p1 - 1;
+        const tri2 = 4 * Math.abs(p2 - 0.5) - 1;
+        const tine = Math.sin(2 * Math.PI * p1 + Math.sin(pFm) * (1.2 + clickGain * 1.4)) * Math.exp(-t / 0.024);
+        const osc = saw1 * 0.52 + tri2 * 0.36 + tine * (0.28 + clickGain * 0.35);
+
+        const filtEnv = Math.exp(-t / Math.max(0.018, pluckTau * 0.58));
+        const fc = baseCut + (envCut - baseCut) * filtEnv;
+        const f = Math.min(0.62, (2 * Math.PI * fc) / SAMPLE_RATE);
+        const fb = qRes * 3.0 * (lp1 - lp2);
+        lp1 += f * (osc - lp1 + fb);
+        lp2 += f * (lp1 - lp2);
+
+        const atk = t < 0.0018 ? t / 0.0018 : 1;
+        const env = params.tailShape === "gated" ? shapeEnv(t, bodySec * 0.72) : shapeEnv(t, pluckTau * 1.45);
+        rawTone[i] = (lp2 * 0.85 + tine * 0.18) * atk * env;
+      }
+    } else if (type === "synth_lead") {
+      // Synth Lead: detuned dual saw/pulse + sub sine + expressive pitch glide/vibrato + resonant LP
+      let p1 = 0, p2 = 0, pSub = 0;
+      let lp1 = 0, lp2 = 0;
+      const detune = 0.0065 + harmLevel * 0.009;
+      const vibHz = 5.4 + 0.5 * vA;
+      const scoop = 1.0 - 0.03 * Math.min(1, clickGain + 0.2);
+      const glideSec = Math.max(0.012, Math.min(0.09, params.pitchDecayMs / 1000));
+      const baseCut = Math.max(420, Math.min(5800, params.lowpassCutoffHz * 0.52));
+      const peakCut = Math.max(baseCut, Math.min(11500, params.lowpassCutoffHz * 1.15));
+      const reso = Math.min(0.62, 0.16 + (params.punchBoostDb / 9) * 0.36);
+
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        const glide = 1 + (scoop - 1) * Math.exp(-t / glideSec);
+        const vibEnv = t > vibratoDelaySec ? Math.min(1, (t - vibratoDelaySec) / 0.18) : 0;
+        const vib = 1 + vibEnv * (0.0045 + harmLevel * 0.0055) * Math.sin(2 * Math.PI * vibHz * t);
+        const hz = f0 * glide * vib;
+
+        p1 += (hz * (1 - detune)) / SAMPLE_RATE;
+        p2 += (hz * (1 + detune)) / SAMPLE_RATE;
+        pSub += (hz * 0.5) / SAMPLE_RATE;
+        if (p1 >= 1) p1 -= 1;
+        if (p2 >= 1) p2 -= 1;
+        if (pSub >= 1) pSub -= 1;
+
+        const saw1 = 2 * p1 - 1;
+        const pulse2 = p2 < (0.34 + 0.16 * Math.sin(2 * Math.PI * 1.8 * t)) ? 0.85 : -0.85;
+        const sub = Math.sin(2 * Math.PI * pSub);
+        const osc = saw1 * 0.46 + pulse2 * 0.34 + sub * (0.24 + harmLevel * 0.22);
+
+        const filtEnv = Math.exp(-t / Math.max(0.06, bodySec * 0.55));
+        const fc = baseCut + (peakCut - baseCut) * (0.35 + 0.65 * filtEnv);
+        const f = Math.min(0.65, (2 * Math.PI * fc) / SAMPLE_RATE);
+        const fb = reso * 2.8 * (lp1 - lp2);
+        lp1 += f * (osc - lp1 + fb);
+        lp2 += f * (lp1 - lp2);
+
+        const atk = t < 0.008 ? t / 0.008 : 1;
+        const env = params.tailShape === "gated" ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.38);
+        rawTone[i] = Math.tanh(lp2 * (1.05 + drive * 0.85)) * atk * env;
+      }
+    } else if (type === "synth_pad") {
+      // Synth Pad: 5-voice lush detuned supersaw/tri chorus + slow breathing attack + long sustain plateau
+      const totalDur = Math.max(0.32, durationSec);
+      const attackSec = Math.min(0.38, Math.max(0.05, totalDur * (0.14 + (1 - clickGain) * 0.12)));
+      const releaseStart = params.tailShape === "tight" ? 0.64 : params.tailShape === "gated" ? 0.88 : 0.78;
+      const ratios = [0.5, 1.0, 1.006, 1.498, 2.004];
+      const detunes = [-0.011, -0.004, 0.005, 0.009, -0.007];
+      const phases = new Float64Array(ratios.length);
+      let lp1 = 0, lp2 = 0;
+
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        const u = Math.min(1, t / totalDur);
+        let sum = 0;
+        for (let k = 0; k < ratios.length; k++) {
+          const drift = 1 + detunes[k] * (0.7 + harmLevel * 0.9) + 0.0022 * Math.sin(2 * Math.PI * (0.31 + k * 0.13) * t + k * 1.7 + vA);
+          phases[k] += (f0 * 0.5 * ratios[k] * drift) / SAMPLE_RATE;
+          if (phases[k] >= 1) phases[k] -= 1;
+          const saw = 2 * phases[k] - 1;
+          const tri = 4 * Math.abs(phases[k] - 0.5) - 1;
+          const weight = k === 0 ? 0.65 : k === 3 ? 0.55 : 0.82;
+          sum += (saw * 0.55 + tri * 0.45) * weight;
+        }
+        sum /= ratios.length;
+
+        const lfo = 0.5 + 0.5 * Math.sin(2 * Math.PI * (0.45 + (params.pitchDecayMs / 160) * 1.2) * t + vB * 3.14);
+        const fc = Math.max(260, Math.min(7200, params.lowpassCutoffHz * (0.28 + 0.48 * lfo)));
+        const f = Math.min(0.55, (2 * Math.PI * fc) / SAMPLE_RATE);
+        lp1 += f * (sum - lp1);
+        lp2 += f * (lp1 - lp2);
+
+        const atk = t < attackSec ? 0.5 - 0.5 * Math.cos((Math.PI * t) / attackSec) : 1;
+        const rel = u > releaseStart ? Math.cos(((u - releaseStart) / Math.max(0.01, 1 - releaseStart)) * (Math.PI / 2)) : 1;
+        rawTone[i] = lp2 * 1.45 * atk * Math.max(0, rel);
+      }
+    } else if (type === "synth_stab") {
+      // Synth Stab: punchy minor/major chord stab with snappy resonant filter bite
+      const isMinor = (Math.abs(Math.round(vA * 100)) + (variationSeed >>> 0)) % 2 === 0;
+      const chord = isMinor ? [1.0, 1.1892, 1.4983, 1.7818] : [1.0, 1.2599, 1.4983, 1.8877];
+      const phasesA = new Float64Array(chord.length);
+      const phasesB = new Float64Array(chord.length);
+      let lp1 = 0, lp2 = 0;
+      const stabTau = Math.max(0.045, Math.min(0.32, bodySec * 0.48));
+      const baseCut = Math.max(260, Math.min(2800, params.lowpassCutoffHz * 0.28));
+      const peakCut = Math.max(baseCut, Math.min(11500, params.lowpassCutoffHz * 1.08));
+      const reso = Math.min(0.6, 0.2 + (params.punchBoostDb / 9) * 0.34);
+
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        let sum = 0;
+        for (let k = 0; k < chord.length; k++) {
+          const hz = f0 * 0.5 * chord[k];
+          phasesA[k] += hz / SAMPLE_RATE;
+          phasesB[k] += (hz * (1.005 + harmLevel * 0.005)) / SAMPLE_RATE;
+          if (phasesA[k] >= 1) phasesA[k] -= 1;
+          if (phasesB[k] >= 1) phasesB[k] -= 1;
+          sum += (2 * phasesA[k] - 1) * 0.5 + (2 * phasesB[k] - 1) * 0.5;
+        }
+        sum /= chord.length;
+
+        const filtEnv = Math.exp(-t / Math.max(0.025, stabTau * 0.55));
+        const fc = baseCut + (peakCut - baseCut) * filtEnv;
+        const f = Math.min(0.64, (2 * Math.PI * fc) / SAMPLE_RATE);
+        const fb = reso * 2.9 * (lp1 - lp2);
+        lp1 += f * (sum - lp1 + fb);
+        lp2 += f * (lp1 - lp2);
+
+        const atk = t < 0.003 ? t / 0.003 : 1;
+        const env = params.tailShape === "gated" ? shapeEnv(t, bodySec * 0.65) : shapeEnv(t, stabTau * 1.25);
+        rawTone[i] = Math.tanh(lp2 * (1.15 + drive * 1.1)) * atk * env;
+      }
+    } else if (type === "synth_acid") {
+      // Synth Acid 303: squelchy diode-ladder resonant sweep + accent & drive
+      let phase = 0;
+      let lp1 = 0, lp2 = 0, lp3 = 0;
+      const useSquare = harmLevel > 0.68 || Math.abs(vB) > 0.65;
+      const accentTau = Math.max(0.032, Math.min(0.28, bodySec * 0.36));
+      const baseCut = Math.max(95, Math.min(1800, params.lowpassCutoffHz * 0.16));
+      const peakCut = Math.max(baseCut, Math.min(9800, baseCut + (0.45 + clickGain * 0.75) * 6200));
+      const reso = Math.min(0.92, 0.56 + (params.punchBoostDb / 9) * 0.32);
+
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        const slide = 1 + 0.14 * Math.exp(-t / Math.max(0.012, params.pitchDecayMs / 1000));
+        phase += (f0 * slide) / SAMPLE_RATE;
+        if (phase >= 1) phase -= 1;
+
+        const saw = 2 * phase - 1;
+        const sq = phase < 0.5 ? 0.85 : -0.85;
+        const osc = useSquare ? sq * 0.62 + saw * 0.38 : saw;
+
+        const fEnv = Math.exp(-t / accentTau);
+        const fc = baseCut + (peakCut - baseCut) * fEnv * fEnv;
+        const f = Math.min(0.68, (2 * Math.PI * fc) / SAMPLE_RATE);
+        const fb = reso * 3.85 * Math.tanh(lp3 * 1.15);
+        lp1 += f * (osc - lp1 - fb);
+        lp2 += f * (lp1 - lp2);
+        lp3 += f * (lp2 - lp3);
+
+        const atk = t < 0.0025 ? t / 0.0025 : 1;
+        const env = params.tailShape === "gated" ? shapeEnv(t, bodySec * 0.82) : shapeEnv(t, bodySec * 0.96);
+        rawTone[i] = Math.tanh(lp3 * (1.55 + drive * 2.1)) * atk * env;
+      }
+    } else if (type === "synth_brass") {
+      // Synth Brass: detuned analog saw ensemble + classic brass filter bloom + subtle pitch scoop
+      const phases = new Float64Array(4);
+      const detunes = [-0.009, -0.003, 0.003, 0.0095];
+      let lp1 = 0, lp2 = 0;
+      const scoopSec = Math.max(0.018, Math.min(0.065, params.pitchDecayMs / 1000));
+      const bloomSec = Math.max(0.032, Math.min(0.16, 0.045 + (1 - clickGain) * 0.095));
+      const baseCut = Math.max(240, Math.min(1800, params.lowpassCutoffHz * 0.2));
+      const peakCut = Math.max(baseCut, Math.min(9200, params.lowpassCutoffHz * 0.92));
+
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        const scoop = 1 - 0.022 * Math.exp(-t / scoopSec);
+        let sum = 0;
+        for (let k = 0; k < 4; k++) {
+          const hz = f0 * scoop * (1 + detunes[k] * (0.7 + harmLevel * 0.8));
+          phases[k] += hz / SAMPLE_RATE;
+          if (phases[k] >= 1) phases[k] -= 1;
+          sum += 2 * phases[k] - 1;
+        }
+        sum *= 0.25;
+
+        const bloom = (1 - Math.exp(-t / bloomSec)) * Math.exp(-t / Math.max(0.28, bodySec * 1.15));
+        const fc = baseCut + (peakCut - baseCut) * bloom;
+        const f = Math.min(0.62, (2 * Math.PI * fc) / SAMPLE_RATE);
+        const fb = 0.72 * (lp1 - lp2);
+        lp1 += f * (sum - lp1 + fb);
+        lp2 += f * (lp1 - lp2);
+
+        const atk = t < 0.018 ? 0.5 - 0.5 * Math.cos((Math.PI * t) / 0.018) : 1;
+        const env = params.tailShape === "gated" ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.35);
+        rawTone[i] = Math.tanh(lp2 * (1.2 + drive * 0.95)) * atk * env;
       }
     }
 

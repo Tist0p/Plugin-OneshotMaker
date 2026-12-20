@@ -69,6 +69,8 @@ target_sources(OneShotForge
         Source/WaveformComponent.h
         Source/OnnxAudioEngine.cpp
         Source/OnnxAudioEngine.h
+        Source/VocalSynth.cpp
+        Source/VocalSynth.h
         Source/PromptConditioner.cpp
         Source/PromptConditioner.h
         Source/SampleHistory.cpp
@@ -115,6 +117,8 @@ target_sources(OneShotForgeTests
         Tests/EngineTests.cpp
         Source/OnnxAudioEngine.cpp
         Source/OnnxAudioEngine.h
+        Source/VocalSynth.cpp
+        Source/VocalSynth.h
         Source/PromptConditioner.cpp
         Source/PromptConditioner.h
         Source/SampleHistory.cpp

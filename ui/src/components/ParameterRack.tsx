@@ -210,6 +210,62 @@ function getStyleLabels(soundType: SoundType): Record<keyof KickDspParams, strin
       lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
     };
   }
+  if (soundType === "pluck") {
+    return {
+      startFreqHz: "Attaque", endFreqHz: "Note", pitchDecayMs: "Snap", bodyDecayMs: "Chute",
+      transientClickGain: "Tine", transientToneHz: "Timbre", driveAmount: "Grain",
+      subHarmonicBoost: "Detune", lowpassCutoffHz: "Filtre", punchBoostDb: "Résonance",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "synth_lead") {
+    return {
+      startFreqHz: "Scoop", endFreqHz: "Note", pitchDecayMs: "Vibrato", bodyDecayMs: "Tenue",
+      transientClickGain: "Morsure", transientToneHz: "Présence", driveAmount: "Drive",
+      subHarmonicBoost: "Unison", lowpassCutoffHz: "Filtre", punchBoostDb: "Résonance",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "synth_pad") {
+    return {
+      startFreqHz: "Ouverture", endFreqHz: "Note", pitchDecayMs: "LFO", bodyDecayMs: "Tenue",
+      transientClickGain: "Attaque", transientToneHz: "Air", driveAmount: "Chaleur",
+      subHarmonicBoost: "Chorus", lowpassCutoffHz: "Filtre", punchBoostDb: "Densité",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "synth_stab") {
+    return {
+      startFreqHz: "Impact", endFreqHz: "Accord", pitchDecayMs: "Snap", bodyDecayMs: "Chute",
+      transientClickGain: "Bite", transientToneHz: "Timbre", driveAmount: "Drive",
+      subHarmonicBoost: "Detune", lowpassCutoffHz: "Filtre", punchBoostDb: "Résonance",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "synth_acid") {
+    return {
+      startFreqHz: "Accent", endFreqHz: "Note", pitchDecayMs: "Slide", bodyDecayMs: "Env",
+      transientClickGain: "Squelch", transientToneHz: "Sweep", driveAmount: "Overdrive",
+      subHarmonicBoost: "Square", lowpassCutoffHz: "Cutoff", punchBoostDb: "Résonance",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "synth_brass") {
+    return {
+      startFreqHz: "Scoop", endFreqHz: "Note", pitchDecayMs: "Bloom", bodyDecayMs: "Tenue",
+      transientClickGain: "Attaque", transientToneHz: "Cuivre", driveAmount: "Chaleur",
+      subHarmonicBoost: "Detune", lowpassCutoffHz: "Filtre", punchBoostDb: "Résonance",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
+  if (soundType === "vocal_en" || soundType === "vocal_fr") {
+    return {
+      startFreqHz: "Intonation", endFreqHz: "Hauteur", pitchDecayMs: "Prosodie", bodyDecayMs: "Débit",
+      transientClickGain: "Souffle", transientToneHz: "Articul.", driveAmount: "Grain",
+      subHarmonicBoost: "Poitrine", lowpassCutoffHz: "Clarté", punchBoostDb: "Présence",
+      lockedKeyId: "", tailShape: "", suggestedFilename: "", soundDesignNotes: "", durationMs: "",
+    };
+  }
   return {
     startFreqHz: "Attaque", endFreqHz: "Sub", pitchDecayMs: "Chute", bodyDecayMs: "Tenue",
     transientClickGain: "Clac", transientToneHz: "Grain", driveAmount: "Chaleur",

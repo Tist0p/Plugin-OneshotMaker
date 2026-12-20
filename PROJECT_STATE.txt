@@ -1241,3 +1241,30 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
     grep anti-slop et references C++ propres.
   - Recompilation locale VST3 : ./pull.sh && ./compile.sh (ou GitHub Actions Windows).
 ================================================================================
+
+[2026-12-20 - Etape 35] Passage en V3 (Synth complet, Pluck, Vocals FR/EN & vidage prompt) :
+  - Vidage automatique du texte de prompt (et du texte vocal) a chaque changement
+    de categorie ou d'instrument (Web & VST3), sans effacer lors d'un rappel
+    d'historique ou au montage initial.
+  - Deverrouillage complet de la categorie Synth (5 types) :
+      * Lead (3), Pad (18), Stab (19), Acid 303 (20), Brass (21)
+      * Synthese DSP dediee dans kickEngine.ts et OnnxAudioEngine.cpp (sustain
+        etendu a 3.6s / body 3.2s pour Pad), labels contextuels Style/Pro,
+        patterns de boucle et pitch-tracking MIDI complet.
+  - Ajout de Pluck (22) dans Claviers aux cotes de Piano (12) et Bell (8).
+  - Deverrouillage complet de la categorie Vocals (100 % local / hors-ligne) :
+      * Menu "Son" renomme en "Langue" avec uniquement English (4) et Francais (23).
+      * Zone de prompt divisee en deux : Description de la voix + Texte a prononcer.
+      * Bouton Random modifiant uniquement la description de la voix ; si la zone
+        de texte est vide, remplissage automatique exact : "the cake is a lie"
+        (English) ou "le gâteau est un mensonge" (Francais).
+      * Moteurs G2P + synthese formantique glottale offline :
+        ui/src/audio/vocalEngine.ts et plugin-vst3/Source/VocalSynth.{h,cpp}
+        (ajoutes aux deux cibles CMakeLists.txt), persistance XML "vocalText"
+        et rappel historique synchronises dans PluginProcessor/PluginEditor.
+  - Verification : compile_applet + lint_applet (tsc --noEmit) OK (0 erreur),
+    equilibre accolades/parentheses/crochets OK sur les 18 fichiers C++
+    (errors=0), grep confirmation zero verrou V3 restant et phrases exactes.
+  - Recompilation locale VST3 : ./pull.sh && ./compile.sh (ou GitHub Actions Windows).
+================================================================================
+

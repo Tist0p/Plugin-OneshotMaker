@@ -40,45 +40,55 @@ const GENRES = [
 const STYLE_MODE_STORAGE_KEY = "oneshot_forge_style_mode_v1";
 const CHANNEL_MODE_STORAGE_KEY = "oneshot_forge_channel_mode_v1";
 
-const CATEGORY_TABS: { id: PluginCategory; label: string; isV3?: boolean }[] = [
+const CATEGORY_TABS: { id: PluginCategory; label: string }[] = [
   { id: "drums", label: "Drums" },
   { id: "bass", label: "Basse" },
   { id: "strings", label: "Cordes" },
   { id: "wind", label: "Vent" },
   { id: "keys", label: "Claviers" },
-  { id: "synth", label: "Synth", isV3: true },
-  { id: "vocals", label: "Vocals", isV3: true },
+  { id: "synth", label: "Synth" },
+  { id: "vocals", label: "Vocals" },
   { id: "vfx", label: "VFX" },
 ];
 
-const CATEGORY_OPTIONS: Record<PluginCategory, { value: SoundType; label: string; available: boolean }[]> = {
+const CATEGORY_OPTIONS: Record<PluginCategory, { value: SoundType; label: string }[]> = {
   drums: [
-    { value: "kick", label: "Kick", available: true },
-    { value: "snare", label: "Snare", available: true },
-    { value: "hihat", label: "Hi-Hat", available: true },
-    { value: "openhat", label: "OpenHat", available: true },
-    { value: "tom", label: "Tom", available: true },
+    { value: "kick", label: "Kick" },
+    { value: "snare", label: "Snare" },
+    { value: "hihat", label: "Hi-Hat" },
+    { value: "openhat", label: "OpenHat" },
+    { value: "tom", label: "Tom" },
   ],
-  bass: [{ value: "bass", label: "Bass", available: true }],
+  bass: [{ value: "bass", label: "Bass" }],
   strings: [
-    { value: "harp", label: "Harpe", available: true },
-    { value: "violin", label: "Violon", available: true },
-    { value: "guitar", label: "Guitare", available: true },
+    { value: "harp", label: "Harpe" },
+    { value: "violin", label: "Violon" },
+    { value: "guitar", label: "Guitare" },
   ],
   wind: [
-    { value: "flute", label: "Flûte traversière", available: true },
-    { value: "accordion", label: "Accordéon", available: true },
-    { value: "trumpet", label: "Trompette", available: true },
+    { value: "flute", label: "Flûte traversière" },
+    { value: "accordion", label: "Accordéon" },
+    { value: "trumpet", label: "Trompette" },
   ],
   keys: [
-    { value: "piano", label: "Piano", available: true },
-    { value: "bell", label: "Bell", available: true },
+    { value: "piano", label: "Piano" },
+    { value: "bell", label: "Bell" },
+    { value: "pluck", label: "Pluck" },
   ],
-  synth: [{ value: "synth", label: "Synth (V.3)", available: false }],
-  vocals: [{ value: "vocal", label: "Vocal (V.3)", available: false }],
+  synth: [
+    { value: "synth_lead", label: "Lead" },
+    { value: "synth_pad", label: "Pad" },
+    { value: "synth_stab", label: "Stab" },
+    { value: "synth_acid", label: "Acid 303" },
+    { value: "synth_brass", label: "Brass" },
+  ],
+  vocals: [
+    { value: "vocal_en", label: "English" },
+    { value: "vocal_fr", label: "Français" },
+  ],
   vfx: [
-    { value: "riser", label: "Riser", available: true },
-    { value: "noise_texture", label: "Noise / Texture", available: true },
+    { value: "riser", label: "Riser" },
+    { value: "noise_texture", label: "Noise / Texture" },
   ],
 };
 
@@ -115,6 +125,7 @@ const DEFAULT_DURATION_BY_SOUND: Record<SoundType, number> = {
   tom: 320,
   bass: 520,
   bell: 400,
+  pluck: 340,
   flute: 780,
   harp: 760,
   violin: 950,
@@ -122,10 +133,15 @@ const DEFAULT_DURATION_BY_SOUND: Record<SoundType, number> = {
   guitar: 460,
   accordion: 680,
   trumpet: 620,
+  synth_lead: 680,
+  synth_pad: 2200,
+  synth_stab: 380,
+  synth_acid: 460,
+  synth_brass: 780,
+  vocal_en: 2200,
+  vocal_fr: 2400,
   riser: 1800,
   noise_texture: 2400,
-  synth: 460,
-  vocal: 540,
 };
 
 interface LoopStep {
@@ -194,6 +210,7 @@ function getContextualLoopConfig(soundType: SoundType): { label: string; steps: 
     case "piano":
     case "guitar":
     case "bell":
+    case "pluck":
       return {
         label: `Arpège ${soundType.charAt(0).toUpperCase() + soundType.slice(1)}`,
         steps: [
@@ -206,6 +223,56 @@ function getContextualLoopConfig(soundType: SoundType): { label: string; steps: 
           { step: 12, gain: 0.82, semitones: 3 },
           { step: 14, gain: 0.74, semitones: 0 },
         ],
+      };
+    case "synth_lead":
+    case "synth_brass":
+      return {
+        label: soundType === "synth_lead" ? "Mélodie Lead" : "Accord Brass",
+        steps: [
+          { step: 0, gain: 0.9, semitones: 0 },
+          { step: 4, gain: 0.86, semitones: 3 },
+          { step: 8, gain: 0.9, semitones: 7 },
+          { step: 12, gain: 0.84, semitones: 5 },
+        ],
+      };
+    case "synth_stab":
+      return {
+        label: "Groove Stab",
+        steps: [
+          { step: 0, gain: 0.92, semitones: 0 },
+          { step: 3, gain: 0.84, semitones: 0 },
+          { step: 6, gain: 0.86, semitones: 3 },
+          { step: 10, gain: 0.88, semitones: 5 },
+          { step: 14, gain: 0.8, semitones: -2 },
+        ],
+      };
+    case "synth_acid":
+      return {
+        label: "Séquence Acid 303",
+        steps: [
+          { step: 0, gain: 0.92, semitones: 0 },
+          { step: 2, gain: 0.78, semitones: 0 },
+          { step: 4, gain: 0.9, semitones: 3 },
+          { step: 6, gain: 0.84, semitones: 12 },
+          { step: 8, gain: 0.9, semitones: 7 },
+          { step: 10, gain: 0.78, semitones: 5 },
+          { step: 12, gain: 0.88, semitones: 3 },
+          { step: 14, gain: 0.82, semitones: -2 },
+        ],
+      };
+    case "synth_pad":
+      return {
+        label: "Nappe Pad",
+        steps: [
+          { step: 0, gain: 0.84, semitones: 0 },
+          { step: 8, gain: 0.8, semitones: 5 },
+        ],
+      };
+    case "vocal_en":
+    case "vocal_fr":
+      return {
+        label: soundType === "vocal_fr" ? "Boucle Voix FR" : "Boucle Voix EN",
+        steps: [{ step: 0, gain: 0.9, semitones: 0 }],
       };
     case "violin":
     case "flute":
@@ -280,6 +347,7 @@ export default function App() {
   const [lockedKeyId, setLockedKeyId] = useState<string>("free");
   const [durationMs, setDurationMs] = useState<number>(360);
   const [prompt, setPrompt] = useState<string>(DEFAULT_INITIAL_PROMPT);
+  const [vocalText, setVocalText] = useState<string>("");
   const [simpleStyleMode, setSimpleStyleMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem(STYLE_MODE_STORAGE_KEY) === "1";
@@ -344,7 +412,8 @@ export default function App() {
   const [showModLayer, setShowModLayer] = useState<boolean>(false);
 
   const isKickMode = soundType === "kick";
-  const canGenerate = soundType !== "synth" && soundType !== "vocal";
+  const isVocalMode = category === "vocals" || soundType === "vocal_en" || soundType === "vocal_fr";
+  const canGenerate = true;
   const loopConfig = useMemo(() => getContextualLoopConfig(soundType), [soundType]);
 
   useEffect(() => {
@@ -387,10 +456,11 @@ export default function App() {
       soundType === "kick"
         ? renderKickOneShot(params, renderSeed)
         : renderPercussionOneShot(
-            soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+            soundType,
             params,
             renderSeed,
-            prompt
+            prompt,
+            vocalText
           );
 
     renderPromise
@@ -693,22 +763,23 @@ export default function App() {
 
   const applySoundTypeDefaults = (nextSound: SoundType) => {
     setSoundType(nextSound);
+    setPrompt("");
+    setVocalText("");
+    setGenerationError(null);
     const defaultDur = DEFAULT_DURATION_BY_SOUND[nextSound] ?? 420;
     setDurationMs(defaultDur);
     setXyPos({ x: 0.5, y: 0.5 });
-    if (nextSound !== "synth" && nextSound !== "vocal") {
-      const autoParams = generateLocalKickParams({
-        prompt,
-        genre,
-        durationMs: defaultDur,
-        lockedKeyId,
-        soundType: nextSound,
-      });
-      const merged = mergeWithLocks(autoParams, params);
-      xyBaseParamsRef.current = merged;
-      setAiBaseParams(merged);
-      setParams(merged);
-    }
+    const autoParams = generateLocalKickParams({
+      prompt: "",
+      genre,
+      durationMs: defaultDur,
+      lockedKeyId,
+      soundType: nextSound,
+    });
+    const merged = mergeWithLocks(autoParams, params);
+    xyBaseParamsRef.current = merged;
+    setAiBaseParams(merged);
+    setParams(merged);
   };
 
   const handleCategorySwitch = (nextCat: PluginCategory) => {
@@ -744,15 +815,22 @@ export default function App() {
   };
 
   const handleRandomPrompt = () => {
-    const targetType: SoundType = canGenerate ? soundType : "kick";
-    setPrompt(generateRandomPrompt(targetType));
+    setPrompt(generateRandomPrompt(soundType));
+    if (isVocalMode && !vocalText.trim()) {
+      setVocalText(soundType === "vocal_fr" ? "le gâteau est un mensonge" : "the cake is a lie");
+    }
   };
 
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!canGenerate || isGenerating) return;
 
-    if (!prompt.trim()) {
+    if (isVocalMode) {
+      if (!vocalText.trim() && !prompt.trim()) {
+        setGenerationError("Veuillez saisir une description de voix ou le texte à prononcer.");
+        return;
+      }
+    } else if (!prompt.trim()) {
       setGenerationError("Veuillez saisir une description textuelle pour générer le one-shot.");
       return;
     }
@@ -780,13 +858,15 @@ export default function App() {
       setParams(generatedParams);
       setDurationMs(generatedParams.durationMs);
 
+      const effectiveVocalText = isVocalMode ? vocalText.trim() : "";
       const rendered = isKickMode
         ? await renderKickOneShot(generatedParams, nextSeed)
         : await renderPercussionOneShot(
-            soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+            soundType,
             generatedParams,
             nextSeed,
-            prompt
+            prompt,
+            effectiveVocalText
           );
       const post = applyPostBufferTransform(
         rendered.audioBuffer,
@@ -804,6 +884,7 @@ export default function App() {
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         createdAt: Date.now(),
         prompt: prompt.trim(),
+        vocalText: isVocalMode ? effectiveVocalText : undefined,
         genre,
         category,
         soundType,
@@ -873,6 +954,7 @@ export default function App() {
     setSoundType(sample.soundType);
     setGenre(sample.genre);
     setPrompt(sample.prompt);
+    setVocalText(sample.vocalText ?? "");
     setDurationMs(sample.params.durationMs);
     setLockedKeyId(sample.params.lockedKeyId || "free");
     setAiBaseParams(sample.aiBaseParams ?? sample.params);
@@ -883,13 +965,14 @@ export default function App() {
   const handlePlaySample = async (sample: GeneratedSample) => {
     handleLoadSample(sample);
     const rendered =
-      sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal"
+      sample.soundType === "kick"
         ? await renderKickOneShot(sample.params)
         : await renderPercussionOneShot(
-            sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+            sample.soundType,
             sample.params,
             0,
-            sample.prompt
+            sample.prompt,
+            sample.vocalText ?? ""
           );
     const post = applyPostBufferTransform(
       rendered.audioBuffer,
@@ -935,13 +1018,14 @@ export default function App() {
 
     try {
       const rendered =
-        sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal"
+        sample.soundType === "kick"
           ? await renderKickOneShot(effectiveParams)
           : await renderPercussionOneShot(
-              sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+              sample.soundType,
               effectiveParams,
               0,
-              sample.prompt
+              sample.prompt,
+              sample.vocalText ?? ""
             );
 
       const wavBlob = encodeWavBlob(rendered.audioBuffer);
@@ -1010,8 +1094,8 @@ export default function App() {
       kick: 0,
       snare: 1,
       hihat: 2,
-      synth: 3,
-      vocal: 4,
+      synth_lead: 3,
+      vocal_en: 4,
       bass: 5,
       openhat: 6,
       tom: 7,
@@ -1025,6 +1109,12 @@ export default function App() {
       riser: 15,
       trumpet: 16,
       noise_texture: 17,
+      synth_pad: 18,
+      synth_stab: 19,
+      synth_acid: 20,
+      synth_brass: 21,
+      pluck: 22,
+      vocal_fr: 23,
     };
 
     const lines = rated.map((s) =>
@@ -1193,7 +1283,7 @@ export default function App() {
                       onClick={() => handleCategorySwitch(tab.id)}
                       className={`hw-btn-3d flex-1 min-w-[78px] justify-center px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                         active ? "hw-btn-3d-active" : ""
-                      } ${tab.isV3 ? "opacity-75" : ""}`}
+                      }`}
                       style={
                         active
                           ? {
@@ -1212,9 +1302,6 @@ export default function App() {
                         }}
                       />
                       <span>{tab.label}</span>
-                      {tab.isV3 && (
-                        <span className="text-[9px] font-mono text-[#8592A3]">V3</span>
-                      )}
                     </button>
                   );
                 })}
@@ -1229,7 +1316,7 @@ export default function App() {
                     htmlFor="sound-type-select"
                     className="text-[11px] font-mono uppercase tracking-wider text-[#8592A3] whitespace-nowrap"
                   >
-                    Son
+                    {category === "vocals" ? "Langue" : "Son"}
                   </label>
                   <select
                     id="sound-type-select"
@@ -1393,37 +1480,6 @@ export default function App() {
 
           {/* Compact Plugin Body (Modification audio opens as an overlay layer above) */}
           <div className="p-5 space-y-4 relative min-h-[430px]">
-            {/* V.3 Scope Notice when user previews Synth or Vocals */}
-            {!canGenerate && (
-              <div
-                className="rounded-[2px] px-4 py-3 flex flex-wrap items-center justify-between gap-4 border"
-                style={{
-                  backgroundColor: "color-mix(in srgb, var(--hw-accent) 10%, #141921)",
-                  borderColor: "color-mix(in srgb, var(--hw-accent) 45%, #2B3340)",
-                }}
-              >
-                <div>
-                  <h2 className="text-sm font-semibold tracking-[-0.02em]" style={{ color: "var(--hw-accent-bright)" }}>
-                    {soundType === "vocal" ? "Vocals" : "Synth"} réservé à la V.3
-                  </h2>
-                  <p className="text-xs text-[#9BB0C2] mt-0.5">
-                    Drums, Basse, Cordes, Vent (dont Trompette), Claviers et VFX (Riser, Noise / Texture) sont actifs et jouables.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCategory("vfx");
-                    setSoundType("riser");
-                  }}
-                  className="hw-btn-3d hw-btn-3d-primary px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0"
-                >
-                  <span className="hw-led-pip" aria-hidden="true" />
-                  <span>Essayer Riser</span>
-                </button>
-              </div>
-            )}
-
             {/* Prompt Input & 3D LED Action Buttons */}
             <form onSubmit={handleGenerate} className="hw-subpanel p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1431,26 +1487,69 @@ export default function App() {
                   htmlFor="kick-prompt-input"
                   className="text-xs font-mono uppercase tracking-[0.14em] text-[#B5BFC9]"
                 >
-                  Prompt de Sound Design (100 % local, sans API)
+                  {isVocalMode
+                    ? "Synthèse Vocale Locale (voix + texte, 100 % hors-ligne)"
+                    : "Prompt de Sound Design (100 % local, sans API)"}
                 </label>
                 <span className="text-[11px] font-mono text-[#8592A3]">
-                  Mots-clés : sec, gras, 808, distordu, cliquant, chaud, lo-fi, punchy, gated…
+                  {isVocalMode
+                    ? "Voix : grave, femme, robot, vocoder, whisper, choeur, radio, autotune…"
+                    : "Mots-clés : sec, gras, 808, distordu, cliquant, chaud, lo-fi, punchy, gated…"}
                 </span>
               </div>
 
               <div className="flex flex-col lg:flex-row gap-3 items-stretch">
-                <textarea
-                  id="kick-prompt-input"
-                  rows={3}
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  placeholder="Ex : Kick techno industriel très sec avec sub accordé en F1, attaque claquante et saturation analogique..."
-                  className="hw-input flex-1 px-4 py-2.5 text-sm placeholder:text-[#5C697D] resize-none"
-                />
+                {isVocalMode ? (
+                  <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="kick-prompt-input" className="hw-micro-label">
+                        Description de la voix
+                      </label>
+                      <textarea
+                        id="kick-prompt-input"
+                        rows={3}
+                        value={prompt}
+                        onChange={(e) => setPrompt(e.target.value)}
+                        placeholder={
+                          soundType === "vocal_fr"
+                            ? "Ex : Voix d'homme grave et robotique, vocoder net..."
+                            : "Ex : Deep male robot vocoder voice, crisp tone..."
+                        }
+                        className="hw-input flex-1 px-3.5 py-2 text-sm placeholder:text-[#5C697D] resize-none"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="vocal-text-input" className="hw-micro-label">
+                        Texte à prononcer ({soundType === "vocal_fr" ? "Français" : "English"})
+                      </label>
+                      <textarea
+                        id="vocal-text-input"
+                        rows={3}
+                        value={vocalText}
+                        onChange={(e) => setVocalText(e.target.value)}
+                        placeholder={
+                          soundType === "vocal_fr"
+                            ? "Ex : le gâteau est un mensonge"
+                            : "Ex : the cake is a lie"
+                        }
+                        className="hw-input flex-1 px-3.5 py-2 text-sm placeholder:text-[#5C697D] resize-none"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <textarea
+                    id="kick-prompt-input"
+                    rows={3}
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    placeholder="Ex : Décrivez le timbre, l'attaque, le filtre et la durée souhaités..."
+                    className="hw-input flex-1 px-4 py-2.5 text-sm placeholder:text-[#5C697D] resize-none"
+                  />
+                )}
                 <div className="flex flex-col gap-2.5 shrink-0 min-w-[215px]">
                   <button
                     type="submit"
-                    disabled={!canGenerate || isGenerating || !prompt.trim()}
+                    disabled={isGenerating || (isVocalMode ? !vocalText.trim() && !prompt.trim() : !prompt.trim())}
                     className="hw-btn-3d hw-btn-3d-primary flex-1 px-6 py-2.5 font-semibold text-sm whitespace-nowrap"
                   >
                     {isGenerating ? (

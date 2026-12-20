@@ -107,6 +107,8 @@ public:
     KickDspParams getActiveDspParams() const;
     juce::String getCurrentPrompt() const;
     void setCurrentPrompt(const juce::String& p);
+    juce::String getCurrentVocalText() const;
+    void setCurrentVocalText(const juce::String& t);
     juce::String getLastEngineStatus() const;
 
 private:
@@ -161,6 +163,7 @@ private:
     juce::String currentPrompt {
         "Kick techno industriel tres sec et percutant, sub propre a 50Hz, attaque claquante et saturation analogique."
     };
+    juce::String currentVocalText;
     juce::String currentGenre { "Techno" };
     juce::String lastEngineStatus { "Synthèse DSP locale prête" };
     KickDspParams cachedDspParams;

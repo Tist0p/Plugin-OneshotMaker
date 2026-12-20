@@ -1,4 +1,5 @@
 #include "OnnxAudioEngine.h"
+#include "VocalSynth.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -407,7 +408,11 @@ void OnnxAudioEngine::synthesizePhysicalPercussion(int soundType, const KickDspP
     {
         synthesizePhysicalTom(params, out, variationSeed);
     }
-    else if (soundType >= 8 && soundType <= 17)
+    else if (soundType == 4 || soundType == 23)
+    {
+        synthesizePhysicalVocal(soundType == 23, params, out, variationSeed, kSampleRate);
+    }
+    else if (soundType == 3 || (soundType >= 8 && soundType <= 22))
     {
         synthesizePhysicalMelodicInstrument(soundType, params, out, variationSeed);
     }
@@ -895,7 +900,8 @@ void OnnxAudioEngine::synthesizePhysicalMelodicInstrument(int soundType,
                                                           uint64_t variationSeed) const
 {
     const bool isVfx = (soundType == 15 || soundType == 17);
-    const double durationSec = juce::jlimit(0.15, isVfx ? 3.6 : 1.25, params.durationMs / 1000.0);
+    const bool isExtended = isVfx || (soundType == 18);
+    const double durationSec = juce::jlimit(0.15, isExtended ? 3.6 : 1.25, params.durationMs / 1000.0);
     const size_t n = static_cast<size_t>(durationSec * kSampleRate);
     out.assign(n, 0.0f);
 
@@ -913,13 +919,14 @@ void OnnxAudioEngine::synthesizePhysicalMelodicInstrument(int soundType,
     const double twoPi = 2.0 * pi;
     const double rootSub = juce::jlimit(32.7, 65.41, params.endFreqHz);
     double octScale = 8.0; // bell (8), flute (9), noise_texture (17)
-    if (soundType == 13)      octScale = 3.0; // guitar
-    else if (soundType == 12 || soundType == 14 || soundType == 15) octScale = 4.0; // piano, accordion, riser
-    else if (soundType == 10 || soundType == 16) octScale = 5.0; // harp, trumpet
-    else if (soundType == 11) octScale = 6.0; // violin
+    if (soundType == 20)      octScale = 2.0; // acid 303
+    else if (soundType == 13 || soundType == 21) octScale = 3.0; // guitar, synth brass
+    else if (soundType == 12 || soundType == 14 || soundType == 15 || soundType == 18 || soundType == 19) octScale = 4.0; // piano, accordion, riser, pad, stab
+    else if (soundType == 10 || soundType == 16 || soundType == 22) octScale = 5.0; // harp, trumpet, pluck
+    else if (soundType == 11 || soundType == 3) octScale = 6.0; // violin, synth lead
 
     const double f0 = rootSub * octScale * (1.0 + 0.002 * vA);
-    const double bodySec = juce::jlimit(0.09, isVfx ? 3.2 : 1.18, params.bodyDecayMs / 1000.0);
+    const double bodySec = juce::jlimit(0.09, isExtended ? 3.2 : 1.18, params.bodyDecayMs / 1000.0);
     const double clickGain = juce::jlimit(0.0, 1.0, params.transientClickGain);
     const double harmLevel = juce::jlimit(0.0, 1.0, params.subHarmonicBoost);
     const double driveNorm = juce::jlimit(0.0, 1.0, params.driveAmount);
@@ -1451,6 +1458,192 @@ void OnnxAudioEngine::synthesizePhysicalMelodicInstrument(int soundType,
             out[i] = static_cast<float>(mixed * atk * juce::jmax(0.0, rel) * swell);
         }
     }
+    else if (soundType == 22) // Keys Pluck: saw-tri hybrid + FM tine + snappy resonant LP
+    {
+        double p1 = 0.0, p2 = 0.0, pFm = 0.0, lp1 = 0.0, lp2 = 0.0;
+        const double pluckTau = juce::jlimit(0.032, 0.26, bodySec * 0.42);
+        const double det = 1.004 + harmLevel * 0.004;
+        const double baseCut = juce::jlimit(240.0, 2600.0, params.lowpassCutoffHz * 0.28);
+        const double envCut = juce::jlimit(baseCut, 11000.0, params.lowpassCutoffHz * (0.85 + clickGain * 0.5));
+        const double qRes = juce::jmin(0.55, 0.14 + (params.punchBoostDb / 9.0) * 0.28);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            p1 += f0 / kSampleRate; if (p1 >= 1.0) p1 -= 1.0;
+            p2 += (f0 * det) / kSampleRate; if (p2 >= 1.0) p2 -= 1.0;
+            pFm += (twoPi * f0 * 3.0) / kSampleRate;
+            const double saw1 = 2.0 * p1 - 1.0;
+            const double tri2 = 4.0 * std::abs(p2 - 0.5) - 1.0;
+            const double tine = std::sin(twoPi * p1 + std::sin(pFm) * (1.2 + clickGain * 1.4)) * std::exp(-t / 0.024);
+            const double osc = saw1 * 0.52 + tri2 * 0.36 + tine * (0.28 + clickGain * 0.35);
+            const double fc = baseCut + (envCut - baseCut) * std::exp(-t / juce::jmax(0.018, pluckTau * 0.58));
+            const double f = juce::jmin(0.62, (twoPi * fc) / kSampleRate);
+            lp1 += f * (osc - lp1 + qRes * 3.0 * (lp1 - lp2));
+            lp2 += f * (lp1 - lp2);
+            const double atk = (t < 0.0018) ? (t / 0.0018) : 1.0;
+            const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec * 0.72) : shapeEnv(t, pluckTau * 1.45);
+            out[i] = static_cast<float>((lp2 * 0.85 + tine * 0.18) * atk * env);
+        }
+    }
+    else if (soundType == 3) // Synth Lead: detuned dual saw/pulse + sub + vibrato + resonant LP
+    {
+        double p1 = 0.0, p2 = 0.0, pSub = 0.0, lp1 = 0.0, lp2 = 0.0;
+        const double detune = 0.0065 + harmLevel * 0.009;
+        const double vibHz = 5.4 + 0.5 * vA;
+        const double scoop = 1.0 - 0.03 * juce::jmin(1.0, clickGain + 0.2);
+        const double glideSec = juce::jlimit(0.012, 0.09, params.pitchDecayMs / 1000.0);
+        const double baseCut = juce::jlimit(420.0, 5800.0, params.lowpassCutoffHz * 0.52);
+        const double peakCut = juce::jlimit(baseCut, 11500.0, params.lowpassCutoffHz * 1.15);
+        const double reso = juce::jmin(0.62, 0.16 + (params.punchBoostDb / 9.0) * 0.36);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double glide = 1.0 + (scoop - 1.0) * std::exp(-t / glideSec);
+            const double vibEnv = (t > vibratoDelaySec) ? juce::jmin(1.0, (t - vibratoDelaySec) / 0.18) : 0.0;
+            const double vib = 1.0 + vibEnv * (0.0045 + harmLevel * 0.0055) * std::sin(twoPi * vibHz * t);
+            const double hz = f0 * glide * vib;
+            p1 += (hz * (1.0 - detune)) / kSampleRate; if (p1 >= 1.0) p1 -= 1.0;
+            p2 += (hz * (1.0 + detune)) / kSampleRate; if (p2 >= 1.0) p2 -= 1.0;
+            pSub += (hz * 0.5) / kSampleRate; if (pSub >= 1.0) pSub -= 1.0;
+            const double saw1 = 2.0 * p1 - 1.0;
+            const double pulse2 = (p2 < (0.34 + 0.16 * std::sin(twoPi * 1.8 * t))) ? 0.85 : -0.85;
+            const double osc = saw1 * 0.46 + pulse2 * 0.34 + std::sin(twoPi * pSub) * (0.24 + harmLevel * 0.22);
+            const double fc = baseCut + (peakCut - baseCut) * (0.35 + 0.65 * std::exp(-t / juce::jmax(0.06, bodySec * 0.55)));
+            const double f = juce::jmin(0.65, (twoPi * fc) / kSampleRate);
+            lp1 += f * (osc - lp1 + reso * 2.8 * (lp1 - lp2));
+            lp2 += f * (lp1 - lp2);
+            const double atk = (t < 0.008) ? (t / 0.008) : 1.0;
+            const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.38);
+            out[i] = static_cast<float>(std::tanh(lp2 * (1.05 + driveNorm * 0.85)) * atk * env);
+        }
+    }
+    else if (soundType == 18) // Synth Pad: 5-voice lush detuned supersaw/tri + slow breathing LPF
+    {
+        const double totalDur = juce::jmax(0.32, durationSec);
+        const double attackSec = juce::jlimit(0.05, 0.38, totalDur * (0.14 + (1.0 - clickGain) * 0.12));
+        const double relStart = (params.tailShape == TailShape::Tight) ? 0.64 : ((params.tailShape == TailShape::Gated) ? 0.88 : 0.78);
+        static constexpr std::array<double, 5> ratios  = { 0.5, 1.0, 1.006, 1.498, 2.004 };
+        static constexpr std::array<double, 5> detunes = { -0.011, -0.004, 0.005, 0.009, -0.007 };
+        std::array<double, 5> phases {};
+        double lp1 = 0.0, lp2 = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double u = juce::jlimit(0.0, 1.0, t / totalDur);
+            double sum = 0.0;
+            for (size_t k = 0; k < 5; ++k)
+            {
+                const double kd = static_cast<double>(k);
+                const double drift = 1.0 + detunes[k] * (0.7 + harmLevel * 0.9) + 0.0022 * std::sin(twoPi * (0.31 + kd * 0.13) * t + kd * 1.7 + vA);
+                phases[k] += (f0 * 0.5 * ratios[k] * drift) / kSampleRate;
+                if (phases[k] >= 1.0) phases[k] -= 1.0;
+                const double saw = 2.0 * phases[k] - 1.0;
+                const double tri = 4.0 * std::abs(phases[k] - 0.5) - 1.0;
+                const double w = (k == 0) ? 0.65 : ((k == 3) ? 0.55 : 0.82);
+                sum += (saw * 0.55 + tri * 0.45) * w;
+            }
+            sum /= 5.0;
+            const double lfo = 0.5 + 0.5 * std::sin(twoPi * (0.45 + (params.pitchDecayMs / 160.0) * 1.2) * t + vB * pi);
+            const double fc = juce::jlimit(260.0, 7200.0, params.lowpassCutoffHz * (0.28 + 0.48 * lfo));
+            const double f = juce::jmin(0.55, (twoPi * fc) / kSampleRate);
+            lp1 += f * (sum - lp1);
+            lp2 += f * (lp1 - lp2);
+            const double atk = (t < attackSec) ? (0.5 - 0.5 * std::cos((pi * t) / attackSec)) : 1.0;
+            const double rel = (u > relStart) ? std::cos(((u - relStart) / juce::jmax(0.01, 1.0 - relStart)) * (pi * 0.5)) : 1.0;
+            out[i] = static_cast<float>(lp2 * 1.45 * atk * juce::jmax(0.0, rel));
+        }
+    }
+    else if (soundType == 19) // Synth Stab: minor/major chord stab + snappy resonant LP bite
+    {
+        const bool isMinor = ((static_cast<int>(std::abs(vA * 100.0)) + static_cast<int>(variationSeed & 0xffu)) % 2) == 0;
+        const std::array<double, 4> chord = isMinor
+            ? std::array<double, 4>{ 1.0, 1.1892, 1.4983, 1.7818 }
+            : std::array<double, 4>{ 1.0, 1.2599, 1.4983, 1.8877 };
+        std::array<double, 4> phA {}, phB {};
+        double lp1 = 0.0, lp2 = 0.0;
+        const double stabTau = juce::jlimit(0.045, 0.32, bodySec * 0.48);
+        const double baseCut = juce::jlimit(260.0, 2800.0, params.lowpassCutoffHz * 0.28);
+        const double peakCut = juce::jlimit(baseCut, 11500.0, params.lowpassCutoffHz * 1.08);
+        const double reso = juce::jmin(0.60, 0.20 + (params.punchBoostDb / 9.0) * 0.34);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            double sum = 0.0;
+            for (size_t k = 0; k < 4; ++k)
+            {
+                const double hz = f0 * 0.5 * chord[k];
+                phA[k] += hz / kSampleRate; if (phA[k] >= 1.0) phA[k] -= 1.0;
+                phB[k] += (hz * (1.005 + harmLevel * 0.005)) / kSampleRate; if (phB[k] >= 1.0) phB[k] -= 1.0;
+                sum += (2.0 * phA[k] - 1.0) * 0.5 + (2.0 * phB[k] - 1.0) * 0.5;
+            }
+            sum *= 0.25;
+            const double fc = baseCut + (peakCut - baseCut) * std::exp(-t / juce::jmax(0.025, stabTau * 0.55));
+            const double f = juce::jmin(0.64, (twoPi * fc) / kSampleRate);
+            lp1 += f * (sum - lp1 + reso * 2.9 * (lp1 - lp2));
+            lp2 += f * (lp1 - lp2);
+            const double atk = (t < 0.003) ? (t / 0.003) : 1.0;
+            const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec * 0.65) : shapeEnv(t, stabTau * 1.25);
+            out[i] = static_cast<float>(std::tanh(lp2 * (1.15 + driveNorm * 1.1)) * atk * env);
+        }
+    }
+    else if (soundType == 20) // Synth Acid 303: diode-ladder squelch + accent & drive
+    {
+        double phase = 0.0, lp1 = 0.0, lp2 = 0.0, lp3 = 0.0;
+        const bool useSq = (harmLevel > 0.68 || std::abs(vB) > 0.65);
+        const double accentTau = juce::jlimit(0.032, 0.28, bodySec * 0.36);
+        const double baseCut = juce::jlimit(95.0, 1800.0, params.lowpassCutoffHz * 0.16);
+        const double peakCut = juce::jlimit(baseCut, 9800.0, baseCut + (0.45 + clickGain * 0.75) * 6200.0);
+        const double reso = juce::jmin(0.92, 0.56 + (params.punchBoostDb / 9.0) * 0.32);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double slide = 1.0 + 0.14 * std::exp(-t / juce::jmax(0.012, params.pitchDecayMs / 1000.0));
+            phase += (f0 * slide) / kSampleRate; if (phase >= 1.0) phase -= 1.0;
+            const double saw = 2.0 * phase - 1.0;
+            const double sq = (phase < 0.5) ? 0.85 : -0.85;
+            const double osc = useSq ? (sq * 0.62 + saw * 0.38) : saw;
+            const double fEnv = std::exp(-t / accentTau);
+            const double fc = baseCut + (peakCut - baseCut) * fEnv * fEnv;
+            const double f = juce::jmin(0.68, (twoPi * fc) / kSampleRate);
+            lp1 += f * (osc - lp1 - reso * 3.85 * std::tanh(lp3 * 1.15));
+            lp2 += f * (lp1 - lp2);
+            lp3 += f * (lp2 - lp3);
+            const double atk = (t < 0.0025) ? (t / 0.0025) : 1.0;
+            const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec * 0.82) : shapeEnv(t, bodySec * 0.96);
+            out[i] = static_cast<float>(std::tanh(lp3 * (1.55 + driveNorm * 2.1)) * atk * env);
+        }
+    }
+    else if (soundType == 21) // Synth Brass: detuned saw ensemble + classic brass filter bloom
+    {
+        static constexpr std::array<double, 4> detunes = { -0.009, -0.003, 0.003, 0.0095 };
+        std::array<double, 4> phases {};
+        double lp1 = 0.0, lp2 = 0.0;
+        const double scoopSec = juce::jlimit(0.018, 0.065, params.pitchDecayMs / 1000.0);
+        const double bloomSec = juce::jlimit(0.032, 0.16, 0.045 + (1.0 - clickGain) * 0.095);
+        const double baseCut = juce::jlimit(240.0, 1800.0, params.lowpassCutoffHz * 0.20);
+        const double peakCut = juce::jlimit(baseCut, 9200.0, params.lowpassCutoffHz * 0.92);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double scoop = 1.0 - 0.022 * std::exp(-t / scoopSec);
+            double sum = 0.0;
+            for (size_t k = 0; k < 4; ++k)
+            {
+                phases[k] += (f0 * scoop * (1.0 + detunes[k] * (0.7 + harmLevel * 0.8))) / kSampleRate;
+                if (phases[k] >= 1.0) phases[k] -= 1.0;
+                sum += 2.0 * phases[k] - 1.0;
+            }
+            sum *= 0.25;
+            const double bloom = (1.0 - std::exp(-t / bloomSec)) * std::exp(-t / juce::jmax(0.28, bodySec * 1.15));
+            const double fc = baseCut + (peakCut - baseCut) * bloom;
+            const double f = juce::jmin(0.62, (twoPi * fc) / kSampleRate);
+            lp1 += f * (sum - lp1 + 0.72 * (lp1 - lp2));
+            lp2 += f * (lp1 - lp2);
+            const double atk = (t < 0.018) ? (0.5 - 0.5 * std::cos((pi * t) / 0.018)) : 1.0;
+            const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.35);
+            out[i] = static_cast<float>(std::tanh(lp2 * (1.2 + driveNorm * 0.95)) * atk * env);
+        }
+    }
     else // Accordion (14): zero background hiss! Warm asymmetrical free-reeds + grille formant + valve puff
     {
         const double detuneAmt = 0.0052 + harmLevel * 0.0068;
@@ -1853,6 +2046,14 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
             case 15: statusMsg = "Synthèse DSP locale Riser (VFX)"; break;
             case 16: statusMsg = "Synthèse DSP locale Trompette"; break;
             case 17: statusMsg = "Synthèse DSP locale Noise / Texture (VFX)"; break;
+            case 3:  statusMsg = "Synthèse DSP locale Synth Lead"; break;
+            case 4:  statusMsg = "Synthèse vocale locale (English)"; break;
+            case 18: statusMsg = "Synthèse DSP locale Synth Pad"; break;
+            case 19: statusMsg = "Synthèse DSP locale Synth Stab"; break;
+            case 20: statusMsg = "Synthèse DSP locale Synth Acid 303"; break;
+            case 21: statusMsg = "Synthèse DSP locale Synth Brass"; break;
+            case 22: statusMsg = "Synthèse DSP locale Pluck"; break;
+            case 23: statusMsg = "Synthèse vocale locale (Français)"; break;
             default: statusMsg = "Synthèse DSP locale Kick"; break;
         }
         if (rejectedCollapsedOnnx)

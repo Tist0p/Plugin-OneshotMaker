@@ -38,6 +38,7 @@ struct KickDspParams
     int lockedKeyIndex = 0; // 0 = Libre
     juce::String suggestedFilename { "kick_techno_50hz" };
     juce::String notes;
+    juce::String vocalText;
 };
 
 struct TextTokenBatch

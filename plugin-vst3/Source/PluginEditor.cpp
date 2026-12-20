@@ -27,8 +27,8 @@ const std::array<CategoryAccentPalette, 8> kCategoryAccents = {{
     { juce::Colour(0xff45dfdf), juce::Colour(0xffaef5f5), juce::Colour(0xff248080) }, // 2 Cordes
     { juce::Colour(0xff45e6c4), juce::Colour(0xffb0f7e8), juce::Colour(0xff248570) }, // 3 Vent
     { juce::Colour(0xff4ee6a3), juce::Colour(0xffb4f7da), juce::Colour(0xff27855c) }, // 4 Claviers
-    { juce::Colour(0xff5ee384), juce::Colour(0xffbbf5cb), juce::Colour(0xff308048) }, // 5 Synth V3
-    { juce::Colour(0xff74e067), juce::Colour(0xffc5f5bf), juce::Colour(0xff3d7f36) }, // 6 Vocals V3
+    { juce::Colour(0xff5ee384), juce::Colour(0xffbbf5cb), juce::Colour(0xff308048) }, // 5 Synth
+    { juce::Colour(0xff74e067), juce::Colour(0xffc5f5bf), juce::Colour(0xff3d7f36) }, // 6 Vocals
     { juce::Colour(0xff8ce053), juce::Colour(0xffd0f5b8), juce::Colour(0xff4d822a) }  // 7 VFX
 }};
 
@@ -87,9 +87,31 @@ std::array<const char*, 10> getContextualStyleLabels(int soundType)
         case 16: // Trompette
             return { "Attaque", "Note", "Vibrato", "Tenue", "Piston",
                      "Pavillon", "Cuivre", "Corps", "Brillance", "Presence" };
+        case 3: // Synth Lead
+            return { "Glissando", "Note", "Portamento", "Tenue", "Attaque",
+                     "Harmonique", "Drive", "Sub", "Filtre", "Presence" };
+        case 4: // Vocal (EN)
+        case 23: // Vocal (FR)
+            return { "Intonation", "Hauteur", "Vibrato", "Souffle", "Articul.",
+                     "Formants", "Grain", "Poitrine", "Clarte", "Volume" };
         case 17: // Noise / Texture
             return { "Grain", "Assise", "Mouvement", "Nappe", "Frottement",
                      "Timbre", "Saturation", "Densite", "Air", "Volume" };
+        case 18: // Synth Pad
+            return { "Ouverture", "Note", "Attaque", "Nappe", "Shifting",
+                     "Chaleur", "Drive", "Corps", "Air", "Largeur" };
+        case 19: // Synth Stab
+            return { "Clac", "Note", "Envelope", "Coupe", "Impact",
+                     "Detune", "Saturation", "Epaisseur", "Brillance", "Punch" };
+        case 20: // Synth Acid 303
+            return { "Accent", "Note", "Env Mod", "Decay", "Resonance",
+                     "Carre/Scie", "Overdrive", "Sub", "Cutoff", "Morsure" };
+        case 21: // Synth Brass
+            return { "Cuivre", "Note", "Gonfle", "Tenue", "Souffle",
+                     "Detune", "Chaleur", "Corps", "Ouverture", "Presence" };
+        case 22: // Pluck
+            return { "Pincement", "Note", "Clac", "Decay", "Attaque",
+                     "Brillance", "Chaleur", "Corps", "Filtre", "Presence" };
         default: // Kick
             return { "Attaque", "Sub", "Chute", "Tenue", "Clac",
                      "Grain", "Chaleur", "Rondeur", "Ouverture", "Frappe" };
@@ -112,10 +134,18 @@ int getDefaultDurationForSound(int soundType) noexcept
         case 12: return 650; // Piano
         case 13: return 460; // Guitare
         case 14: return 680; // Accordeon
+        case 3:  return 560;  // Synth Lead
+        case 4:  return 1800; // Vocal (EN)
         case 15: return 1800; // Riser
         case 16: return 620;  // Trompette
         case 17: return 2400; // Noise / Texture
-        default: return 360; // Kick
+        case 18: return 2200; // Synth Pad
+        case 19: return 380;  // Synth Stab
+        case 20: return 420;  // Synth Acid 303
+        case 21: return 720;  // Synth Brass
+        case 22: return 360;  // Pluck
+        case 23: return 1900; // Vocal (FR)
+        default: return 360;  // Kick
     }
 }
 
@@ -125,6 +155,8 @@ juce::String getContextualLoopButtonText(int soundType)
     {
         case 1:  return "Backbeat Snare";
         case 2:  return "Groove Hi-Hat";
+        case 3:  return "Arpege Lead";
+        case 4:  return "Phrase Vocale";
         case 6:  return "Off-Beat OpenHat";
         case 7:  return "Pattern Tom";
         case 5:  return "Ligne de Basse";
@@ -138,6 +170,12 @@ juce::String getContextualLoopButtonText(int soundType)
         case 15: return "Build-up Riser";
         case 16: return "Melodie Trompette";
         case 17: return "Nappe Texture";
+        case 18: return "Nappe Pad";
+        case 19: return "Stab Accord";
+        case 20: return "Ligne Acid 303";
+        case 21: return "Melodie Brass";
+        case 22: return "Arpege Pluck";
+        case 23: return "Phrase Vocale";
         default: return "Boucle Kick";
     }
 }
@@ -242,7 +280,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     contentRoot.addAndMakeVisible(brandLabel);
 
     static constexpr std::array<const char*, 8> kCategoryLabels = {
-        "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth V3", "Vocals V3", "VFX"
+        "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth", "Vocals", "VFX"
     };
     static constexpr std::array<int, 8> kCategoryDefaultSound = {
         0, 5, 10, 9, 12, 3, 4, 15
@@ -255,16 +293,24 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         btn.getProperties().set("tabAccentRgb", static_cast<int64_t>(kCategoryAccents[i].accent.getARGB()));
         contentRoot.addAndMakeVisible(btn);
         btn.onClick = [this, &apvts, i]() {
+            const int prevCat = juce::roundToInt(apvts.getRawParameterValue("category")->load());
+            const int prevSound = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
             const int targetSound = kCategoryDefaultSound[i];
+            if (prevCat != static_cast<int>(i) || prevSound != targetSound)
+                clearPromptsForInstrumentSwitch();
             if (auto* st = apvts.getParameter("soundType"))
                 st->setValueNotifyingHost(st->convertTo0to1(static_cast<float>(targetSound)));
             if (auto* cat = apvts.getParameter("category"))
                 cat->setValueNotifyingHost(cat->convertTo0to1(static_cast<float>(i)));
-            if (targetSound != 3 && targetSound != 4)
-                applyDefaultDurationForSound(targetSound);
+            applyDefaultDurationForSound(targetSound);
             updateSoundTypeDropdown();
         };
     }
+
+    soundTypeLabel.setColour(juce::Label::textColourId, kTextMuted);
+    soundTypeLabel.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
+    soundTypeLabel.setJustificationType(juce::Justification::centredRight);
+    contentRoot.addAndMakeVisible(soundTypeLabel);
 
     contentRoot.addAndMakeVisible(soundTypeBox);
     soundTypeBox.onChange = [this, &apvts]() {
@@ -274,19 +320,18 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         const int stIdx = id - 1;
         if (id > 0)
         {
+            const int prevSound = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
+            if (stIdx != prevSound)
+                clearPromptsForInstrumentSwitch();
             if (auto* param = apvts.getParameter("soundType"))
                 param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(stIdx)));
-            if (stIdx != 3 && stIdx != 4)
-                applyDefaultDurationForSound(stIdx);
+            applyDefaultDurationForSound(stIdx);
         }
-        const bool supported = (id > 0 && stIdx != 3 && stIdx != 4);
-        const bool wasVisible = v0NoticeLabel.isVisible();
-        v0NoticeLabel.setVisible(!supported);
-        generateButton.setEnabled(supported);
-        randomPromptButton.setEnabled(supported);
+        v0NoticeLabel.setVisible(false);
+        generateButton.setEnabled(true);
+        randomPromptButton.setEnabled(true);
         updateDspControlLabels();
-        if (wasVisible != v0NoticeLabel.isVisible())
-            resized();
+        layoutContent();
     };
     updateSoundTypeDropdown();
 
@@ -319,13 +364,16 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     durationAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         apvts, "durationMs", durationSlider);
 
-    v0NoticeLabel.setText(
-        "Synth et Vocal sont reportes a la V.3. Utilisez Drums, Basse, Cordes, Vent, Claviers ou VFX.",
-        juce::dontSendNotification);
+    v0NoticeLabel.setText({}, juce::dontSendNotification);
     v0NoticeLabel.setColour(juce::Label::textColourId, activeAccentBright);
     v0NoticeLabel.setFont(juce::Font(juce::FontOptions(11.5f)));
     v0NoticeLabel.setVisible(false);
     contentRoot.addChildComponent(v0NoticeLabel);
+
+    promptLabel.setColour(juce::Label::textColourId, kTextMuted);
+    promptLabel.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+    promptLabel.setVisible(false);
+    contentRoot.addChildComponent(promptLabel);
 
     promptEditor.setMultiLine(true);
     promptEditor.setReturnKeyStartsNewLine(false);
@@ -338,6 +386,23 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     promptEditor.onTextChange = [this]() { audioProcessor.setCurrentPrompt(promptEditor.getText()); };
     contentRoot.addAndMakeVisible(promptEditor);
 
+    vocalTextLabel.setColour(juce::Label::textColourId, kTextMuted);
+    vocalTextLabel.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+    vocalTextLabel.setVisible(false);
+    contentRoot.addChildComponent(vocalTextLabel);
+
+    vocalTextEditor.setMultiLine(true);
+    vocalTextEditor.setReturnKeyStartsNewLine(false);
+    vocalTextEditor.setText(audioProcessor.getCurrentVocalText(), juce::dontSendNotification);
+    vocalTextEditor.onReturnKey = [this]() { generateButton.triggerClick(); };
+    vocalTextEditor.setColour(juce::TextEditor::backgroundColourId, kSurfaceDark);
+    vocalTextEditor.setColour(juce::TextEditor::textColourId, kTextPrimary);
+    vocalTextEditor.setColour(juce::TextEditor::outlineColourId, kBorderSeam);
+    vocalTextEditor.setColour(juce::TextEditor::focusedOutlineColourId, activeAccent);
+    vocalTextEditor.onTextChange = [this]() { audioProcessor.setCurrentVocalText(vocalTextEditor.getText()); };
+    vocalTextEditor.setVisible(false);
+    contentRoot.addChildComponent(vocalTextEditor);
+
     generateButton.getProperties().set("hwPrimary", true);
     contentRoot.addAndMakeVisible(generateButton);
     generateButton.onClick = [this, &apvts]() {
@@ -347,6 +412,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         const int dur = juce::roundToInt(apvts.getRawParameterValue("durationMs")->load());
         const int keyIdx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
         const int soundType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
+        audioProcessor.setCurrentVocalText(vocalTextEditor.getText());
         audioProcessor.requestGenerateFromPrompt(promptEditor.getText(), genre, dur, keyIdx, soundType);
     };
 
@@ -597,17 +663,33 @@ OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
     setLookAndFeel(nullptr);
 }
 
+void OneShotForgeAudioProcessorEditor::clearPromptsForInstrumentSwitch()
+{
+    promptEditor.setText({}, juce::dontSendNotification);
+    audioProcessor.setCurrentPrompt({});
+    vocalTextEditor.setText({}, juce::dontSendNotification);
+    audioProcessor.setCurrentVocalText({});
+}
+
 void OneShotForgeAudioProcessorEditor::applyRandomPrompt()
 {
     auto& apvts = audioProcessor.getApvts();
     const int curType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
-    const int targetType = (curType != 3 && curType != 4) ? curType : 0;
 
     const uint64_t seed = static_cast<uint64_t>(juce::Time::getHighResolutionTicks())
                         ^ (++randomPromptCounter * 2654435761ull);
-    const auto newPrompt = PromptConditioner::generateRandomPrompt(targetType, seed);
+    const auto newPrompt = PromptConditioner::generateRandomPrompt(curType, seed);
     promptEditor.setText(newPrompt, juce::dontSendNotification);
     audioProcessor.setCurrentPrompt(newPrompt);
+
+    if ((curType == 4 || curType == 23) && vocalTextEditor.getText().trim().isEmpty())
+    {
+        const juce::String defaultText = (curType == 23)
+            ? juce::String::fromUTF8("le g\xc3\xa2teau est un mensonge")
+            : juce::String("the cake is a lie");
+        vocalTextEditor.setText(defaultText, juce::dontSendNotification);
+        audioProcessor.setCurrentVocalText(defaultText);
+    }
 }
 
 void OneShotForgeAudioProcessorEditor::updateDspControlLabels()
@@ -674,7 +756,7 @@ bool OneShotForgeAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
         return true;
     }
 
-    if (promptEditor.hasKeyboardFocus(true))
+    if (promptEditor.hasKeyboardFocus(true) || vocalTextEditor.hasKeyboardFocus(true))
         return false;
 
     if (key.getModifiers().isCommandDown())
@@ -715,6 +797,7 @@ void OneShotForgeAudioProcessorEditor::applyCategoryAccent(int catIdx)
     brandLabel.setColour(juce::Label::textColourId, activeAccent);
     v0NoticeLabel.setColour(juce::Label::textColourId, activeAccentBright);
     promptEditor.setColour(juce::TextEditor::focusedOutlineColourId, activeAccent);
+    vocalTextEditor.setColour(juce::TextEditor::focusedOutlineColourId, activeAccent);
     loopButton.setColour(juce::TextButton::textColourOnId, activeAccentBright);
 
     refreshPostTransformButtons();
@@ -744,7 +827,10 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
     updatingSoundTypeUi = true;
     soundTypeBox.clear(juce::dontSendNotification);
 
-    const bool wasVisible = v0NoticeLabel.isVisible();
+    const bool wasVocalUi = vocalTextEditor.isVisible();
+    const bool isVocalCat = (catIdx == 6);
+    soundTypeLabel.setText(isVocalCat ? "LANGUE" : "SON", juce::dontSendNotification);
+
     int defaultSound = 0;
     auto isValidForCategory = [catIdx](int st) -> bool {
         switch (catIdx)
@@ -753,9 +839,9 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
             case 1: return st == 5;
             case 2: return st == 10 || st == 11 || st == 13;
             case 3: return st == 9 || st == 14 || st == 16;
-            case 4: return st == 12 || st == 8;
-            case 5: return st == 3;
-            case 6: return st == 4;
+            case 4: return st == 12 || st == 8 || st == 22;
+            case 5: return st == 3 || st == 18 || st == 19 || st == 20 || st == 21;
+            case 6: return st == 4 || st == 23;
             case 7: return st == 15 || st == 17;
             default: return false;
         }
@@ -790,14 +876,20 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
         case 4: // Claviers
             soundTypeBox.addItem("Piano", 13);
             soundTypeBox.addItem("Bell", 9);
+            soundTypeBox.addItem("Pluck", 23);
             defaultSound = 12;
             break;
-        case 5: // Synth (V.3)
-            soundTypeBox.addItem("Synth (V.3)", 4);
+        case 5: // Synth
+            soundTypeBox.addItem("Lead", 4);
+            soundTypeBox.addItem("Pad", 19);
+            soundTypeBox.addItem("Stab", 20);
+            soundTypeBox.addItem("Acid 303", 21);
+            soundTypeBox.addItem("Brass", 22);
             defaultSound = 3;
             break;
-        case 6: // Vocals (V.3)
-            soundTypeBox.addItem("Vocal (V.3)", 5);
+        case 6: // Vocals
+            soundTypeBox.addItem("English", 5);
+            soundTypeBox.addItem(juce::String::fromUTF8("Fran\xc3\xa7ais"), 24);
             defaultSound = 4;
             break;
         case 7: // VFX
@@ -816,16 +908,38 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
             st->setValueNotifyingHost(st->convertTo0to1(static_cast<float>(defaultSound)));
     }
 
-    const bool supported = (targetSound != 3 && targetSound != 4);
-    v0NoticeLabel.setVisible(!supported);
-    generateButton.setEnabled(supported);
-    randomPromptButton.setEnabled(supported);
+    v0NoticeLabel.setVisible(false);
+    generateButton.setEnabled(true);
+    randomPromptButton.setEnabled(true);
+
+    promptLabel.setVisible(isVocalCat);
+    vocalTextLabel.setVisible(isVocalCat);
+    vocalTextEditor.setVisible(isVocalCat);
+    if (isVocalCat)
+    {
+        promptEditor.setTextToShowWhenEmpty(
+            targetSound == 23
+                ? juce::String::fromUTF8("Voix grave, robotique, femme douce...")
+                : juce::String("Deep voice, soft female, robot, whisper..."),
+            kTextMuted.withAlpha(0.55f));
+        vocalTextEditor.setTextToShowWhenEmpty(
+            targetSound == 23
+                ? juce::String::fromUTF8("le g\xc3\xa2teau est un mensonge")
+                : juce::String("the cake is a lie"),
+            kTextMuted.withAlpha(0.55f));
+    }
+    else
+    {
+        promptEditor.setTextToShowWhenEmpty(
+            "Decrivez le son souhaite (ex: attaque seche, sub propre, saturation)...",
+            kTextMuted.withAlpha(0.55f));
+    }
 
     updatingSoundTypeUi = false;
     updateDspControlLabels();
 
-    if (wasVisible != v0NoticeLabel.isVisible())
-        resized();
+    if (wasVocalUi != isVocalCat)
+        layoutContent();
 }
 
 void OneShotForgeAudioProcessorEditor::parameterChanged(const juce::String& parameterID, float newValue)
@@ -930,6 +1044,10 @@ void OneShotForgeAudioProcessorEditor::refreshHistoryComboBox()
     const auto procPrompt = audioProcessor.getCurrentPrompt();
     if (!promptEditor.hasKeyboardFocus(true) && promptEditor.getText() != procPrompt)
         promptEditor.setText(procPrompt, juce::dontSendNotification);
+
+    const auto procVocalText = audioProcessor.getCurrentVocalText();
+    if (!vocalTextEditor.hasKeyboardFocus(true) && vocalTextEditor.getText() != procVocalText)
+        vocalTextEditor.setText(procVocalText, juce::dontSendNotification);
 
     updatingHistoryBox = false;
     refreshFeedbackUi();
@@ -1165,8 +1283,8 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
 
     // Top Control Plate (2 clean rows):
     // Left: Fixed-width vertical slide switch (Pro/Style — ZERO shift!)
-    // Row 1: Brand + 8 family category tabs (Drums, Basse, Cordes, Vent, Claviers, Synth V3, Vocals V3, VFX)
-    // Row 2: Sound | Genre | Key Lock | Mono/Stereo switch | Duree horizontal fader
+    // Row 1: Brand + 8 family category tabs (Drums, Basse, Cordes, Vent, Claviers, Synth, Vocals, VFX)
+    // Row 2: Son/Langue | Sound | Genre | Key Lock | Mono/Stereo switch | Duree horizontal fader
     headerPlateBounds = area.removeFromTop(104).expanded(4, 2);
     auto topBar = headerPlateBounds.reduced(14, 8);
 
@@ -1188,15 +1306,17 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
 
     topBar.removeFromTop(6);
     auto row2 = topBar.removeFromTop(48);
-    soundTypeBox.setBounds(row2.removeFromLeft(172).withSizeKeepingCentre(172, 28));
+    soundTypeLabel.setBounds(row2.removeFromLeft(50).withSizeKeepingCentre(50, 28));
+    row2.removeFromLeft(4);
+    soundTypeBox.setBounds(row2.removeFromLeft(156).withSizeKeepingCentre(156, 28));
     row2.removeFromLeft(8);
-    genreBox.setBounds(row2.removeFromLeft(186).withSizeKeepingCentre(186, 28));
+    genreBox.setBounds(row2.removeFromLeft(166).withSizeKeepingCentre(166, 28));
     row2.removeFromLeft(8);
-    keyLockBox.setBounds(row2.removeFromLeft(188).withSizeKeepingCentre(188, 28));
+    keyLockBox.setBounds(row2.removeFromLeft(168).withSizeKeepingCentre(168, 28));
     row2.removeFromLeft(10);
     channelModeToggle.setBounds(row2.removeFromLeft(56).withSizeKeepingCentre(56, 46));
     row2.removeFromLeft(10);
-    durationLabel.setBounds(row2.removeFromLeft(48).withSizeKeepingCentre(48, 28));
+    durationLabel.setBounds(row2.removeFromLeft(46).withSizeKeepingCentre(46, 28));
     row2.removeFromLeft(4);
     durationSlider.setBounds(row2.withSizeKeepingCentre(row2.getWidth(), 28));
 
@@ -1215,7 +1335,21 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     loadOnnxButton.setBounds(topActionRow.reduced(2, 0));
     randomPromptButton.setBounds(rightActions.removeFromLeft(184).reduced(2, 0));
     promptRow.removeFromRight(10);
-    promptEditor.setBounds(promptRow);
+    if (vocalTextEditor.isVisible())
+    {
+        const int halfW = (promptRow.getWidth() - 8) / 2;
+        auto voiceCol = promptRow.removeFromLeft(halfW);
+        promptRow.removeFromLeft(8);
+        auto textCol = promptRow;
+        promptLabel.setBounds(voiceCol.removeFromTop(14));
+        promptEditor.setBounds(voiceCol);
+        vocalTextLabel.setBounds(textCol.removeFromTop(14));
+        vocalTextEditor.setBounds(textCol);
+    }
+    else
+    {
+        promptEditor.setBounds(promptRow);
+    }
 
     area.removeFromTop(5);
     statusLabel.setBounds(area.removeFromTop(18));

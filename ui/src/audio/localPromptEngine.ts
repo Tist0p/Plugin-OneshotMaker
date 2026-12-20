@@ -497,6 +497,90 @@ export function generateLocalKickParams(input: {
     lowpassCutoffHz = 6400;
     punchBoostDb = 2.0;
     tailShape = "round";
+  } else if (soundType === "pluck") {
+    startFreqHz = 280;
+    endFreqHz = 55;
+    pitchDecayMs = 16;
+    bodyRatio = 0.52;
+    transientClickGain = 0.72;
+    transientToneHz = 3200;
+    driveAmount = 0.08;
+    subHarmonicBoost = 0.46;
+    lowpassCutoffHz = 7200;
+    punchBoostDb = 3.2;
+    tailShape = "tight";
+  } else if (soundType === "synth_lead") {
+    startFreqHz = 260;
+    endFreqHz = 55;
+    pitchDecayMs = 34;
+    bodyRatio = 0.86;
+    transientClickGain = 0.54;
+    transientToneHz = 2800;
+    driveAmount = 0.24;
+    subHarmonicBoost = 0.56;
+    lowpassCutoffHz = 6400;
+    punchBoostDb = 3.6;
+    tailShape = "round";
+  } else if (soundType === "synth_pad") {
+    startFreqHz = 175;
+    endFreqHz = 49;
+    pitchDecayMs = 74;
+    bodyRatio = 0.92;
+    transientClickGain = 0.2;
+    transientToneHz = 1950;
+    driveAmount = 0.12;
+    subHarmonicBoost = 0.68;
+    lowpassCutoffHz = 4600;
+    punchBoostDb = 2.2;
+    tailShape = "round";
+  } else if (soundType === "synth_stab") {
+    startFreqHz = 275;
+    endFreqHz = 55;
+    pitchDecayMs = 18;
+    bodyRatio = 0.48;
+    transientClickGain = 0.76;
+    transientToneHz = 3100;
+    driveAmount = 0.3;
+    subHarmonicBoost = 0.52;
+    lowpassCutoffHz = 6800;
+    punchBoostDb = 4.6;
+    tailShape = "tight";
+  } else if (soundType === "synth_acid") {
+    startFreqHz = 230;
+    endFreqHz = 49;
+    pitchDecayMs = 28;
+    bodyRatio = 0.64;
+    transientClickGain = 0.82;
+    transientToneHz = 2500;
+    driveAmount = 0.56;
+    subHarmonicBoost = 0.48;
+    lowpassCutoffHz = 5800;
+    punchBoostDb = 6.2;
+    tailShape = "tight";
+  } else if (soundType === "synth_brass") {
+    startFreqHz = 220;
+    endFreqHz = 49;
+    pitchDecayMs = 42;
+    bodyRatio = 0.84;
+    transientClickGain = 0.42;
+    transientToneHz = 2350;
+    driveAmount = 0.26;
+    subHarmonicBoost = 0.6;
+    lowpassCutoffHz = 5400;
+    punchBoostDb = 3.8;
+    tailShape = "round";
+  } else if (soundType === "vocal_en" || soundType === "vocal_fr") {
+    startFreqHz = 190;
+    endFreqHz = 49;
+    pitchDecayMs = 36;
+    bodyRatio = 0.68;
+    transientClickGain = 0.38;
+    transientToneHz = 2600;
+    driveAmount = 0.1;
+    subHarmonicBoost = 0.34;
+    lowpassCutoffHz = 7800;
+    punchBoostDb = 2.4;
+    tailShape = "round";
   }
 
   let bodyDecayMs = Math.round(targetDuration * bodyRatio);
@@ -507,6 +591,7 @@ export function generateLocalKickParams(input: {
   const isBass = soundType === "bass";
   const isTonalV2 =
     soundType === "bell" ||
+    soundType === "pluck" ||
     soundType === "flute" ||
     soundType === "harp" ||
     soundType === "violin" ||
@@ -514,6 +599,13 @@ export function generateLocalKickParams(input: {
     soundType === "guitar" ||
     soundType === "accordion" ||
     soundType === "trumpet" ||
+    soundType === "synth_lead" ||
+    soundType === "synth_pad" ||
+    soundType === "synth_stab" ||
+    soundType === "synth_acid" ||
+    soundType === "synth_brass" ||
+    soundType === "vocal_en" ||
+    soundType === "vocal_fr" ||
     soundType === "riser" ||
     soundType === "noise_texture";
 
@@ -1003,6 +1095,74 @@ export function generateRandomPrompt(soundType: SoundType): string {
     const motion = ["accord tenu et respiration lente", "harmoniques douces et craquements discrets", "mouvement lent de formant", "gonflement progressif homogène"];
     const tails = ["sustain long et ample", "fondu doux naturel", "plateau volumineux équilibré", "espace immersif"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "pluck") {
+    const bases = ["Pluck clavier moderne", "Pluck synthétique", "Pluck tropical lumineux", "Pluck house"];
+    const colors = ["cristallin et nerveux", "doux et rond", "métallique précis", "vintage analogique", "sombre et feutré"];
+    const atk = ["attaque très claquante", "transitoire de filtre vive", "frappe staccato sèche", "pincement perlé"];
+    const tails = ["chute rapide et propre", "résonance discrète", "harmoniques brillantes", "punch club léger"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(atk)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "synth_lead") {
+    const bases = ["Lead synthé", "Lead supersaw", "Lead analogique solo", "Lead cyber"];
+    const colors = ["incisif et brillant", "épais et large", "agressif saturé", "chaud rétro 80s", "chantant expressif"];
+    const motion = ["vibrato naturel en tenue", "glide rapide à l'attaque", "filtre résonant ouvert", "unison detuned"];
+    const tails = ["présence mix lead", "sustain puissant", "médiums tranchants", "queue propre"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "synth_pad") {
+    const bases = ["Pad analogique", "Pad éthéré", "Nappe synthé large", "Pad cinéma"];
+    const colors = ["chaud et enveloppant", "sombre et profond", "lumineux céleste", "vintage tape", "spatial planant"];
+    const motion = ["attaque lente respirante", "chorus large detuned", "balayage de filtre doux", "ondulation organique"];
+    const tails = ["sustain long et ample", "fondu soyeux", "plateau dense équilibré", "profondeur immersive"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "synth_stab") {
+    const bases = ["Stab d'accord", "Synth stab house", "Chord stab techno", "Stab club"];
+    const colors = ["punchy et brillant", "sombre et tendu", "saturé rave 90s", "sec et percussif", "chaleureux analogique"];
+    const atk = ["enveloppe de filtre nerveuse", "attaque claquante", "accent résonant sec", "impact net"];
+    const tails = ["extinction rapide tight", "queue courte gated", "punch club immédiat", "relief franc"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(atk)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "synth_acid") {
+    const bases = ["Acid 303", "Ligne acid", "Synthé 303 résonant", "Acid squelch"];
+    const colors = ["mordant et saturé", "agressif industriel", "nerveux et sec", "overdrive analogique", "hypnotique sombre"];
+    const filt = ["balayage de filtre très résonant", "accent squelch marqué", "slide subtil à l'attaque", "drive prononcé"];
+    const tails = ["caractère TB-303 net", "queue courte tendue", "punch rave", "médiums grinçants"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(filt)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "synth_brass") {
+    const bases = ["Synth brass", "Cuivres analogiques", "Brass 80s", "Poly brass"];
+    const colors = ["puissant et majestueux", "chaud et rétro", "brillant cinéma", "épais et large", "sombre synthwave"];
+    const atk = ["gonflement de filtre progressif", "attaque franche cuivrée", "léger pitch scoop initial", "bloom analogique"];
+    const tails = ["saturation douce", "sustain riche et plein", "relief large", "tenue noble"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(atk)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "vocal_en") {
+    const profiles = [
+      "Deep male robot vocoder voice, crisp articulation, slight metallic ring",
+      "Soft airy female whisper voice, intimate breathy texture, gentle tone",
+      "Warm choir harmony voice, wide chorus unison, slow cinematic delivery",
+      "Vintage radio megaphone voice, lo-fi band-limited grit, energetic pace",
+      "Gritty dark monster voice, low raspy formant, saturated aggressive edge",
+      "Bright autotune pop vocal, clean tuned pitch, modern expressive clarity",
+      "Expressive sung female voice, smooth vibrato, warm natural presence",
+      "Android monotone cyber voice, fast robotic delivery, sharp clean highs",
+    ];
+    return pickRandom(profiles);
+  }
+  if (soundType === "vocal_fr") {
+    const profiles = [
+      "Voix d'homme grave et robotique, vocoder net, timbre métallique subtil",
+      "Voix de femme douce et chuchotée, souffle intime aérien, rendu feutré",
+      "Choeur éthéré large, chorus unison harmonique, débit lent cinématique",
+      "Voix radio vintage lo-fi, grain téléphone mégaphone, rythme énergique",
+      "Voix de démon sombre et éraillée, formants graves saturés agressifs",
+      "Voix claire autotune moderne, justesse calibrée, présence brillante",
+      "Voix chantée féminine expressive, vibrato doux naturel et chaleureux",
+      "Voix d'enfant aiguë et rapide, timbre lumineux ludique, légère brillance",
+    ];
+    return pickRandom(profiles);
   }
 
   const bases = ["Kick", "Kick studio", "Gros kick", "Kick club"];

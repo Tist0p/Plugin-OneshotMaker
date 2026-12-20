@@ -478,6 +478,55 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
         p.subHarmonicBoost = 0.42; p.lowpassCutoffHz = 6400.0; p.punchBoostDb = 2.0;
         p.tailShape = TailShape::Round;
     }
+    else if (soundType == 3) // Synth Lead (V3)
+    {
+        p.startFreqHz = 260.0; p.endFreqHz = 55.0; p.pitchDecayMs = 34; bodyRatio = 0.86;
+        p.transientClickGain = 0.54; p.transientToneHz = 2800.0; p.driveAmount = 0.24;
+        p.subHarmonicBoost = 0.56; p.lowpassCutoffHz = 6400.0; p.punchBoostDb = 3.6;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 18) // Synth Pad (V3)
+    {
+        p.startFreqHz = 175.0; p.endFreqHz = 49.0; p.pitchDecayMs = 74; bodyRatio = 0.92;
+        p.transientClickGain = 0.20; p.transientToneHz = 1950.0; p.driveAmount = 0.12;
+        p.subHarmonicBoost = 0.68; p.lowpassCutoffHz = 4600.0; p.punchBoostDb = 2.2;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 19) // Synth Stab (V3)
+    {
+        p.startFreqHz = 275.0; p.endFreqHz = 55.0; p.pitchDecayMs = 18; bodyRatio = 0.48;
+        p.transientClickGain = 0.76; p.transientToneHz = 3100.0; p.driveAmount = 0.30;
+        p.subHarmonicBoost = 0.52; p.lowpassCutoffHz = 6800.0; p.punchBoostDb = 4.6;
+        p.tailShape = TailShape::Tight;
+    }
+    else if (soundType == 20) // Synth Acid 303 (V3)
+    {
+        p.startFreqHz = 230.0; p.endFreqHz = 49.0; p.pitchDecayMs = 28; bodyRatio = 0.64;
+        p.transientClickGain = 0.82; p.transientToneHz = 2500.0; p.driveAmount = 0.56;
+        p.subHarmonicBoost = 0.48; p.lowpassCutoffHz = 5800.0; p.punchBoostDb = 6.2;
+        p.tailShape = TailShape::Tight;
+    }
+    else if (soundType == 21) // Synth Brass (V3)
+    {
+        p.startFreqHz = 220.0; p.endFreqHz = 49.0; p.pitchDecayMs = 42; bodyRatio = 0.84;
+        p.transientClickGain = 0.42; p.transientToneHz = 2350.0; p.driveAmount = 0.26;
+        p.subHarmonicBoost = 0.60; p.lowpassCutoffHz = 5400.0; p.punchBoostDb = 3.8;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 22) // Keys Pluck (V3)
+    {
+        p.startFreqHz = 280.0; p.endFreqHz = 55.0; p.pitchDecayMs = 16; bodyRatio = 0.52;
+        p.transientClickGain = 0.72; p.transientToneHz = 3200.0; p.driveAmount = 0.08;
+        p.subHarmonicBoost = 0.46; p.lowpassCutoffHz = 7200.0; p.punchBoostDb = 3.2;
+        p.tailShape = TailShape::Tight;
+    }
+    else if (soundType == 4 || soundType == 23) // Vocal EN / FR (V3)
+    {
+        p.startFreqHz = 190.0; p.endFreqHz = 49.0; p.pitchDecayMs = 36; bodyRatio = 0.68;
+        p.transientClickGain = 0.38; p.transientToneHz = 2600.0; p.driveAmount = 0.10;
+        p.subHarmonicBoost = 0.34; p.lowpassCutoffHz = 7800.0; p.punchBoostDb = 2.4;
+        p.tailShape = TailShape::Round;
+    }
 
     p.bodyDecayMs = static_cast<int>(p.durationMs * bodyRatio);
 
@@ -486,7 +535,7 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     const bool isCymbal = (soundType == 2 || soundType == 6);
     const bool isTom = (soundType == 7);
     const bool isBass = (soundType == 5);
-    const bool isTonalV2 = (soundType >= 8 && soundType <= 17);
+    const bool isTonalV2 = (soundType == 3 || soundType == 4 || (soundType >= 8 && soundType <= 23));
     const std::string text = normalizeAsciiLower(prompt).toStdString();
     juce::StringArray cues;
 
@@ -849,6 +898,14 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     else if (soundType == 15) instrumentPrefix = "riser";
     else if (soundType == 16) instrumentPrefix = "trumpet";
     else if (soundType == 17) instrumentPrefix = "noise_texture";
+    else if (soundType == 3)  instrumentPrefix = "synth_lead";
+    else if (soundType == 4)  instrumentPrefix = "vocal_en";
+    else if (soundType == 18) instrumentPrefix = "synth_pad";
+    else if (soundType == 19) instrumentPrefix = "synth_stab";
+    else if (soundType == 20) instrumentPrefix = "synth_acid";
+    else if (soundType == 21) instrumentPrefix = "synth_brass";
+    else if (soundType == 22) instrumentPrefix = "pluck";
+    else if (soundType == 23) instrumentPrefix = "vocal_fr";
 
     juce::String slug = genre.toLowerCase().retainCharacters("abcdefghijklmnopqrstuvwxyz0123456789");
     if (slug.isEmpty()) slug = "studio";
@@ -858,9 +915,19 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
                     : (juce::String(juce::roundToInt(p.endFreqHz)) + "hz"));
     p.suggestedFilename = instrumentPrefix + "_" + slug + "_" + keyPart;
 
-    p.notes = cues.isEmpty()
-        ? ("Profil " + instrumentPrefix.toUpperCase() + " " + genre + " (" + juce::String(p.durationMs) + " ms)")
-        : ("Analyse locale (" + instrumentPrefix.toUpperCase() + ") : " + cues.joinIntoString(" · "));
+    // Preserve raw voice descriptor cues inside notes for vocal synthesis
+    if (soundType == 4 || soundType == 23)
+    {
+        p.notes = prompt.trim().isNotEmpty()
+            ? prompt.trim()
+            : ("Profil vocal " + juce::String(soundType == 23 ? "FR" : "EN") + " neutre");
+    }
+    else
+    {
+        p.notes = cues.isEmpty()
+            ? ("Profil " + instrumentPrefix.toUpperCase() + " " + genre + " (" + juce::String(p.durationMs) + " ms)")
+            : ("Analyse locale (" + instrumentPrefix.toUpperCase() + ") : " + cues.joinIntoString(" · "));
+    }
 
     return p;
 }
@@ -1005,6 +1072,14 @@ std::array<float, 128> PromptConditioner::encodeConditioningVector(
     else if (soundType == 15) vec[40] = 0.86f; // Riser (VFX)
     else if (soundType == 16) vec[40] = 0.93f; // Trompette (Vent)
     else if (soundType == 17) vec[40] = 1.00f; // Noise / Texture (VFX)
+    else if (soundType == 3)  vec[40] = 0.28f; // Synth Lead (V3)
+    else if (soundType == 4)  vec[40] = 0.36f; // Vocal EN (V3)
+    else if (soundType == 18) vec[40] = 0.44f; // Synth Pad (V3)
+    else if (soundType == 19) vec[40] = 0.52f; // Synth Stab (V3)
+    else if (soundType == 20) vec[40] = 0.60f; // Synth Acid (V3)
+    else if (soundType == 21) vec[40] = 0.68f; // Synth Brass (V3)
+    else if (soundType == 22) vec[40] = 0.76f; // Keys Pluck (V3)
+    else if (soundType == 23) vec[40] = 0.84f; // Vocal FR (V3)
 
     for (size_t i = 0; i < kExtendedKeywordGroups.size(); ++i)
     {
@@ -1198,6 +1273,82 @@ juce::String PromptConditioner::generateRandomPrompt(int soundType, uint64_t see
         const std::vector<const char*> motion = { "accord tenu et respiration lente", "harmoniques douces et craquements discrets", "mouvement lent de formant", "gonflement progressif homogene" };
         const std::vector<const char*> tails = { "sustain long et ample", "fondu doux naturel", "plateau volumineux equilibre", "espace immersif" };
         return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 3) // Synth Lead
+    {
+        const std::vector<const char*> bases = { "Lead synthe", "Lead supersaw", "Lead analogique solo", "Lead cyber" };
+        const std::vector<const char*> colors = { "incisif et brillant", "epais et large", "agressif sature", "chaud retro 80s", "chantant expressif" };
+        const std::vector<const char*> motion = { "vibrato naturel en tenue", "glide rapide a l'attaque", "filtre resonant ouvert", "unison detuned" };
+        const std::vector<const char*> tails = { "presence mix lead", "sustain puissant", "mediums tranchants", "queue propre" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 18) // Synth Pad
+    {
+        const std::vector<const char*> bases = { "Pad analogique", "Pad ethere", "Nappe synthe large", "Pad cinema" };
+        const std::vector<const char*> colors = { "chaud et enveloppant", "sombre et profond", "lumineux celeste", "vintage tape", "spatial planant" };
+        const std::vector<const char*> motion = { "attaque lente respirante", "chorus large detuned", "balayage de filtre doux", "ondulation organique" };
+        const std::vector<const char*> tails = { "sustain long et ample", "fondu soyeux", "plateau dense equilibre", "profondeur immersive" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 19) // Synth Stab
+    {
+        const std::vector<const char*> bases = { "Stab d'accord", "Synth stab house", "Chord stab techno", "Stab club" };
+        const std::vector<const char*> colors = { "punchy et brillant", "sombre et tendu", "sature rave 90s", "sec et percussif", "chaleureux analogique" };
+        const std::vector<const char*> atk = { "enveloppe de filtre nerveuse", "attaque claquante", "accent resonant sec", "impact net" };
+        const std::vector<const char*> tails = { "extinction rapide tight", "queue courte gated", "punch club immediat", "relief franc" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(atk) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 20) // Synth Acid 303
+    {
+        const std::vector<const char*> bases = { "Acid 303", "Ligne acid", "Synthe 303 resonant", "Acid squelch" };
+        const std::vector<const char*> colors = { "mordant et sature", "agressif industriel", "nerveux et sec", "overdrive analogique", "hypnotique sombre" };
+        const std::vector<const char*> filt = { "balayage de filtre tres resonant", "accent squelch marque", "slide subtil a l'attaque", "drive prononce" };
+        const std::vector<const char*> tails = { "caractere TB-303 net", "queue courte tendue", "punch rave", "mediums grincants" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(filt) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 21) // Synth Brass
+    {
+        const std::vector<const char*> bases = { "Synth brass", "Cuivres analogiques", "Brass 80s", "Poly brass" };
+        const std::vector<const char*> colors = { "puissant et majestueux", "chaud et retro", "brillant cinema", "epais et large", "sombre synthwave" };
+        const std::vector<const char*> atk = { "gonflement de filtre progressif", "attaque franche cuivree", "leger pitch scoop initial", "bloom analogique" };
+        const std::vector<const char*> tails = { "saturation douce", "sustain riche et plein", "relief large", "tenue noble" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(atk) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 22) // Keys Pluck
+    {
+        const std::vector<const char*> bases = { "Pluck clavier moderne", "Pluck synthetique", "Pluck tropical lumineux", "Pluck house" };
+        const std::vector<const char*> colors = { "cristallin et nerveux", "doux et rond", "metallique precis", "vintage analogique", "sombre et feutre" };
+        const std::vector<const char*> atk = { "attaque tres claquante", "transitoire de filtre vive", "frappe staccato seche", "pincement perle" };
+        const std::vector<const char*> tails = { "chute rapide et propre", "resonance discrete", "harmoniques brillantes", "punch club leger" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(atk) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 4) // Vocal EN (voice description only)
+    {
+        const std::vector<const char*> profiles = {
+            "Deep male robot vocoder voice, crisp articulation, slight metallic ring",
+            "Soft airy female whisper voice, intimate breathy texture, gentle tone",
+            "Warm choir harmony voice, wide chorus unison, slow cinematic delivery",
+            "Vintage radio megaphone voice, lo-fi band-limited grit, energetic pace",
+            "Gritty dark monster voice, low raspy formant, saturated aggressive edge",
+            "Bright autotune pop vocal, clean tuned pitch, modern expressive clarity",
+            "Expressive sung female voice, smooth vibrato, warm natural presence",
+            "Android monotone cyber voice, fast robotic delivery, sharp clean highs"
+        };
+        return pick(profiles);
+    }
+    if (soundType == 23) // Vocal FR (voice description only)
+    {
+        const std::vector<const char*> profiles = {
+            "Voix d'homme grave et robotique, vocoder net, timbre metallique subtil",
+            "Voix de femme douce et chuchotee, souffle intime aerien, rendu feutre",
+            "Choeur ethere large, chorus unison harmonique, debit lent cinematique",
+            "Voix radio vintage lo-fi, grain telephone megaphone, rythme energique",
+            "Voix de demon sombre et eraillee, formants graves satures agressifs",
+            "Voix claire autotune moderne, justesse calibree, presence brillante",
+            "Voix chantee feminine expressive, vibrato doux naturel et chaleureux",
+            "Voix d'enfant aigue et rapide, timbre lumineux ludique, legere brillance"
+        };
+        return pick(profiles);
     }
 
     // Kick (0)
