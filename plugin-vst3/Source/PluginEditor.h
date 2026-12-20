@@ -717,6 +717,18 @@ private:
     int hoverStar = 0;
 };
 
+class ChassisRootComponent : public juce::Component
+{
+public:
+    std::function<void(juce::Graphics&)> paintCallback;
+
+    void paint(juce::Graphics& g) override
+    {
+        if (paintCallback)
+            paintCallback(g);
+    }
+};
+
 class OneShotForgeAudioProcessorEditor : public juce::AudioProcessorEditor,
                                          public juce::DragAndDropContainer,
                                          private juce::AudioProcessorValueTreeState::Listener,
@@ -746,9 +758,15 @@ private:
     void chooseAndLoadOnnxModel();
     void chooseAndExportWav();
     void chooseAndExportMp3();
+    void paintCanvas(juce::Graphics& g);
+    void layoutContent();
+
+    static constexpr int kBaseWidth  = 1120;
+    static constexpr int kBaseHeight = 932;
 
     OneShotForgeAudioProcessor& audioProcessor;
     StudioLookAndFeel studioLookAndFeel;
+    ChassisRootComponent contentRoot;
 
     // Top bar
     VerticalModeToggleButton uiModeToggle;

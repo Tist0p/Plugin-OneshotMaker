@@ -200,13 +200,16 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     auto& apvts = audioProcessor.getApvts();
     xyBaseParams = audioProcessor.getActiveDspParams();
 
-    addAndMakeVisible(uiModeToggle);
+    contentRoot.paintCallback = [this](juce::Graphics& g) { paintCanvas(g); };
+    addAndMakeVisible(contentRoot);
+
+    contentRoot.addAndMakeVisible(uiModeToggle);
 
     brandLabel.setText("ONESHOT FORGE", juce::dontSendNotification);
     brandLabel.setJustificationType(juce::Justification::centredLeft);
     brandLabel.setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
     brandLabel.setColour(juce::Label::textColourId, kNeonBlue);
-    addAndMakeVisible(brandLabel);
+    contentRoot.addAndMakeVisible(brandLabel);
 
     static constexpr std::array<const char*, 7> kCategoryLabels = {
         "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth V3", "Vocals V3"
@@ -219,7 +222,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     {
         auto& btn = categoryTabButtons[i];
         btn.setButtonText(kCategoryLabels[i]);
-        addAndMakeVisible(btn);
+        contentRoot.addAndMakeVisible(btn);
         btn.onClick = [this, &apvts, i]() {
             const int targetSound = kCategoryDefaultSound[i];
             if (auto* st = apvts.getParameter("soundType"))
@@ -232,7 +235,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         };
     }
 
-    addAndMakeVisible(soundTypeBox);
+    contentRoot.addAndMakeVisible(soundTypeBox);
     soundTypeBox.onChange = [this, &apvts]() {
         if (updatingSoundTypeUi)
             return;
@@ -259,29 +262,29 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     const auto& genres = PromptConditioner::getGenres();
     for (int i = 0; i < static_cast<int>(genres.size()); ++i)
         genreBox.addItem(genres[static_cast<size_t>(i)], i + 1);
-    addAndMakeVisible(genreBox);
+    contentRoot.addAndMakeVisible(genreBox);
     genreAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, "genreIndex", genreBox);
 
     const auto& keys = PromptConditioner::getMusicalKeys();
     for (int i = 0; i < static_cast<int>(keys.size()); ++i)
         keyLockBox.addItem(keys[static_cast<size_t>(i)].label, i + 1);
-    addAndMakeVisible(keyLockBox);
+    contentRoot.addAndMakeVisible(keyLockBox);
     keyLockAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, "lockedKeyIndex", keyLockBox);
 
     channelModeToggle.setStyleMode(audioProcessor.isStereoOutputEnabled());
-    addAndMakeVisible(channelModeToggle);
+    contentRoot.addAndMakeVisible(channelModeToggle);
 
     durationLabel.setColour(juce::Label::textColourId, kTextMuted);
     durationLabel.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
     durationLabel.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(durationLabel);
+    contentRoot.addAndMakeVisible(durationLabel);
 
     durationSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     durationSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 20);
     durationSlider.setTextBoxIsEditable(true);
-    addAndMakeVisible(durationSlider);
+    contentRoot.addAndMakeVisible(durationSlider);
     durationAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         apvts, "durationMs", durationSlider);
 
@@ -291,7 +294,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     v0NoticeLabel.setColour(juce::Label::textColourId, kNeonBright);
     v0NoticeLabel.setFont(juce::Font(juce::FontOptions(12.0f)));
     v0NoticeLabel.setVisible(false);
-    addChildComponent(v0NoticeLabel);
+    contentRoot.addChildComponent(v0NoticeLabel);
 
     promptEditor.setMultiLine(true);
     promptEditor.setReturnKeyStartsNewLine(false);
@@ -302,10 +305,10 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     promptEditor.setColour(juce::TextEditor::outlineColourId, kBorderSeam);
     promptEditor.setColour(juce::TextEditor::focusedOutlineColourId, kNeonBlue);
     promptEditor.onTextChange = [this]() { audioProcessor.setCurrentPrompt(promptEditor.getText()); };
-    addAndMakeVisible(promptEditor);
+    contentRoot.addAndMakeVisible(promptEditor);
 
     generateButton.getProperties().set("hwPrimary", true);
-    addAndMakeVisible(generateButton);
+    contentRoot.addAndMakeVisible(generateButton);
     generateButton.onClick = [this, &apvts]() {
         const int gIdx = juce::roundToInt(apvts.getRawParameterValue("genreIndex")->load());
         const auto& gList = PromptConditioner::getGenres();
@@ -317,20 +320,20 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     };
 
     loadOnnxButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
-    addAndMakeVisible(loadOnnxButton);
+    contentRoot.addAndMakeVisible(loadOnnxButton);
     loadOnnxButton.onClick = [this]() { chooseAndLoadOnnxModel(); };
 
     randomPromptButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     randomPromptButton.onClick = [this]() { applyRandomPrompt(); };
-    addAndMakeVisible(randomPromptButton);
+    contentRoot.addAndMakeVisible(randomPromptButton);
 
     statusLabel.setText(audioProcessor.getLastEngineStatus(), juce::dontSendNotification);
     statusLabel.setColour(juce::Label::textColourId, kTextMuted);
     statusLabel.setFont(juce::Font(juce::FontOptions(11.5f)));
-    addAndMakeVisible(statusLabel);
+    contentRoot.addAndMakeVisible(statusLabel);
 
     waveformView.setOnClickAudition([this]() { audioProcessor.triggerSingleAudition(); });
-    addAndMakeVisible(waveformView);
+    contentRoot.addAndMakeVisible(waveformView);
 
     reverseButton.setClickingTogglesState(true);
     reverseButton.setToggleState(audioProcessor.isReverseEnabled(), juce::dontSendNotification);
@@ -338,12 +341,12 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         audioProcessor.setReverseEnabled(reverseButton.getToggleState());
         refreshPostTransformButtons();
     };
-    addAndMakeVisible(reverseButton);
+    contentRoot.addAndMakeVisible(reverseButton);
 
     normLabel.setColour(juce::Label::textColourId, kTextMuted);
     normLabel.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
     normLabel.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(normLabel);
+    contentRoot.addAndMakeVisible(normLabel);
 
     for (size_t i = 0; i < normButtons.size(); ++i)
     {
@@ -353,21 +356,21 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
             audioProcessor.setNormTargetDb(kNormTargetsDb[i]);
             refreshPostTransformButtons();
         };
-        addAndMakeVisible(btn);
+        contentRoot.addAndMakeVisible(btn);
     }
     refreshPostTransformButtons();
 
     playButton.getProperties().set("hwPlayIcon", true);
     playButton.setTooltip("Ecouter One-Shot");
     playButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
-    addAndMakeVisible(playButton);
+    contentRoot.addAndMakeVisible(playButton);
     playButton.onClick = [this]() { audioProcessor.triggerSingleAudition(); };
 
     loopButton.setClickingTogglesState(true);
     loopButton.setToggleState(apvts.getRawParameterValue("loopEnabled")->load() >= 0.5f, juce::dontSendNotification);
     loopButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     loopButton.setColour(juce::TextButton::textColourOnId, kNeonBright);
-    addAndMakeVisible(loopButton);
+    contentRoot.addAndMakeVisible(loopButton);
     loopButton.onClick = [this, &apvts]() {
         if (auto* param = apvts.getParameter("loopEnabled"))
             param->setValueNotifyingHost(loopButton.getToggleState() ? 1.0f : 0.0f);
@@ -375,39 +378,39 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     loopBpmLabel.setColour(juce::Label::textColourId, kTextMuted);
     loopBpmLabel.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
-    addAndMakeVisible(loopBpmLabel);
+    contentRoot.addAndMakeVisible(loopBpmLabel);
 
     loopBpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     loopBpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
     loopBpmSlider.setTextBoxIsEditable(true);
-    addAndMakeVisible(loopBpmSlider);
+    contentRoot.addAndMakeVisible(loopBpmSlider);
     loopBpmAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         apvts, "loopBpm", loopBpmSlider);
 
     dragToFlButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
-    addAndMakeVisible(dragToFlButton);
+    contentRoot.addAndMakeVisible(dragToFlButton);
 
     exportWavButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
-    addAndMakeVisible(exportWavButton);
+    contentRoot.addAndMakeVisible(exportWavButton);
     exportWavButton.onClick = [this]() { chooseAndExportWav(); };
 
     exportMp3Button.getProperties().set("hwPrimary", true);
-    addAndMakeVisible(exportMp3Button);
+    contentRoot.addAndMakeVisible(exportMp3Button);
     exportMp3Button.onClick = [this]() { chooseAndExportMp3(); };
 
     historyLabel.setColour(juce::Label::textColourId, kTextMuted);
     historyLabel.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
-    addAndMakeVisible(historyLabel);
+    contentRoot.addAndMakeVisible(historyLabel);
 
     prevHistoryButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
-    addAndMakeVisible(prevHistoryButton);
+    contentRoot.addAndMakeVisible(prevHistoryButton);
     prevHistoryButton.onClick = [this]() { audioProcessor.stepHistory(-1); };
 
     nextHistoryButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
-    addAndMakeVisible(nextHistoryButton);
+    contentRoot.addAndMakeVisible(nextHistoryButton);
     nextHistoryButton.onClick = [this]() { audioProcessor.stepHistory(1); };
 
-    addAndMakeVisible(historyBox);
+    contentRoot.addAndMakeVisible(historyBox);
     historyBox.onChange = [this]() {
         if (updatingHistoryBox)
             return;
@@ -416,7 +419,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
             audioProcessor.recallHistoryEntry(static_cast<uint64_t>(selectedId));
     };
 
-    addAndMakeVisible(starRatingBar);
+    contentRoot.addAndMakeVisible(starRatingBar);
     submitFeedbackButton.setColour(juce::TextButton::textColourOffId, kTextMuted);
     submitFeedbackButton.onClick = [this]() {
         const int rating = starRatingBar.getRating();
@@ -424,7 +427,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         refreshFeedbackUi();
         statusLabel.setText(audioProcessor.getLastEngineStatus(), juce::dontSendNotification);
     };
-    addAndMakeVisible(submitFeedbackButton);
+    contentRoot.addAndMakeVisible(submitFeedbackButton);
 
     // 10 physical vertical synth faders (laid out in 2 banks of 5)
     for (size_t i = 0; i < dspControls.size(); ++i)
@@ -437,19 +440,19 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         ctrl.label.setColour(juce::Label::textColourId, kTextPrimary.withAlpha(0.84f));
         ctrl.label.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
         ctrl.label.setJustificationType(juce::Justification::centred);
-        addAndMakeVisible(ctrl.label);
+        contentRoot.addAndMakeVisible(ctrl.label);
 
         ctrl.slider.setSliderStyle(juce::Slider::LinearVertical);
         ctrl.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 68, 18);
         ctrl.slider.setTextBoxIsEditable(true);
         ctrl.slider.onDragStart = [this]() { audioProcessor.pushUndoSnapshot(); };
-        addAndMakeVisible(ctrl.slider);
+        contentRoot.addAndMakeVisible(ctrl.slider);
 
         ctrl.lockButton = std::make_unique<LockPadlockButton>([this, i](bool locked) {
             audioProcessor.setParamLocked(static_cast<int>(i), locked);
         });
         ctrl.lockButton->setLocked(audioProcessor.isParamLocked(static_cast<int>(i)));
-        addAndMakeVisible(*ctrl.lockButton);
+        contentRoot.addAndMakeVisible(*ctrl.lockButton);
 
         ctrl.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
             apvts, ctrl.paramId, ctrl.slider);
@@ -457,49 +460,49 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     // Hidden ComboBox retains exact native APVTS ComboBoxAttachment sync with TailRotaryKnob
     tailShapeBox.addItemList({ "Tight", "Round", "Boomy", "Gated" }, 1);
-    addChildComponent(tailShapeBox);
+    contentRoot.addChildComponent(tailShapeBox);
     tailShapeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, "tailShape", tailShapeBox);
 
     tailRotaryKnob.setShapeIndex(juce::roundToInt(apvts.getRawParameterValue("tailShape")->load()));
-    addAndMakeVisible(tailRotaryKnob);
+    contentRoot.addAndMakeVisible(tailRotaryKnob);
 
     tailLockButton.setLocked(audioProcessor.isParamLocked(10));
-    addAndMakeVisible(tailLockButton);
+    contentRoot.addAndMakeVisible(tailLockButton);
 
-    addAndMakeVisible(macroXyPad);
+    contentRoot.addAndMakeVisible(macroXyPad);
 
     dspTitleLabel.setText("Synthese DSP & Faders Analogiques", juce::dontSendNotification);
     dspTitleLabel.setColour(juce::Label::textColourId, kTextPrimary);
     dspTitleLabel.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
-    addAndMakeVisible(dspTitleLabel);
+    contentRoot.addAndMakeVisible(dspTitleLabel);
 
     dspSubtitleLabel.setText(
         "Cliquez sous un fader pour editer la valeur. Butee mecanique sur Tail entre Tight et Gated.",
         juce::dontSendNotification);
     dspSubtitleLabel.setColour(juce::Label::textColourId, kTextMuted);
     dspSubtitleLabel.setFont(juce::Font(juce::FontOptions(11.0f)));
-    addAndMakeVisible(dspSubtitleLabel);
+    contentRoot.addAndMakeVisible(dspSubtitleLabel);
 
     tailShapeLabel.setColour(juce::Label::textColourId, kTextMuted);
     tailShapeLabel.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
-    addAndMakeVisible(tailShapeLabel);
+    contentRoot.addAndMakeVisible(tailShapeLabel);
 
     resetAiButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
-    addAndMakeVisible(resetAiButton);
+    contentRoot.addAndMakeVisible(resetAiButton);
     resetAiButton.onClick = [this]() { audioProcessor.resetDspToAiBaseline(); };
 
     undoButton.setTooltip("Annuler (Ctrl+Z) - max 20 actions");
     undoButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     undoButton.onClick = [this]() { audioProcessor.undo(); };
     undoButton.setEnabled(audioProcessor.canUndo());
-    addAndMakeVisible(undoButton);
+    contentRoot.addAndMakeVisible(undoButton);
 
     redoButton.setTooltip("Retablir (Ctrl+Y) - max 20 actions");
     redoButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     redoButton.onClick = [this]() { audioProcessor.redo(); };
     redoButton.setEnabled(audioProcessor.canRedo());
-    addAndMakeVisible(redoButton);
+    contentRoot.addAndMakeVisible(redoButton);
 
     for (const char* id : kDspIds)
         apvts.addParameterListener(id, this);
@@ -515,7 +518,27 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     updateDspControlLabels();
     refreshOscilloscope();
     startTimerHz(30);
-    setSize(1120, 932);
+    layoutContent();
+
+    int initW = kBaseWidth;
+    int initH = kBaseHeight;
+    if (const auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+    {
+        const auto userArea = display->userArea;
+        const double maxFitW = static_cast<double>(userArea.getWidth()) * 0.86;
+        const double maxFitH = static_cast<double>(userArea.getHeight()) * 0.84;
+        const double fitScale = juce::jmin(1.0, maxFitW / static_cast<double>(kBaseWidth),
+                                                maxFitH / static_cast<double>(kBaseHeight));
+        initW = juce::jmax(672, juce::roundToInt(static_cast<double>(kBaseWidth) * fitScale));
+        initH = juce::jmax(559, juce::roundToInt(static_cast<double>(kBaseHeight) * fitScale));
+    }
+
+    setResizable(true, true);
+    setResizeLimits(672, 559, 1680, 1398);
+    if (auto* constrainer = getConstrainer())
+        constrainer->setFixedAspectRatio(static_cast<double>(kBaseWidth) / static_cast<double>(kBaseHeight));
+
+    setSize(initW, initH);
 }
 
 OneShotForgeAudioProcessorEditor::~OneShotForgeAudioProcessorEditor()
@@ -569,7 +592,7 @@ void OneShotForgeAudioProcessorEditor::updateDspControlLabels()
     tailShapeLabel.setText(simpleStyleMode ? "STYLE QUEUE" : "COURBE TAIL", juce::dontSendNotification);
     tailShapeLabel.setColour(juce::Label::textColourId, simpleStyleMode ? kNeonBlue : kTextMuted);
     loopButton.setButtonText(getContextualLoopButtonText(curType));
-    repaint();
+    contentRoot.repaint();
 }
 
 void OneShotForgeAudioProcessorEditor::refreshPostTransformButtons()
@@ -961,9 +984,14 @@ void OneShotForgeAudioProcessorEditor::chooseAndExportMp3()
 void OneShotForgeAudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(kBgCanvas);
+}
+
+void OneShotForgeAudioProcessorEditor::paintCanvas(juce::Graphics& g)
+{
+    g.fillAll(kBgCanvas);
 
     // Boxy powder-coated matte black hardware rack chassis
-    auto chassis = getLocalBounds().reduced(12).toFloat();
+    auto chassis = juce::Rectangle<int>(0, 0, kBaseWidth, kBaseHeight).reduced(12).toFloat();
     juce::ColourGradient chassisGrad(kChassisTop, chassis.getX(), chassis.getY(),
                                      kChassisBot, chassis.getX(), chassis.getBottom(), false);
     g.setGradientFill(chassisGrad);
@@ -1003,7 +1031,21 @@ void OneShotForgeAudioProcessorEditor::paint(juce::Graphics& g)
 
 void OneShotForgeAudioProcessorEditor::resized()
 {
-    auto area = getLocalBounds().reduced(26, 22);
+    const float w = static_cast<float>(juce::jmax(1, getWidth()));
+    const float h = static_cast<float>(juce::jmax(1, getHeight()));
+    const float scale = juce::jmin(w / static_cast<float>(kBaseWidth),
+                                   h / static_cast<float>(kBaseHeight));
+    const float offsetX = (w - static_cast<float>(kBaseWidth) * scale) * 0.5f;
+    const float offsetY = (h - static_cast<float>(kBaseHeight) * scale) * 0.5f;
+
+    contentRoot.setBounds(0, 0, kBaseWidth, kBaseHeight);
+    contentRoot.setTransform(juce::AffineTransform::scale(scale).translated(offsetX, offsetY));
+    layoutContent();
+}
+
+void OneShotForgeAudioProcessorEditor::layoutContent()
+{
+    auto area = juce::Rectangle<int>(0, 0, kBaseWidth, kBaseHeight).reduced(26, 22);
 
     // Top Control Plate (2 clean rows):
     // Left: Fixed-width vertical slide switch (Pro/Style — ZERO shift!)

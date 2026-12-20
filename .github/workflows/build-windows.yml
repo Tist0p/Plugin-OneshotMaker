@@ -76,6 +76,15 @@ jobs:
         run: |
           ctest --test-dir plugin-vst3/build-win --build-config Release --output-on-failure
 
+      - name: Build Windows Updater EXE
+        shell: pwsh
+        run: |
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (-not (Test-Path $csc)) { throw "csc.exe introuvable : $csc" }
+          $outExe = "$env:RUNNER_TEMP\Mettre_a_jour_Alien_Finisher.exe"
+          & $csc /nologo /target:winexe /optimize+ /out:$outExe /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "tools\AlienFinisherUpdater.cs"
+          if ($LASTEXITCODE -ne 0) { throw "Compilation de Mettre_a_jour_Alien_Finisher.exe echouee" }
+
       - name: Package USB-ready folder
         shell: pwsh
         run: |
@@ -99,6 +108,10 @@ jobs:
 
           Copy-Item $standaloneExe -Destination "$outDir\Standalone\" -Force
           Copy-Item $vst3Dir -Destination "$outDir\VST3\" -Recurse -Force
+          $updaterExe = "$env:RUNNER_TEMP\Mettre_a_jour_Alien_Finisher.exe"
+          if (Test-Path $updaterExe) {
+            Copy-Item $updaterExe -Destination "$outDir\" -Force
+          }
 
           if ($env:ONNXRUNTIME_ROOT -and (Test-Path "$env:ONNXRUNTIME_ROOT\lib\onnxruntime.dll")) {
             Copy-Item "$env:ONNXRUNTIME_ROOT\lib\onnxruntime.dll" -Destination "$outDir\Standalone\" -Force
@@ -209,7 +222,8 @@ jobs:
 
           1. Standalone (sans installation) : double-clique sur lancer_standalone.bat
           2. VST3 pour FL Studio / DAW      : double-clique sur installer_vst3.bat (ou clic droit -> Executer en tant qu'administrateur)
-          3. Feedbacks                      : note les sons dans le plugin puis lance recuperer_feedbacks.bat, ou complete Feedback\feedback_$safeTester.json
+          3. Mettre a jour                  : double-clique sur Mettre_a_jour_Alien_Finisher.exe et choisis la nouvelle version decompressee
+          4. Feedbacks                      : note les sons dans le plugin puis lance recuperer_feedbacks.bat, ou complete Feedback\feedback_$safeTester.json
 
           Modeles IA :
           $modelsNote

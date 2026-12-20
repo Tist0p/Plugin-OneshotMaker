@@ -1130,3 +1130,22 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
         JSON de feedback, lancer_standalone.bat, installer_vst3.bat,
         recuperer_feedbacks.bat et LISEZMOI_WINDOWS.txt.
 ================================================================================
+
+[2026-12-20 - Etape 30]
+  - Fenetre VST3 / Standalone redimensionnable dynamiquement :
+      * plugin-vst3/Source/PluginEditor.h/.cpp :
+        - Conteneur ChassisRootComponent (1120x932 logique) mis a l'echelle
+          proportionnellement via AffineTransform::scale dans resized().
+        - Taille initiale adaptee automatiquement a l'ecran (86% largeur,
+          84% hauteur max, plafonne a 1120x932).
+        - setResizable(true, true) avec limites 672x559 -> 1680x1398 et ratio
+          verrouille (aucune deformation ni chevauchement).
+  - Executable Windows de mise a jour :
+      * tools/AlienFinisherUpdater.cs (C# 5 WinForms compile par csc.exe dans
+        .github/workflows/build-windows.yml) -> Mettre_a_jour_Alien_Finisher.exe
+        inclus dans le pack cle USB.
+      * Remplace Standalone/, VST3/, scripts et LISEZMOI depuis une nouvelle
+        version decompressee, sauvegarde optionnelle de l'ancienne version,
+        preserve Feedback/ et conserve les modeles ONNX si absents de la MAJ,
+        et propose de relancer installer_vst3.bat pour FL Studio / DAW.
+================================================================================
