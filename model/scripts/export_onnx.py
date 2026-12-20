@@ -65,10 +65,14 @@ def export_audio_generator(ckpt_path: Path, out_dir: Path, arch_override: str = 
         opset_version=18,
     )
 
+    # Quantification dynamique INT8 limitee aux couches lineaires (MatMul/Gemm) :
+    # les couches Conv1d/ConvTranspose1d audio restent en FP32 pour preserver
+    # la nettete des hautes frequences et eviter la bouillie grave.
     quantize_dynamic(
         model_input=str(fp32_path),
         model_output=str(int8_path),
         weight_type=QuantType.QInt8,
+        op_types_to_quantize=["MatMul", "Gemm"],
     )
     supported_types = model_cfg.get("supported_sound_types", [0])
     if not isinstance(supported_types, list) or not supported_types:
@@ -81,6 +85,7 @@ def export_audio_generator(ckpt_path: Path, out_dir: Path, arch_override: str = 
         "arch": arch,
         "multi_instrument": multi_instrument,
         "supported_sound_types": supported_types,
+        "allow_non_kick_onnx": False,
     }
     meta_path.write_text(json.dumps(meta_payload, indent=2) + "\n", encoding="utf-8")
     print(f"Export ONNX audio ({arch}, multi={multi_instrument}, types={supported_types}) terminé : {int8_path}")

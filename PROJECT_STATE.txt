@@ -1149,3 +1149,28 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
         preserve Feedback/ et conserve les modeles ONNX si absents de la MAJ,
         et propose de relancer installer_vst3.bat pour FL Studio / DAW.
 ================================================================================
+
+[2026-12-20 - Etape 31]
+  - Diagnostic reel (pourquoi tout sonnait encore comme un Kick apres le train) :
+      1. Il y a 2 jours, les 12 instruments non-kick utilisaient le moteur DSP
+         physique calibre. Depuis l'Etape 26, un seul petit StudioKickGANGenerator
+         (133 pas de temps, c4=12 canaux, vec[40] scalaire 0.20..1.00 pour 7
+         instruments melodiques, 100 samples synthetiques/instrument) remplacait
+         tous les 13 instruments.
+      2. export_onnx.py quantifiait dynamiquement les Conv1d/ConvTranspose1d audio
+         en INT8, degradant fortement les hautes frequences.
+      3. Le garde-fou runtime lowRatio > 0.62 laissait passer des sons etouffes
+         facon kick contenant de la distorsion > 160 Hz.
+  - Correctifs appliques :
+      * plugin-vst3/Source/OnnxAudioEngine.cpp : un modele monolithique
+        oneshot_kick_int8.onnx ne remplace plus les 12 autres instruments sauf
+        opt-in explicite "allow_non_kick_onnx": true dans oneshot_model_meta.json.
+        Les 12 instruments non-kick retrouvent immediatement leur synthese DSP
+        calibree d'il y a 2 jours.
+      * model/scripts/export_onnx.py : quantize_dynamic limite a MatMul/Gemm
+        (Conv1d/ConvTranspose1d restent en FP32) + allow_non_kick_onnx: false.
+      * model/scripts/train_kick_model.py : egalite stricte des sound_type au
+        rechargement --init-ckpt (bloque un ancien checkpoint 13-instruments).
+      * train_ai.sh : entrainement cible Kick dedie par defaut (./train_ai.sh)
+        avec filtrage strict du manifeste et des feedbacks.
+================================================================================

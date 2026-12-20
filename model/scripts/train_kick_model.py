@@ -435,10 +435,10 @@ def main() -> None:
             cand_state = ckpt_payload["state_dict"]
             cand_cfg = ckpt_payload.get("model_cfg", {}) or {}
             ckpt_types = sorted({int(t) for t in cand_cfg.get("supported_sound_types", [0])})
-            if len(supported_sound_types) > 1 and not set(supported_sound_types).issubset(set(ckpt_types)):
+            if set(supported_sound_types) != set(ckpt_types):
                 print(
-                    f"[Securite] Checkpoint {args.init_ckpt} entraine seulement sur {ckpt_types} "
-                    f"!= {supported_sound_types} : entrainement a neuf pour eviter le mode collapse Kick !"
+                    f"[Securite] Checkpoint {args.init_ckpt} entraine sur {ckpt_types} "
+                    f"!= {supported_sound_types} : entrainement a neuf pour eviter le mode collapse !"
                 )
             else:
                 ckpt_state = cand_state

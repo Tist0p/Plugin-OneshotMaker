@@ -109,15 +109,26 @@ bool OnnxAudioEngine::loadModel(const juce::File& onnxModelFile)
             if (auto* obj = parsed.getDynamicObject())
             {
                 const bool isMulti = static_cast<bool>(obj->getProperty("multi_instrument"));
-                std::vector<int> types;
-                if (const auto* arr = obj->getProperty("supported_sound_types").getArray())
+                const bool allowNonKick = static_cast<bool>(obj->getProperty("allow_non_kick_onnx"));
+                if (allowNonKick)
                 {
-                    for (const auto& item : *arr)
-                        types.push_back(static_cast<int>(item));
+                    std::vector<int> types;
+                    if (const auto* arr = obj->getProperty("supported_sound_types").getArray())
+                    {
+                        for (const auto& item : *arr)
+                            types.push_back(static_cast<int>(item));
+                    }
+                    if (!types.empty())
+                        supportedSoundTypes = std::move(types);
+                    multiInstrumentModel = isMulti || supportedSoundTypes.size() > 1;
                 }
-                if (!types.empty())
-                    supportedSoundTypes = std::move(types);
-                multiInstrumentModel = isMulti || supportedSoundTypes.size() > 1;
+                else
+                {
+                    // Garde-fou : sans validation explicite par instrument, un modele unique
+                    // oriente Kick ne doit jamais ecraser la synthese DSP des 12 autres instruments.
+                    supportedSoundTypes = { 0 };
+                    multiInstrumentModel = false;
+                }
             }
         }
 
