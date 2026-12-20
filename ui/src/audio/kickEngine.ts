@@ -1086,182 +1086,382 @@ export async function renderPercussionOneShot(
         rawTone[i] = (lp2 * 0.85 + tine * 0.18) * atk * env;
       }
     } else if (type === "synth_lead") {
-      // Synth Lead: detuned dual saw/pulse + sub sine + expressive pitch glide/vibrato + resonant LP
-      let p1 = 0, p2 = 0, pSub = 0;
-      let lp1 = 0, lp2 = 0;
-      const detune = 0.0065 + harmLevel * 0.009;
-      const vibHz = 5.4 + 0.5 * vA;
-      const scoop = 1.0 - 0.03 * Math.min(1, clickGain + 0.2);
-      const glideSec = Math.max(0.012, Math.min(0.09, params.pitchDecayMs / 1000));
-      const baseCut = Math.max(420, Math.min(5800, params.lowpassCutoffHz * 0.52));
-      const peakCut = Math.max(baseCut, Math.min(11500, params.lowpassCutoffHz * 1.15));
-      const reso = Math.min(0.62, 0.16 + (params.punchBoostDb / 9) * 0.36);
+      // Synth Lead: 5 distinct archetypes (supersaw, fm, square/pwm, vocal formant, hard sync)
+      const q = (prompt + " " + params.soundDesignNotes).toLowerCase();
+      let arch = (variationSeed >>> 0) % 5;
+      if (/supersaw|unison|wide|large|epais|épais|trance/.test(q)) arch = 0;
+      else if (/\bfm\b|cyber|metal|métal|bell|clang|digital/.test(q)) arch = 1;
+      else if (/square|chip|8bit|8-bit|retro|rétro|pwm|carre|carré|hollow/.test(q)) arch = 2;
+      else if (/vocal|chant|formant|sing|voix|talk/.test(q)) arch = 3;
+      else if (/hard|sync|screech|raw|indus|agressif|fold|dist/.test(q)) arch = 4;
+
+      const vibHz = arch === 3 ? 5.2 + 0.4 * vA : 5.5 + 0.6 * vA;
+      const scoop = arch === 4 ? 0.9 : arch === 1 ? 1.0 : 1.0 - 0.03 * Math.min(1, clickGain + 0.2);
+      const glideSec = Math.max(0.012, Math.min(0.095, params.pitchDecayMs / 1000));
+      const baseCut = Math.max(360, Math.min(5800, params.lowpassCutoffHz * (arch === 2 ? 0.42 : 0.52)));
+      const peakCut = Math.max(baseCut, Math.min(12000, params.lowpassCutoffHz * (arch === 4 ? 1.35 : 1.15)));
+      const reso = Math.min(0.68, (arch === 4 ? 0.34 : 0.16) + (params.punchBoostDb / 9) * 0.36);
+
+      const uPh = new Float64Array(5);
+      const uDet = [-0.019, -0.008, 0.0, 0.0085, 0.0195];
+      let p1 = 0, p2 = 0, pSub = 0, pSync = 0, pMod = 0;
+      let lp1 = 0, lp2 = 0, f1y1 = 0, f1y2 = 0, f2y1 = 0, f2y2 = 0;
 
       for (let i = 0; i < length; i++) {
         const t = i / SAMPLE_RATE;
         const glide = 1 + (scoop - 1) * Math.exp(-t / glideSec);
         const vibEnv = t > vibratoDelaySec ? Math.min(1, (t - vibratoDelaySec) / 0.18) : 0;
-        const vib = 1 + vibEnv * (0.0045 + harmLevel * 0.0055) * Math.sin(2 * Math.PI * vibHz * t);
+        const vibDepth = arch === 3 ? 0.0095 : arch === 2 ? 0.003 : 0.0055;
+        const vib = 1 + vibEnv * vibDepth * Math.sin(2 * Math.PI * vibHz * t);
         const hz = f0 * glide * vib;
+        let osc = 0;
 
-        p1 += (hz * (1 - detune)) / SAMPLE_RATE;
-        p2 += (hz * (1 + detune)) / SAMPLE_RATE;
-        pSub += (hz * 0.5) / SAMPLE_RATE;
-        if (p1 >= 1) p1 -= 1;
-        if (p2 >= 1) p2 -= 1;
-        if (pSub >= 1) pSub -= 1;
+        if (arch === 0) {
+          const spread = 0.65 + harmLevel * 0.95;
+          let sum = 0;
+          for (let k = 0; k < 5; k++) {
+            uPh[k] += (hz * (1 + uDet[k] * spread)) / SAMPLE_RATE;
+            if (uPh[k] >= 1) uPh[k] -= 1;
+            sum += (2 * uPh[k] - 1) * (k === 2 ? 0.9 : 0.72);
+          }
+          pSub += (hz * 0.5) / SAMPLE_RATE;
+          if (pSub >= 1) pSub -= 1;
+          osc = sum * 0.25 + Math.sin(2 * Math.PI * pSub) * (0.2 + harmLevel * 0.16);
+        } else if (arch === 1) {
+          const ratio = ((variationSeed >>> 0) & 1) === 0 ? 2.0 : 3.0;
+          p1 += hz / SAMPLE_RATE;
+          pMod += (hz * ratio) / SAMPLE_RATE;
+          pSub += (hz * (ratio * 1.5)) / SAMPLE_RATE;
+          if (p1 >= 1) p1 -= 1;
+          if (pMod >= 1) pMod -= 1;
+          if (pSub >= 1) pSub -= 1;
+          const idxEnv = 1.4 + (3.6 + clickGain * 2.8) * Math.exp(-t / Math.max(0.04, bodySec * 0.42));
+          const mod = Math.sin(2 * Math.PI * pMod) * idxEnv + Math.sin(2 * Math.PI * pSub) * 0.85 * Math.exp(-t / 0.09);
+          osc = Math.sin(2 * Math.PI * p1 + mod) * 0.88 + Math.sin(Math.PI * p1) * 0.22;
+        } else if (arch === 2) {
+          const pw = 0.5 + 0.28 * Math.sin(2 * Math.PI * (2.6 + Math.abs(vB)) * t);
+          p1 += hz / SAMPLE_RATE;
+          p2 += (hz * 2.0) / SAMPLE_RATE;
+          if (p1 >= 1) p1 -= 1;
+          if (p2 >= 1) p2 -= 1;
+          const sq1 = p1 < pw ? 0.85 : -0.85;
+          const sq2 = p2 < 0.25 ? 0.4 : -0.4;
+          const raw = sq1 * 0.72 + sq2 * (0.28 + harmLevel * 0.25);
+          osc = Math.round(raw * 6) / 6;
+        } else if (arch === 3) {
+          p1 += hz / SAMPLE_RATE;
+          p2 += (hz * 1.004) / SAMPLE_RATE;
+          if (p1 >= 1) p1 -= 1;
+          if (p2 >= 1) p2 -= 1;
+          const src = (2 * p1 - 1) * 0.58 + (2 * p2 - 1) * 0.42;
+          const u = Math.min(1, t / Math.max(0.18, bodySec));
+          const vf1 = 520 + 360 * Math.sin(Math.PI * u);
+          const vf2 = 1150 + 1050 * (0.5 + 0.5 * Math.cos(Math.PI * u));
+          const a1 = 0.96, a2 = 0.94;
+          const y1 = (1 - a1) * src + 2 * a1 * Math.cos((2 * Math.PI * vf1) / SAMPLE_RATE) * f1y1 - a1 * a1 * f1y2;
+          const y2 = (1 - a2) * src + 2 * a2 * Math.cos((2 * Math.PI * vf2) / SAMPLE_RATE) * f2y1 - a2 * a2 * f2y2;
+          f1y2 = f1y1; f1y1 = y1;
+          f2y2 = f2y1; f2y1 = y2;
+          osc = src * 0.22 + (y1 * 0.72 + y2 * 0.52) * 0.95;
+        } else {
+          const syncMult = 1.65 + (2.2 + clickGain * 1.6) * Math.exp(-t / Math.max(0.035, bodySec * 0.46));
+          p1 += hz / SAMPLE_RATE;
+          if (p1 >= 1) { p1 -= 1; pSync = 0; }
+          pSync += (hz * syncMult) / SAMPLE_RATE;
+          if (pSync >= 1) pSync -= 1;
+          const folded = Math.sin((2 * pSync - 1) * (2.6 + harmLevel * 2.2));
+          pSub += (hz * 0.5) / SAMPLE_RATE;
+          if (pSub >= 1) pSub -= 1;
+          osc = folded * 0.72 + (2 * p1 - 1) * 0.28 + Math.sin(2 * Math.PI * pSub) * 0.22;
+        }
 
-        const saw1 = 2 * p1 - 1;
-        const pulse2 = p2 < (0.34 + 0.16 * Math.sin(2 * Math.PI * 1.8 * t)) ? 0.85 : -0.85;
-        const sub = Math.sin(2 * Math.PI * pSub);
-        const osc = saw1 * 0.46 + pulse2 * 0.34 + sub * (0.24 + harmLevel * 0.22);
-
-        const filtEnv = Math.exp(-t / Math.max(0.06, bodySec * 0.55));
-        const fc = baseCut + (peakCut - baseCut) * (0.35 + 0.65 * filtEnv);
-        const f = Math.min(0.65, (2 * Math.PI * fc) / SAMPLE_RATE);
-        const fb = reso * 2.8 * (lp1 - lp2);
-        lp1 += f * (osc - lp1 + fb);
+        const fc = baseCut + (peakCut - baseCut) * (0.35 + 0.65 * Math.exp(-t / Math.max(0.06, bodySec * 0.55)));
+        const f = Math.min(0.68, (2 * Math.PI * fc) / SAMPLE_RATE);
+        lp1 += f * (osc - lp1 + reso * 2.6 * (lp1 - lp2));
         lp2 += f * (lp1 - lp2);
 
-        const atk = t < 0.008 ? t / 0.008 : 1;
+        const atkLen = arch === 3 ? 0.022 : 0.006;
+        const atk = t < atkLen ? t / atkLen : 1;
         const env = params.tailShape === "gated" ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.38);
-        rawTone[i] = Math.tanh(lp2 * (1.05 + drive * 0.85)) * atk * env;
+        const sat = arch === 4 ? 1.9 + drive * 1.8 : 1.08 + drive * 0.9;
+        rawTone[i] = Math.tanh(lp2 * sat) * atk * env;
       }
     } else if (type === "synth_pad") {
-      // Synth Pad: 5-voice lush detuned supersaw/tri chorus + slow breathing attack + long sustain plateau
+      // Synth Pad: 5 distinct archetypes (analog, glass fm, dark drone, choir formant, strings)
+      const q = (prompt + " " + params.soundDesignNotes).toLowerCase();
+      let arch = (variationSeed >>> 0) % 5;
+      if (/glass|cristal|crystal|shimmer|\bfm\b|bell|glace|lumineu/.test(q)) arch = 1;
+      else if (/dark|sombre|drone|sub|profond|deep|abyss/.test(q)) arch = 2;
+      else if (/choir|choeur|vocal|voix|aah|ooh|angel/.test(q)) arch = 3;
+      else if (/string|corde|ensemble|orchestr|symphon/.test(q)) arch = 4;
+      else if (/analog|warm|chaud|vintage|tape|juno/.test(q)) arch = 0;
+
       const totalDur = Math.max(0.32, durationSec);
-      const attackSec = Math.min(0.38, Math.max(0.05, totalDur * (0.14 + (1 - clickGain) * 0.12)));
+      const attackSec = Math.min(0.42, Math.max(0.04, totalDur * (arch === 1 ? 0.1 : 0.14 + (1 - clickGain) * 0.12)));
       const releaseStart = params.tailShape === "tight" ? 0.64 : params.tailShape === "gated" ? 0.88 : 0.78;
-      const ratios = [0.5, 1.0, 1.006, 1.498, 2.004];
-      const detunes = [-0.011, -0.004, 0.005, 0.009, -0.007];
-      const phases = new Float64Array(ratios.length);
-      let lp1 = 0, lp2 = 0;
+      const phases = new Float64Array(6);
+      const modPhases = new Float64Array(6);
+      let lp1 = 0, lp2 = 0, f1y1 = 0, f1y2 = 0, f2y1 = 0, f2y2 = 0;
 
       for (let i = 0; i < length; i++) {
         const t = i / SAMPLE_RATE;
         const u = Math.min(1, t / totalDur);
         let sum = 0;
-        for (let k = 0; k < ratios.length; k++) {
-          const drift = 1 + detunes[k] * (0.7 + harmLevel * 0.9) + 0.0022 * Math.sin(2 * Math.PI * (0.31 + k * 0.13) * t + k * 1.7 + vA);
-          phases[k] += (f0 * 0.5 * ratios[k] * drift) / SAMPLE_RATE;
-          if (phases[k] >= 1) phases[k] -= 1;
-          const saw = 2 * phases[k] - 1;
-          const tri = 4 * Math.abs(phases[k] - 0.5) - 1;
-          const weight = k === 0 ? 0.65 : k === 3 ? 0.55 : 0.82;
-          sum += (saw * 0.55 + tri * 0.45) * weight;
-        }
-        sum /= ratios.length;
 
-        const lfo = 0.5 + 0.5 * Math.sin(2 * Math.PI * (0.45 + (params.pitchDecayMs / 160) * 1.2) * t + vB * 3.14);
-        const fc = Math.max(260, Math.min(7200, params.lowpassCutoffHz * (0.28 + 0.48 * lfo)));
-        const f = Math.min(0.55, (2 * Math.PI * fc) / SAMPLE_RATE);
+        if (arch === 0) {
+          const ratios = [0.5, 1.0, 1.006, 1.498, 2.004];
+          const detunes = [-0.011, -0.004, 0.005, 0.009, -0.007];
+          for (let k = 0; k < 5; k++) {
+            const drift = 1 + detunes[k] * (0.7 + harmLevel * 0.9) + 0.0022 * Math.sin(2 * Math.PI * (0.31 + k * 0.13) * t + k * 1.7 + vA);
+            phases[k] += (f0 * 0.5 * ratios[k] * drift) / SAMPLE_RATE;
+            if (phases[k] >= 1) phases[k] -= 1;
+            const saw = 2 * phases[k] - 1;
+            const tri = 4 * Math.abs(phases[k] - 0.5) - 1;
+            sum += (saw * 0.55 + tri * 0.45) * (k === 0 ? 0.65 : k === 3 ? 0.55 : 0.82);
+          }
+          sum /= 5;
+        } else if (arch === 1) {
+          const cRat = [1.0, 1.498, 2.0, 3.003];
+          const mRat = [2.0, 3.5, 4.0, 5.0];
+          for (let k = 0; k < 4; k++) {
+            phases[k] += (f0 * 0.5 * cRat[k] * (1 + 0.003 * Math.sin(2 * Math.PI * (0.4 + k * 0.17) * t))) / SAMPLE_RATE;
+            modPhases[k] += (f0 * 0.5 * mRat[k]) / SAMPLE_RATE;
+            if (phases[k] >= 1) phases[k] -= 1;
+            if (modPhases[k] >= 1) modPhases[k] -= 1;
+            const idx = (0.6 + harmLevel * 1.2) * (0.45 + 0.55 * Math.sin(Math.PI * u + k * 0.7));
+            sum += Math.sin(2 * Math.PI * phases[k] + Math.sin(2 * Math.PI * modPhases[k]) * idx) * (k === 3 ? 0.35 : 0.72);
+          }
+          sum /= 3.6;
+        } else if (arch === 2) {
+          const m7 = [0.5, 1.0, 1.1892, 1.7818];
+          for (let k = 0; k < 4; k++) {
+            phases[k] += (f0 * 0.5 * m7[k] * (1 + 0.004 * (k - 1.5))) / SAMPLE_RATE;
+            if (phases[k] >= 1) phases[k] -= 1;
+            sum += (Math.sin(2 * Math.PI * phases[k]) * 0.65 + (2 * phases[k] - 1) * 0.35) * (k === 0 ? 1.05 : 0.62);
+          }
+          sum /= 3.4;
+        } else if (arch === 3) {
+          const ch = [1.0, 1.005, 1.498, 2.002];
+          let raw = 0;
+          for (let k = 0; k < 4; k++) {
+            const vib = 1 + 0.0045 * Math.sin(2 * Math.PI * (4.6 + k * 0.35) * t + k);
+            phases[k] += (f0 * 0.5 * ch[k] * vib) / SAMPLE_RATE;
+            if (phases[k] >= 1) phases[k] -= 1;
+            raw += (2 * phases[k] - 1) * 0.28;
+          }
+          const vf1 = 440 + 360 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 0.55 * t));
+          const vf2 = 860 + 480 * (0.5 + 0.5 * Math.cos(2 * Math.PI * 0.42 * t));
+          const a1 = 0.962, a2 = 0.948;
+          const y1 = (1 - a1) * raw + 2 * a1 * Math.cos((2 * Math.PI * vf1) / SAMPLE_RATE) * f1y1 - a1 * a1 * f1y2;
+          const y2 = (1 - a2) * raw + 2 * a2 * Math.cos((2 * Math.PI * vf2) / SAMPLE_RATE) * f2y1 - a2 * a2 * f2y2;
+          f1y2 = f1y1; f1y1 = y1;
+          f2y2 = f2y1; f2y1 = y2;
+          sum = y1 * 0.72 + y2 * 0.48 + raw * 0.14;
+        } else {
+          const sDet = [-0.014, -0.007, -0.002, 0.0025, 0.008, 0.015];
+          for (let k = 0; k < 6; k++) {
+            const ens = 1 + sDet[k] + 0.0038 * Math.sin(2 * Math.PI * (1.2 + k * 0.37) * t + k * 1.1);
+            const oct = k === 5 ? 2.0 : 1.0;
+            phases[k] += (f0 * 0.5 * oct * ens) / SAMPLE_RATE;
+            if (phases[k] >= 1) phases[k] -= 1;
+            sum += (2 * phases[k] - 1) * (k === 5 ? 0.55 : 0.78);
+          }
+          sum /= 5.2;
+        }
+
+        const lfo = 0.5 + 0.5 * Math.sin(2 * Math.PI * (0.45 + (params.pitchDecayMs / 160) * 1.2) * t + vB * Math.PI);
+        const cutScale = arch === 2 ? 0.22 : arch === 1 || arch === 4 ? 0.72 : 0.42;
+        const fc = Math.max(220, Math.min(9200, params.lowpassCutoffHz * (cutScale + 0.42 * lfo)));
+        const f = Math.min(0.6, (2 * Math.PI * fc) / SAMPLE_RATE);
         lp1 += f * (sum - lp1);
         lp2 += f * (lp1 - lp2);
 
         const atk = t < attackSec ? 0.5 - 0.5 * Math.cos((Math.PI * t) / attackSec) : 1;
         const rel = u > releaseStart ? Math.cos(((u - releaseStart) / Math.max(0.01, 1 - releaseStart)) * (Math.PI / 2)) : 1;
-        rawTone[i] = lp2 * 1.45 * atk * Math.max(0, rel);
+        rawTone[i] = Math.tanh(lp2 * (arch === 2 ? 1.75 : 1.48)) * atk * Math.max(0, rel);
       }
     } else if (type === "synth_stab") {
-      // Synth Stab: punchy minor/major chord stab with snappy resonant filter bite
-      const isMinor = (Math.abs(Math.round(vA * 100)) + (variationSeed >>> 0)) % 2 === 0;
-      const chord = isMinor ? [1.0, 1.1892, 1.4983, 1.7818] : [1.0, 1.2599, 1.4983, 1.8877];
-      const phasesA = new Float64Array(chord.length);
-      const phasesB = new Float64Array(chord.length);
+      // Synth Stab: 5 distinct archetypes (minor, major, M1 organ/FM, rave hoover, sus2 ethereal)
+      const q = (prompt + " " + params.soundDesignNotes).toLowerCase();
+      let arch = (variationSeed >>> 0) % 5;
+      if (/organ|orgue|\bm1\b|\bfm\b|donk|garage|ukg/.test(q)) arch = 2;
+      else if (/rave|hoover|90s|oldschool|dist|hard|agressif/.test(q)) arch = 3;
+      else if (/sus|ether|éther|space|dream|reve|rêve|ambient|quart/.test(q)) arch = 4;
+      else if (/maj|happy|bright|lumineu|uplift|soleil|house/.test(q)) arch = 1;
+      else if (/min|deep|sombre|dark|techno|dub/.test(q)) arch = 0;
+
+      const chord =
+        arch === 1 ? [1.0, 1.2599, 1.4983, 1.8877] :
+        arch === 2 ? [1.0, 1.1892, 1.4983, 2.0] :
+        arch === 3 ? [1.0, 1.4983, 2.0, 2.3784] :
+        arch === 4 ? [1.0, 1.1225, 1.4983, 2.2449] :
+        [1.0, 1.1892, 1.4983, 1.7818];
+
+      const phasesA = new Float64Array(4);
+      const phasesB = new Float64Array(4);
       let lp1 = 0, lp2 = 0;
-      const stabTau = Math.max(0.045, Math.min(0.32, bodySec * 0.48));
-      const baseCut = Math.max(260, Math.min(2800, params.lowpassCutoffHz * 0.28));
-      const peakCut = Math.max(baseCut, Math.min(11500, params.lowpassCutoffHz * 1.08));
-      const reso = Math.min(0.6, 0.2 + (params.punchBoostDb / 9) * 0.34);
+      const stabTau = Math.max(0.045, Math.min(0.34, bodySec * (arch === 2 ? 0.36 : arch === 4 ? 0.68 : 0.48)));
+      const baseCut = Math.max(240, Math.min(3200, params.lowpassCutoffHz * (arch === 3 ? 0.36 : 0.28)));
+      const peakCut = Math.max(baseCut, Math.min(12000, params.lowpassCutoffHz * (arch === 1 || arch === 3 ? 1.22 : 1.08)));
+      const reso = Math.min(0.66, (arch === 3 ? 0.32 : 0.2) + (params.punchBoostDb / 9) * 0.34);
 
       for (let i = 0; i < length; i++) {
         const t = i / SAMPLE_RATE;
+        const raveBend = arch === 3 ? 1 - 0.14 * Math.exp(-t / 0.048) : 1;
         let sum = 0;
-        for (let k = 0; k < chord.length; k++) {
-          const hz = f0 * 0.5 * chord[k];
+        for (let k = 0; k < 4; k++) {
+          const hz = f0 * 0.5 * chord[k] * raveBend;
           phasesA[k] += hz / SAMPLE_RATE;
-          phasesB[k] += (hz * (1.005 + harmLevel * 0.005)) / SAMPLE_RATE;
+          const det = arch === 3 ? 1.018 : arch === 4 ? 1.009 : 1.005 + harmLevel * 0.005;
+          phasesB[k] += (hz * det) / SAMPLE_RATE;
           if (phasesA[k] >= 1) phasesA[k] -= 1;
           if (phasesB[k] >= 1) phasesB[k] -= 1;
-          sum += (2 * phasesA[k] - 1) * 0.5 + (2 * phasesB[k] - 1) * 0.5;
-        }
-        sum /= chord.length;
 
-        const filtEnv = Math.exp(-t / Math.max(0.025, stabTau * 0.55));
-        const fc = baseCut + (peakCut - baseCut) * filtEnv;
-        const f = Math.min(0.64, (2 * Math.PI * fc) / SAMPLE_RATE);
-        const fb = reso * 2.9 * (lp1 - lp2);
-        lp1 += f * (sum - lp1 + fb);
+          if (arch === 2) {
+            const fmClick = Math.sin(2 * Math.PI * phasesA[k] * 4) * (1.5 * Math.exp(-t / 0.025));
+            sum += Math.sin(2 * Math.PI * phasesA[k] + fmClick) * 0.55 + Math.sin(2 * Math.PI * phasesA[k] * 2) * 0.32 + Math.sin(2 * Math.PI * phasesB[k] * 3) * 0.2;
+          } else if (arch === 4) {
+            const tri = 4 * Math.abs(phasesA[k] - 0.5) - 1;
+            sum += tri * 0.62 + (2 * phasesB[k] - 1) * 0.38;
+          } else {
+            sum += (2 * phasesA[k] - 1) * 0.5 + (2 * phasesB[k] - 1) * 0.5;
+          }
+        }
+        sum *= 0.25;
+
+        const fc = baseCut + (peakCut - baseCut) * Math.exp(-t / Math.max(0.022, stabTau * 0.55));
+        const f = Math.min(0.66, (2 * Math.PI * fc) / SAMPLE_RATE);
+        lp1 += f * (sum - lp1 + reso * 2.9 * (lp1 - lp2));
         lp2 += f * (lp1 - lp2);
 
-        const atk = t < 0.003 ? t / 0.003 : 1;
+        const atkLen = arch === 4 ? 0.012 : 0.0025;
+        const atk = t < atkLen ? t / atkLen : 1;
         const env = params.tailShape === "gated" ? shapeEnv(t, bodySec * 0.65) : shapeEnv(t, stabTau * 1.25);
-        rawTone[i] = Math.tanh(lp2 * (1.15 + drive * 1.1)) * atk * env;
+        const sat = arch === 3 ? 2.1 + drive * 1.9 : 1.15 + drive * 1.1;
+        rawTone[i] = Math.tanh(lp2 * sat) * atk * env;
       }
     } else if (type === "synth_acid") {
-      // Synth Acid 303: squelchy diode-ladder resonant sweep + accent & drive
-      let phase = 0;
-      let lp1 = 0, lp2 = 0, lp3 = 0;
-      const useSquare = harmLevel > 0.68 || Math.abs(vB) > 0.65;
-      const accentTau = Math.max(0.032, Math.min(0.28, bodySec * 0.36));
-      const baseCut = Math.max(95, Math.min(1800, params.lowpassCutoffHz * 0.16));
-      const peakCut = Math.max(baseCut, Math.min(9800, baseCut + (0.45 + clickGain * 0.75) * 6200));
-      const reso = Math.min(0.92, 0.56 + (params.punchBoostDb / 9) * 0.32);
+      // Synth Acid 303: 5 distinct archetypes (saw, square, scream, drive/fuzz, liquid)
+      const q = (prompt + " " + params.soundDesignNotes).toLowerCase();
+      let arch = (variationSeed >>> 0) % 5;
+      if (/square|carre|carré|hollow|wood|sub|rubber/.test(q)) arch = 1;
+      else if (/scream|cri|self|hurl|whistle|high-q|peak/.test(q)) arch = 2;
+      else if (/drive|fuzz|dist|indus|hard|raw|rave|overdrive/.test(q)) arch = 3;
+      else if (/liquid|psy|bubble|bulle|band|trance|squish/.test(q)) arch = 4;
+      else if (/saw|classic|tb|303|squelch/.test(q)) arch = 0;
+
+      let phase = 0, lp1 = 0, lp2 = 0, lp3 = 0;
+      const accentTau = Math.max(0.028, Math.min(0.3, bodySec * (arch === 2 ? 0.52 : arch === 4 ? 0.44 : 0.34)));
+      const baseCut = Math.max(85, Math.min(2200, params.lowpassCutoffHz * (arch === 1 ? 0.12 : arch === 4 ? 0.24 : 0.16)));
+      const peakCut = Math.max(baseCut, Math.min(10800, baseCut + (0.45 + clickGain * 0.78) * (arch === 2 ? 8400 : 6200)));
+      const reso = Math.min(0.96, (arch === 2 ? 0.86 : arch === 4 ? 0.74 : 0.58) + (params.punchBoostDb / 9) * 0.26);
 
       for (let i = 0; i < length; i++) {
         const t = i / SAMPLE_RATE;
-        const slide = 1 + 0.14 * Math.exp(-t / Math.max(0.012, params.pitchDecayMs / 1000));
+        const slideAmt = arch === 4 ? 0.3 : arch === 2 ? 0.22 : 0.14;
+        const slide = arch === 4
+          ? 1 + slideAmt * Math.exp(-t / 0.065) * Math.cos(2 * Math.PI * 6 * t)
+          : 1 + slideAmt * Math.exp(-t / Math.max(0.012, params.pitchDecayMs / 1000));
         phase += (f0 * slide) / SAMPLE_RATE;
         if (phase >= 1) phase -= 1;
 
         const saw = 2 * phase - 1;
-        const sq = phase < 0.5 ? 0.85 : -0.85;
-        const osc = useSquare ? sq * 0.62 + saw * 0.38 : saw;
+        const sq = phase < 0.5 ? 0.88 : -0.88;
+        let osc = saw;
+        if (arch === 1) osc = sq * 0.84 + saw * 0.16;
+        else if (arch === 2) osc = saw * 0.75 + sq * 0.25;
+        else if (arch === 3) osc = Math.tanh(saw * 2.6) * 0.78 + sq * 0.28;
+        else if (arch === 4) osc = Math.sin(2 * Math.PI * phase) * 0.32 + saw * 0.68;
 
         const fEnv = Math.exp(-t / accentTau);
         const fc = baseCut + (peakCut - baseCut) * fEnv * fEnv;
-        const f = Math.min(0.68, (2 * Math.PI * fc) / SAMPLE_RATE);
-        const fb = reso * 3.85 * Math.tanh(lp3 * 1.15);
-        lp1 += f * (osc - lp1 - fb);
+        const f = Math.min(0.7, (2 * Math.PI * fc) / SAMPLE_RATE);
+        lp1 += f * (osc - lp1 - reso * 3.9 * Math.tanh(lp3 * (arch === 2 ? 1.45 : 1.15)));
         lp2 += f * (lp1 - lp2);
         lp3 += f * (lp2 - lp3);
 
+        let sig = arch === 4 ? lp2 - lp3 * 0.55 : lp3;
+        if (arch === 3) {
+          sig = sig >= 0 ? Math.tanh(sig * (3.6 + drive * 3.0)) : Math.tanh(sig * (2.2 + drive * 2.4));
+        } else {
+          sig = Math.tanh(sig * (1.55 + drive * 2.1));
+        }
+
         const atk = t < 0.0025 ? t / 0.0025 : 1;
         const env = params.tailShape === "gated" ? shapeEnv(t, bodySec * 0.82) : shapeEnv(t, bodySec * 0.96);
-        rawTone[i] = Math.tanh(lp3 * (1.55 + drive * 2.1)) * atk * env;
+        rawTone[i] = sig * atk * env;
       }
     } else if (type === "synth_brass") {
-      // Synth Brass: detuned analog saw ensemble + classic brass filter bloom + subtle pitch scoop
+      // Synth Brass: 5 distinct archetypes (80s OB, FM DX7, cinema braam, warm horn, funk staccato)
+      const q = (prompt + " " + params.soundDesignNotes).toLowerCase();
+      let arch = (variationSeed >>> 0) % 5;
+      if (/\bfm\b|\bdx\b|dx7|metal|métal|glass|digital|sharp/.test(q)) arch = 1;
+      else if (/cinema|cinéma|braam|epic|épic|horn|sub|fifth|sombre|dark/.test(q)) arch = 2;
+      else if (/warm|chaud|soft|doux|muted|sourd|tri|feutr/.test(q)) arch = 3;
+      else if (/funk|stacc|punch|pop|short|court|sec|snappy/.test(q)) arch = 4;
+      else if (/80s|juno|\bob\b|synthwave|retro|rétro|analog|poly/.test(q)) arch = 0;
+
       const phases = new Float64Array(4);
       const detunes = [-0.009, -0.003, 0.003, 0.0095];
-      let lp1 = 0, lp2 = 0;
-      const scoopSec = Math.max(0.018, Math.min(0.065, params.pitchDecayMs / 1000));
-      const bloomSec = Math.max(0.032, Math.min(0.16, 0.045 + (1 - clickGain) * 0.095));
-      const baseCut = Math.max(240, Math.min(1800, params.lowpassCutoffHz * 0.2));
-      const peakCut = Math.max(baseCut, Math.min(9200, params.lowpassCutoffHz * 0.92));
+      let pMod = 0, lp1 = 0, lp2 = 0;
+      const scoopSec = Math.max(0.016, Math.min(0.08, params.pitchDecayMs / 1000));
+      const bloomSec = arch === 4 ? 0.018 : arch === 2 ? 0.14 : Math.max(0.032, Math.min(0.16, 0.045 + (1 - clickGain) * 0.095));
+      const baseCut = Math.max(180, Math.min(2200, params.lowpassCutoffHz * (arch === 3 ? 0.16 : 0.22)));
+      const peakCut = Math.max(baseCut, Math.min(11000, params.lowpassCutoffHz * (arch === 3 ? 0.56 : arch === 4 ? 1.15 : 0.92)));
 
       for (let i = 0; i < length; i++) {
         const t = i / SAMPLE_RATE;
-        const scoop = 1 - 0.022 * Math.exp(-t / scoopSec);
+        const scoopAmt = arch === 4 ? 0.038 : arch === 2 ? 0.015 : 0.022;
+        const scoop = 1 - scoopAmt * Math.exp(-t / scoopSec);
         let sum = 0;
-        for (let k = 0; k < 4; k++) {
-          const hz = f0 * scoop * (1 + detunes[k] * (0.7 + harmLevel * 0.8));
-          phases[k] += hz / SAMPLE_RATE;
-          if (phases[k] >= 1) phases[k] -= 1;
-          sum += 2 * phases[k] - 1;
-        }
-        sum *= 0.25;
 
-        const bloom = (1 - Math.exp(-t / bloomSec)) * Math.exp(-t / Math.max(0.28, bodySec * 1.15));
+        if (arch === 1) {
+          phases[0] += (f0 * scoop) / SAMPLE_RATE;
+          pMod += (f0 * scoop) / SAMPLE_RATE;
+          if (phases[0] >= 1) phases[0] -= 1;
+          if (pMod >= 1) pMod -= 1;
+          const fmIdx = 1.1 + 3.2 * (1 - Math.exp(-t / 0.028)) * Math.exp(-t / Math.max(0.14, bodySec * 0.72));
+          sum = Math.sin(2 * Math.PI * phases[0] + Math.sin(2 * Math.PI * pMod) * fmIdx) * 0.85
+              + Math.sin(2 * Math.PI * phases[0] * 1.005 + Math.sin(2 * Math.PI * pMod * 2) * (fmIdx * 0.42)) * 0.42;
+        } else if (arch === 2) {
+          const cRat = [0.5, 0.503, 0.749, 1.002];
+          for (let k = 0; k < 4; k++) {
+            phases[k] += (f0 * scoop * cRat[k]) / SAMPLE_RATE;
+            if (phases[k] >= 1) phases[k] -= 1;
+            sum += (2 * phases[k] - 1) * (k === 0 ? 0.95 : 0.7);
+          }
+          sum *= 0.3;
+        } else if (arch === 3) {
+          for (let k = 0; k < 4; k++) {
+            phases[k] += (f0 * scoop * (1 + detunes[k] * 0.55)) / SAMPLE_RATE;
+            if (phases[k] >= 1) phases[k] -= 1;
+            const tri = 4 * Math.abs(phases[k] - 0.5) - 1;
+            sum += tri * 0.72 + (2 * phases[k] - 1) * 0.28;
+          }
+          sum *= 0.28;
+        } else {
+          const spread = arch === 4 ? 0.45 : 0.7 + harmLevel * 0.8;
+          for (let k = 0; k < 4; k++) {
+            phases[k] += (f0 * scoop * (1 + detunes[k] * spread)) / SAMPLE_RATE;
+            if (phases[k] >= 1) phases[k] -= 1;
+            sum += 2 * phases[k] - 1;
+          }
+          sum *= 0.25;
+        }
+
+        const bloomTau = arch === 4 ? Math.max(0.08, bodySec * 0.42) : Math.max(0.28, bodySec * 1.15);
+        const bloom = (1 - Math.exp(-t / bloomSec)) * Math.exp(-t / bloomTau);
         const fc = baseCut + (peakCut - baseCut) * bloom;
-        const f = Math.min(0.62, (2 * Math.PI * fc) / SAMPLE_RATE);
-        const fb = 0.72 * (lp1 - lp2);
-        lp1 += f * (sum - lp1 + fb);
+        const f = Math.min(0.66, (2 * Math.PI * fc) / SAMPLE_RATE);
+        lp1 += f * (sum - lp1 + (arch === 4 ? 0.95 : 0.72) * (lp1 - lp2));
         lp2 += f * (lp1 - lp2);
 
-        const atk = t < 0.018 ? 0.5 - 0.5 * Math.cos((Math.PI * t) / 0.018) : 1;
-        const env = params.tailShape === "gated" ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.35);
-        rawTone[i] = Math.tanh(lp2 * (1.2 + drive * 0.95)) * atk * env;
+        const atkSec = arch === 4 ? 0.005 : arch === 2 ? 0.042 : 0.018;
+        const atk = t < atkSec ? 0.5 - 0.5 * Math.cos((Math.PI * t) / atkSec) : 1;
+        const envTau = arch === 4 ? bodySec * 0.58 : params.tailShape === "gated" ? bodySec : bodySec * 1.35;
+        const env = shapeEnv(t, envTau);
+        const sat = arch === 2 ? 1.85 + drive * 1.6 : 1.2 + drive * 0.95;
+        rawTone[i] = Math.tanh(lp2 * sat) * atk * env;
       }
     }
 

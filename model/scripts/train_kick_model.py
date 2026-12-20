@@ -372,6 +372,9 @@ def main() -> None:
     parser.add_argument("--train-text-encoder", action="store_true", help="Co-entraîne l'encodeur texte avant le GAN")
     parser.add_argument("--text-epochs", type=int, default=25)
     parser.add_argument("--no-augment", action="store_true")
+    parser.add_argument("--priority-types", type=str, default="", help="Liste d'IDs sound_type prioritaires (ex: 4,23 pour Vocals EN/FR)")
+    parser.add_argument("--priority-weight", type=float, default=1.0, help="Multiplicateur de probabilite pour --priority-types (defaut: 1.0)")
+    parser.add_argument("--div-every", type=int, default=1, help="Calcule la perte de diversite z1/z2 tous les N batches (ex: 2 pour ~30%% plus rapide)")
     parser.add_argument("--out-ckpt", type=Path, default=Path("checkpoints/kick_gen.pt"))
     args = parser.parse_args()
 
@@ -414,14 +417,26 @@ def main() -> None:
         sound_type_counts[st_id] = sound_type_counts.get(st_id, 0) + 1
     supported_sound_types = sorted(sound_type_counts.keys())
     print(f"Instruments chargés (sound_type -> nb): {sound_type_counts}")
+    priority_ids = {
+        parse_sound_type_id(tok.strip())
+        for tok in args.priority_types.split(",")
+        if tok.strip()
+    }
+    priority_mult = max(0.1, float(args.priority_weight))
     if len(supported_sound_types) > 1:
-        item_weights = [
-            1.0 / max(1, sound_type_counts[parse_sound_type_id(it.get("sound_type", 0))])
-            for it in dataset.items
-        ]
+        item_weights = []
+        for it in dataset.items:
+            st_id = parse_sound_type_id(it.get("sound_type", 0))
+            base_w = 1.0 / max(1, sound_type_counts[st_id])
+            if st_id in priority_ids:
+                base_w *= priority_mult
+            item_weights.append(base_w)
         sampler = WeightedRandomSampler(item_weights, num_samples=len(dataset), replacement=True)
         loader = DataLoader(dataset, batch_size=args.batch_size, sampler=sampler, drop_last=False)
-        print("Echantillonnage equilibre par instrument active (WeightedRandomSampler).")
+        if priority_ids and priority_mult != 1.0:
+            print(f"Echantillonnage pondere active (prioritaires={sorted(priority_ids)} x{priority_mult:.2f}).")
+        else:
+            print("Echantillonnage equilibre par instrument active (WeightedRandomSampler).")
     else:
         loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, drop_last=False)
 
@@ -542,7 +557,8 @@ def main() -> None:
         in_warmup = epoch <= args.warmup_epochs
 
         g_acc, d_acc, recon_acc = 0.0, 0.0, 0.0
-        for wav, cond, sample_weight, neg_wav, has_neg, st_ids in loader:
+        div_every = max(1, int(args.div_every))
+        for step_idx, (wav, cond, sample_weight, neg_wav, has_neg, st_ids) in enumerate(loader):
             wav, cond = wav.to(device), cond.to(device)
             sample_weight = sample_weight.to(device)
             neg_wav, has_neg = neg_wav.to(device), has_neg.to(device)
@@ -592,8 +608,12 @@ def main() -> None:
 
             # 2. Mise à jour du Générateur
             pred1 = gen(z1, cond)
-            z2 = torch.randn(bsz, 64, device=device)
-            pred2 = gen(z2, cond)
+            do_div = (step_idx % div_every) == 0
+            loss_div = torch.tensor(0.0, device=device)
+            if do_div:
+                z2 = torch.randn(bsz, 64, device=device)
+                pred2 = gen(z2, cond)
+                loss_div = 0.45 * latent_diversity_loss(pred1, pred2, z1, z2, target_ratio=0.05)
 
             loss_recon = torch.tensor(0.0, device=device)
             if torch.any(pos_mask):
@@ -626,8 +646,6 @@ def main() -> None:
                 loss_repulsion = loss_repulsion + 0.45 * feedback_repulsion_loss(
                     pred1[pair_mask], neg_wav[pair_mask], has_neg[pair_mask]
                 )
-
-            loss_div = 0.45 * latent_diversity_loss(pred1, pred2, z1, z2, target_ratio=0.05)
 
             if in_warmup or not torch.any(pos_mask):
                 loss_g = loss_recon + loss_repulsion + loss_div

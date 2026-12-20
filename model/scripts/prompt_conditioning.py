@@ -200,7 +200,11 @@ def parse_sound_type_id(raw_sound_type: int | str | None) -> int:
         "hi-hat": 2,
         "hat": 2,
         "synth": 3,
+        "synth_lead": 3,
+        "lead": 3,
         "vocal": 4,
+        "vocal_en": 4,
+        "voice_en": 4,
         "bass": 5,
         "openhat": 6,
         "open-hat": 6,
@@ -219,6 +223,23 @@ def parse_sound_type_id(raw_sound_type: int | str | None) -> int:
         "guitare": 13,
         "accordion": 14,
         "accordeon": 14,
+        "riser": 15,
+        "trumpet": 16,
+        "trompette": 16,
+        "noise_texture": 17,
+        "texture": 17,
+        "synth_pad": 18,
+        "pad": 18,
+        "synth_stab": 19,
+        "stab": 19,
+        "synth_acid": 20,
+        "acid": 20,
+        "synth_brass": 21,
+        "brass": 21,
+        "pluck": 22,
+        "keys_pluck": 22,
+        "vocal_fr": 23,
+        "voice_fr": 23,
     }
     return name_map.get(val, 0)
 
@@ -260,7 +281,18 @@ def encode_prompt_conditioning(
         11: 0.59,  # Violon
         12: 0.72,  # Piano
         13: 0.86,  # Guitare
-        14: 1.00,  # Accordeon
+        14: 0.78,  # Accordeon
+        15: 0.86,  # Riser (VFX)
+        16: 0.93,  # Trompette (Vent)
+        17: 1.00,  # Noise / Texture (VFX)
+        3: 0.28,   # Synth Lead (V3)
+        4: 0.36,   # Vocal EN (V3)
+        18: 0.44,  # Synth Pad (V3)
+        19: 0.52,  # Synth Stab (V3)
+        20: 0.60,  # Synth Acid (V3)
+        21: 0.68,  # Synth Brass (V3)
+        22: 0.76,  # Keys Pluck (V3)
+        23: 0.84,  # Vocal FR (V3)
     }
     if sound_type_id in sound_type_slots:
         vec[sound_type_slots[sound_type_id]] = 1.0

@@ -1485,163 +1485,416 @@ void OnnxAudioEngine::synthesizePhysicalMelodicInstrument(int soundType,
             out[i] = static_cast<float>((lp2 * 0.85 + tine * 0.18) * atk * env);
         }
     }
-    else if (soundType == 3) // Synth Lead: detuned dual saw/pulse + sub + vibrato + resonant LP
+    else if (soundType == 3) // Synth Lead: 5 distinct archetypes (supersaw, fm, square/pwm, vocal formant, hard sync)
     {
-        double p1 = 0.0, p2 = 0.0, pSub = 0.0, lp1 = 0.0, lp2 = 0.0;
-        const double detune = 0.0065 + harmLevel * 0.009;
-        const double vibHz = 5.4 + 0.5 * vA;
-        const double scoop = 1.0 - 0.03 * juce::jmin(1.0, clickGain + 0.2);
-        const double glideSec = juce::jlimit(0.012, 0.09, params.pitchDecayMs / 1000.0);
-        const double baseCut = juce::jlimit(420.0, 5800.0, params.lowpassCutoffHz * 0.52);
-        const double peakCut = juce::jlimit(baseCut, 11500.0, params.lowpassCutoffHz * 1.15);
-        const double reso = juce::jmin(0.62, 0.16 + (params.punchBoostDb / 9.0) * 0.36);
+        const auto notesLow = params.notes.toLowerCase();
+        int arch = static_cast<int>(variationSeed % 5u);
+        if (notesLow.contains("lead:supersaw"))    arch = 0;
+        else if (notesLow.contains("lead:fm"))     arch = 1;
+        else if (notesLow.contains("lead:square")) arch = 2;
+        else if (notesLow.contains("lead:vocal"))  arch = 3;
+        else if (notesLow.contains("lead:hard"))   arch = 4;
+
+        const double vibHz = (arch == 3) ? (5.2 + 0.4 * vA) : (5.5 + 0.6 * vA);
+        const double scoop = (arch == 4) ? 0.90 : ((arch == 1) ? 1.0 : (1.0 - 0.03 * juce::jmin(1.0, clickGain + 0.2)));
+        const double glideSec = juce::jlimit(0.012, 0.095, params.pitchDecayMs / 1000.0);
+        const double baseCut = juce::jlimit(360.0, 5800.0, params.lowpassCutoffHz * ((arch == 2) ? 0.42 : 0.52));
+        const double peakCut = juce::jlimit(baseCut, 12000.0, params.lowpassCutoffHz * ((arch == 4) ? 1.35 : 1.15));
+        const double reso = juce::jmin(0.68, ((arch == 4) ? 0.34 : 0.16) + (params.punchBoostDb / 9.0) * 0.36);
+
+        std::array<double, 5> uPh {};
+        static constexpr std::array<double, 5> uDet = { -0.019, -0.008, 0.0, 0.0085, 0.0195 };
+        double p1 = 0.0, p2 = 0.0, pSub = 0.0, pSync = 0.0, pMod = 0.0;
+        double lp1 = 0.0, lp2 = 0.0, f1y1 = 0.0, f1y2 = 0.0, f2y1 = 0.0, f2y2 = 0.0;
+
         for (size_t i = 0; i < n; ++i)
         {
             const double t = static_cast<double>(i) / kSampleRate;
             const double glide = 1.0 + (scoop - 1.0) * std::exp(-t / glideSec);
             const double vibEnv = (t > vibratoDelaySec) ? juce::jmin(1.0, (t - vibratoDelaySec) / 0.18) : 0.0;
-            const double vib = 1.0 + vibEnv * (0.0045 + harmLevel * 0.0055) * std::sin(twoPi * vibHz * t);
+            const double vibDepth = (arch == 3) ? 0.0095 : ((arch == 2) ? 0.003 : 0.0055);
+            const double vib = 1.0 + vibEnv * vibDepth * std::sin(twoPi * vibHz * t);
             const double hz = f0 * glide * vib;
-            p1 += (hz * (1.0 - detune)) / kSampleRate; if (p1 >= 1.0) p1 -= 1.0;
-            p2 += (hz * (1.0 + detune)) / kSampleRate; if (p2 >= 1.0) p2 -= 1.0;
-            pSub += (hz * 0.5) / kSampleRate; if (pSub >= 1.0) pSub -= 1.0;
-            const double saw1 = 2.0 * p1 - 1.0;
-            const double pulse2 = (p2 < (0.34 + 0.16 * std::sin(twoPi * 1.8 * t))) ? 0.85 : -0.85;
-            const double osc = saw1 * 0.46 + pulse2 * 0.34 + std::sin(twoPi * pSub) * (0.24 + harmLevel * 0.22);
+            double osc = 0.0;
+
+            if (arch == 0) // Supersaw 5-voice wide trance unison
+            {
+                const double spread = 0.65 + harmLevel * 0.95;
+                double sum = 0.0;
+                for (size_t k = 0; k < 5; ++k)
+                {
+                    uPh[k] += (hz * (1.0 + uDet[k] * spread)) / kSampleRate;
+                    if (uPh[k] >= 1.0) uPh[k] -= 1.0;
+                    sum += (2.0 * uPh[k] - 1.0) * ((k == 2) ? 0.9 : 0.72);
+                }
+                pSub += (hz * 0.5) / kSampleRate; if (pSub >= 1.0) pSub -= 1.0;
+                osc = (sum * 0.25) + std::sin(twoPi * pSub) * (0.20 + harmLevel * 0.16);
+            }
+            else if (arch == 1) // Sharp FM metallic / cyber lead
+            {
+                const double ratio = ((variationSeed & 1u) == 0u) ? 2.0 : 3.0;
+                p1 += hz / kSampleRate; if (p1 >= 1.0) p1 -= 1.0;
+                pMod += (hz * ratio) / kSampleRate; if (pMod >= 1.0) pMod -= 1.0;
+                pSub += (hz * (ratio * 1.5)) / kSampleRate; if (pSub >= 1.0) pSub -= 1.0;
+                const double idxEnv = 1.4 + (3.6 + clickGain * 2.8) * std::exp(-t / juce::jmax(0.04, bodySec * 0.42));
+                const double mod = std::sin(twoPi * pMod) * idxEnv + std::sin(twoPi * pSub) * 0.85 * std::exp(-t / 0.09);
+                osc = std::sin(twoPi * p1 + mod) * 0.88 + std::sin(twoPi * p1 * 0.5) * 0.22;
+            }
+            else if (arch == 2) // Retro 8-bit / PWM hollow square
+            {
+                const double pw = 0.5 + 0.28 * std::sin(twoPi * (2.6 + std::abs(vB)) * t);
+                p1 += hz / kSampleRate; if (p1 >= 1.0) p1 -= 1.0;
+                p2 += (hz * 2.0) / kSampleRate; if (p2 >= 1.0) p2 -= 1.0;
+                const double sq1 = (p1 < pw) ? 0.85 : -0.85;
+                const double sq2 = (p2 < 0.25) ? 0.40 : -0.40;
+                const double raw = sq1 * 0.72 + sq2 * (0.28 + harmLevel * 0.25);
+                osc = std::round(raw * 6.0) / 6.0; // subtle retro chip quantization
+            }
+            else if (arch == 3) // Vocal formant singing mono lead
+            {
+                p1 += hz / kSampleRate; if (p1 >= 1.0) p1 -= 1.0;
+                p2 += (hz * 1.004) / kSampleRate; if (p2 >= 1.0) p2 -= 1.0;
+                const double src = (2.0 * p1 - 1.0) * 0.58 + (2.0 * p2 - 1.0) * 0.42;
+                const double u = juce::jlimit(0.0, 1.0, t / juce::jmax(0.18, bodySec));
+                const double vf1 = 520.0 + 360.0 * std::sin(pi * u);
+                const double vf2 = 1150.0 + 1050.0 * (0.5 + 0.5 * std::cos(pi * u));
+                const double w1 = twoPi * vf1 / kSampleRate;
+                const double w2 = twoPi * vf2 / kSampleRate;
+                const double a1 = 0.96, a2 = 0.94;
+                const double y1 = (1.0 - a1) * src + 2.0 * a1 * std::cos(w1) * f1y1 - a1 * a1 * f1y2;
+                const double y2 = (1.0 - a2) * src + 2.0 * a2 * std::cos(w2) * f2y1 - a2 * a2 * f2y2;
+                f1y2 = f1y1; f1y1 = y1;
+                f2y2 = f2y1; f2y1 = y2;
+                osc = src * 0.22 + (y1 * 0.72 + y2 * 0.52) * 0.95;
+            }
+            else // Hard-sync / wavefolded aggressive screech
+            {
+                const double syncMult = 1.65 + (2.2 + clickGain * 1.6) * std::exp(-t / juce::jmax(0.035, bodySec * 0.46));
+                p1 += hz / kSampleRate;
+                if (p1 >= 1.0) { p1 -= 1.0; pSync = 0.0; }
+                pSync += (hz * syncMult) / kSampleRate;
+                if (pSync >= 1.0) pSync -= 1.0;
+                const double folded = std::sin((2.0 * pSync - 1.0) * (2.6 + harmLevel * 2.2));
+                pSub += (hz * 0.5) / kSampleRate; if (pSub >= 1.0) pSub -= 1.0;
+                osc = folded * 0.72 + (2.0 * p1 - 1.0) * 0.28 + std::sin(twoPi * pSub) * 0.22;
+            }
+
             const double fc = baseCut + (peakCut - baseCut) * (0.35 + 0.65 * std::exp(-t / juce::jmax(0.06, bodySec * 0.55)));
-            const double f = juce::jmin(0.65, (twoPi * fc) / kSampleRate);
-            lp1 += f * (osc - lp1 + reso * 2.8 * (lp1 - lp2));
+            const double f = juce::jmin(0.68, (twoPi * fc) / kSampleRate);
+            lp1 += f * (osc - lp1 + reso * 2.6 * (lp1 - lp2));
             lp2 += f * (lp1 - lp2);
-            const double atk = (t < 0.008) ? (t / 0.008) : 1.0;
+            const double atk = (t < ((arch == 3) ? 0.022 : 0.006)) ? (t / ((arch == 3) ? 0.022 : 0.006)) : 1.0;
             const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.38);
-            out[i] = static_cast<float>(std::tanh(lp2 * (1.05 + driveNorm * 0.85)) * atk * env);
+            const double sat = (arch == 4) ? (1.9 + driveNorm * 1.8) : (1.08 + driveNorm * 0.9);
+            out[i] = static_cast<float>(std::tanh(lp2 * sat) * atk * env);
         }
     }
-    else if (soundType == 18) // Synth Pad: 5-voice lush detuned supersaw/tri + slow breathing LPF
+    else if (soundType == 18) // Synth Pad: 5 distinct archetypes (analog, glass fm, dark drone, choir formant, strings)
     {
+        const auto notesLow = params.notes.toLowerCase();
+        int arch = static_cast<int>(variationSeed % 5u);
+        if (notesLow.contains("pad:analog"))       arch = 0;
+        else if (notesLow.contains("pad:glass"))   arch = 1;
+        else if (notesLow.contains("pad:dark"))    arch = 2;
+        else if (notesLow.contains("pad:choir"))   arch = 3;
+        else if (notesLow.contains("pad:strings")) arch = 4;
+
         const double totalDur = juce::jmax(0.32, durationSec);
-        const double attackSec = juce::jlimit(0.05, 0.38, totalDur * (0.14 + (1.0 - clickGain) * 0.12));
+        const double attackSec = juce::jlimit(0.04, 0.42, totalDur * ((arch == 1) ? 0.10 : (0.14 + (1.0 - clickGain) * 0.12)));
         const double relStart = (params.tailShape == TailShape::Tight) ? 0.64 : ((params.tailShape == TailShape::Gated) ? 0.88 : 0.78);
-        static constexpr std::array<double, 5> ratios  = { 0.5, 1.0, 1.006, 1.498, 2.004 };
-        static constexpr std::array<double, 5> detunes = { -0.011, -0.004, 0.005, 0.009, -0.007 };
-        std::array<double, 5> phases {};
-        double lp1 = 0.0, lp2 = 0.0;
+        std::array<double, 6> phases {}, modPhases {};
+        double lp1 = 0.0, lp2 = 0.0, f1y1 = 0.0, f1y2 = 0.0, f2y1 = 0.0, f2y2 = 0.0;
+
         for (size_t i = 0; i < n; ++i)
         {
             const double t = static_cast<double>(i) / kSampleRate;
             const double u = juce::jlimit(0.0, 1.0, t / totalDur);
             double sum = 0.0;
-            for (size_t k = 0; k < 5; ++k)
+
+            if (arch == 0) // Analog warm detuned saw/tri fifth
             {
-                const double kd = static_cast<double>(k);
-                const double drift = 1.0 + detunes[k] * (0.7 + harmLevel * 0.9) + 0.0022 * std::sin(twoPi * (0.31 + kd * 0.13) * t + kd * 1.7 + vA);
-                phases[k] += (f0 * 0.5 * ratios[k] * drift) / kSampleRate;
-                if (phases[k] >= 1.0) phases[k] -= 1.0;
-                const double saw = 2.0 * phases[k] - 1.0;
-                const double tri = 4.0 * std::abs(phases[k] - 0.5) - 1.0;
-                const double w = (k == 0) ? 0.65 : ((k == 3) ? 0.55 : 0.82);
-                sum += (saw * 0.55 + tri * 0.45) * w;
+                static constexpr std::array<double, 5> ratios  = { 0.5, 1.0, 1.006, 1.498, 2.004 };
+                static constexpr std::array<double, 5> detunes = { -0.011, -0.004, 0.005, 0.009, -0.007 };
+                for (size_t k = 0; k < 5; ++k)
+                {
+                    const double kd = static_cast<double>(k);
+                    const double drift = 1.0 + detunes[k] * (0.7 + harmLevel * 0.9) + 0.0022 * std::sin(twoPi * (0.31 + kd * 0.13) * t + kd * 1.7 + vA);
+                    phases[k] += (f0 * 0.5 * ratios[k] * drift) / kSampleRate;
+                    if (phases[k] >= 1.0) phases[k] -= 1.0;
+                    const double saw = 2.0 * phases[k] - 1.0;
+                    const double tri = 4.0 * std::abs(phases[k] - 0.5) - 1.0;
+                    sum += (saw * 0.55 + tri * 0.45) * ((k == 0) ? 0.65 : ((k == 3) ? 0.55 : 0.82));
+                }
+                sum /= 5.0;
             }
-            sum /= 5.0;
+            else if (arch == 1) // Glass crystalline FM shimmer pad
+            {
+                static constexpr std::array<double, 4> cRat = { 1.0, 1.498, 2.0, 3.003 };
+                static constexpr std::array<double, 4> mRat = { 2.0, 3.5, 4.0, 5.0 };
+                for (size_t k = 0; k < 4; ++k)
+                {
+                    const double kd = static_cast<double>(k);
+                    phases[k] += (f0 * 0.5 * cRat[k] * (1.0 + 0.003 * std::sin(twoPi * (0.4 + kd * 0.17) * t))) / kSampleRate;
+                    modPhases[k] += (f0 * 0.5 * mRat[k]) / kSampleRate;
+                    if (phases[k] >= 1.0) phases[k] -= 1.0;
+                    if (modPhases[k] >= 1.0) modPhases[k] -= 1.0;
+                    const double idx = (0.6 + harmLevel * 1.2) * (0.45 + 0.55 * std::sin(pi * u + kd * 0.7));
+                    sum += std::sin(twoPi * phases[k] + std::sin(twoPi * modPhases[k]) * idx) * (k == 3 ? 0.35 : 0.72);
+                }
+                sum /= 3.6;
+            }
+            else if (arch == 2) // Dark minor-7th brooding sub drone pad
+            {
+                static constexpr std::array<double, 4> m7 = { 0.5, 1.0, 1.1892, 1.7818 };
+                for (size_t k = 0; k < 4; ++k)
+                {
+                    const double kd = static_cast<double>(k);
+                    phases[k] += (f0 * 0.5 * m7[k] * (1.0 + 0.004 * (kd - 1.5))) / kSampleRate;
+                    if (phases[k] >= 1.0) phases[k] -= 1.0;
+                    const double s = std::sin(twoPi * phases[k]);
+                    const double saw = 2.0 * phases[k] - 1.0;
+                    sum += (s * 0.65 + saw * 0.35) * (k == 0 ? 1.05 : 0.62);
+                }
+                sum /= 3.4;
+            }
+            else if (arch == 3) // Choir vowel formant Aah/Ooh pad
+            {
+                static constexpr std::array<double, 4> ch = { 1.0, 1.005, 1.498, 2.002 };
+                double raw = 0.0;
+                for (size_t k = 0; k < 4; ++k)
+                {
+                    const double kd = static_cast<double>(k);
+                    const double vib = 1.0 + 0.0045 * std::sin(twoPi * (4.6 + kd * 0.35) * t + kd);
+                    phases[k] += (f0 * 0.5 * ch[k] * vib) / kSampleRate;
+                    if (phases[k] >= 1.0) phases[k] -= 1.0;
+                    raw += (2.0 * phases[k] - 1.0) * 0.28;
+                }
+                const double vf1 = 440.0 + 360.0 * (0.5 + 0.5 * std::sin(twoPi * 0.55 * t));
+                const double vf2 = 860.0 + 480.0 * (0.5 + 0.5 * std::cos(twoPi * 0.42 * t));
+                const double a1 = 0.962, a2 = 0.948;
+                const double y1 = (1.0 - a1) * raw + 2.0 * a1 * std::cos(twoPi * vf1 / kSampleRate) * f1y1 - a1 * a1 * f1y2;
+                const double y2 = (1.0 - a2) * raw + 2.0 * a2 * std::cos(twoPi * vf2 / kSampleRate) * f2y1 - a2 * a2 * f2y2;
+                f1y2 = f1y1; f1y1 = y1;
+                f2y2 = f2y1; f2y1 = y2;
+                sum = y1 * 0.72 + y2 * 0.48 + raw * 0.14;
+            }
+            else // Lush bright 6-voice ensemble strings
+            {
+                static constexpr std::array<double, 6> sDet = { -0.014, -0.007, -0.002, 0.0025, 0.008, 0.015 };
+                for (size_t k = 0; k < 6; ++k)
+                {
+                    const double kd = static_cast<double>(k);
+                    const double ens = 1.0 + sDet[k] + 0.0038 * std::sin(twoPi * (1.2 + kd * 0.37) * t + kd * 1.1);
+                    const double oct = (k == 5) ? 2.0 : 1.0;
+                    phases[k] += (f0 * 0.5 * oct * ens) / kSampleRate;
+                    if (phases[k] >= 1.0) phases[k] -= 1.0;
+                    sum += (2.0 * phases[k] - 1.0) * ((k == 5) ? 0.55 : 0.78);
+                }
+                sum /= 5.2;
+            }
+
             const double lfo = 0.5 + 0.5 * std::sin(twoPi * (0.45 + (params.pitchDecayMs / 160.0) * 1.2) * t + vB * pi);
-            const double fc = juce::jlimit(260.0, 7200.0, params.lowpassCutoffHz * (0.28 + 0.48 * lfo));
-            const double f = juce::jmin(0.55, (twoPi * fc) / kSampleRate);
+            const double cutScale = (arch == 2) ? 0.22 : ((arch == 1 || arch == 4) ? 0.72 : 0.42);
+            const double fc = juce::jlimit(220.0, 9200.0, params.lowpassCutoffHz * (cutScale + 0.42 * lfo));
+            const double f = juce::jmin(0.60, (twoPi * fc) / kSampleRate);
             lp1 += f * (sum - lp1);
             lp2 += f * (lp1 - lp2);
             const double atk = (t < attackSec) ? (0.5 - 0.5 * std::cos((pi * t) / attackSec)) : 1.0;
             const double rel = (u > relStart) ? std::cos(((u - relStart) / juce::jmax(0.01, 1.0 - relStart)) * (pi * 0.5)) : 1.0;
-            out[i] = static_cast<float>(lp2 * 1.45 * atk * juce::jmax(0.0, rel));
+            out[i] = static_cast<float>(std::tanh(lp2 * ((arch == 2) ? 1.75 : 1.48)) * atk * juce::jmax(0.0, rel));
         }
     }
-    else if (soundType == 19) // Synth Stab: minor/major chord stab + snappy resonant LP bite
+    else if (soundType == 19) // Synth Stab: 5 distinct archetypes (minor, major, M1 organ/FM, rave hoover, sus2 ethereal)
     {
-        const bool isMinor = ((static_cast<int>(std::abs(vA * 100.0)) + static_cast<int>(variationSeed & 0xffu)) % 2) == 0;
-        const std::array<double, 4> chord = isMinor
-            ? std::array<double, 4>{ 1.0, 1.1892, 1.4983, 1.7818 }
-            : std::array<double, 4>{ 1.0, 1.2599, 1.4983, 1.8877 };
+        const auto notesLow = params.notes.toLowerCase();
+        int arch = static_cast<int>(variationSeed % 5u);
+        if (notesLow.contains("stab:minor"))      arch = 0;
+        else if (notesLow.contains("stab:major")) arch = 1;
+        else if (notesLow.contains("stab:organ")) arch = 2;
+        else if (notesLow.contains("stab:rave"))  arch = 3;
+        else if (notesLow.contains("stab:sus"))   arch = 4;
+
+        std::array<double, 4> chord = { 1.0, 1.1892, 1.4983, 1.7818 }; // minor7
+        if (arch == 1)      chord = { 1.0, 1.2599, 1.4983, 1.8877 }; // major7
+        else if (arch == 2) chord = { 1.0, 1.1892, 1.4983, 2.0000 }; // M1 minor organ
+        else if (arch == 3) chord = { 1.0, 1.4983, 2.0000, 2.3784 }; // rave fifth power
+        else if (arch == 4) chord = { 1.0, 1.1225, 1.4983, 2.2449 }; // sus2/9 ethereal
+
         std::array<double, 4> phA {}, phB {};
         double lp1 = 0.0, lp2 = 0.0;
-        const double stabTau = juce::jlimit(0.045, 0.32, bodySec * 0.48);
-        const double baseCut = juce::jlimit(260.0, 2800.0, params.lowpassCutoffHz * 0.28);
-        const double peakCut = juce::jlimit(baseCut, 11500.0, params.lowpassCutoffHz * 1.08);
-        const double reso = juce::jmin(0.60, 0.20 + (params.punchBoostDb / 9.0) * 0.34);
+        const double stabTau = juce::jlimit(0.045, 0.34, bodySec * ((arch == 2) ? 0.36 : ((arch == 4) ? 0.68 : 0.48)));
+        const double baseCut = juce::jlimit(240.0, 3200.0, params.lowpassCutoffHz * ((arch == 3) ? 0.36 : 0.28));
+        const double peakCut = juce::jlimit(baseCut, 12000.0, params.lowpassCutoffHz * ((arch == 1 || arch == 3) ? 1.22 : 1.08));
+        const double reso = juce::jmin(0.66, ((arch == 3) ? 0.32 : 0.20) + (params.punchBoostDb / 9.0) * 0.34);
+
         for (size_t i = 0; i < n; ++i)
         {
             const double t = static_cast<double>(i) / kSampleRate;
+            const double raveBend = (arch == 3) ? (1.0 - 0.14 * std::exp(-t / 0.048)) : 1.0;
             double sum = 0.0;
             for (size_t k = 0; k < 4; ++k)
             {
-                const double hz = f0 * 0.5 * chord[k];
+                const double hz = f0 * 0.5 * chord[k] * raveBend;
                 phA[k] += hz / kSampleRate; if (phA[k] >= 1.0) phA[k] -= 1.0;
-                phB[k] += (hz * (1.005 + harmLevel * 0.005)) / kSampleRate; if (phB[k] >= 1.0) phB[k] -= 1.0;
-                sum += (2.0 * phA[k] - 1.0) * 0.5 + (2.0 * phB[k] - 1.0) * 0.5;
+                const double det = (arch == 3) ? 1.018 : ((arch == 4) ? 1.009 : (1.005 + harmLevel * 0.005));
+                phB[k] += (hz * det) / kSampleRate; if (phB[k] >= 1.0) phB[k] -= 1.0;
+
+                if (arch == 2) // M1 / House percussive organ FM tone
+                {
+                    const double fmClick = std::sin(twoPi * phA[k] * 4.0) * (1.5 * std::exp(-t / 0.025));
+                    sum += (std::sin(twoPi * phA[k] + fmClick) * 0.55 + std::sin(twoPi * phA[k] * 2.0) * 0.32 + std::sin(twoPi * phB[k] * 3.0) * 0.20);
+                }
+                else if (arch == 4) // Ethereal triangle/sine-saw blend
+                {
+                    const double tri = 4.0 * std::abs(phA[k] - 0.5) - 1.0;
+                    sum += tri * 0.62 + (2.0 * phB[k] - 1.0) * 0.38;
+                }
+                else // Saw chord stab (minor, major, or gritty rave)
+                {
+                    sum += (2.0 * phA[k] - 1.0) * 0.5 + (2.0 * phB[k] - 1.0) * 0.5;
+                }
             }
             sum *= 0.25;
-            const double fc = baseCut + (peakCut - baseCut) * std::exp(-t / juce::jmax(0.025, stabTau * 0.55));
-            const double f = juce::jmin(0.64, (twoPi * fc) / kSampleRate);
+            const double fc = baseCut + (peakCut - baseCut) * std::exp(-t / juce::jmax(0.022, stabTau * 0.55));
+            const double f = juce::jmin(0.66, (twoPi * fc) / kSampleRate);
             lp1 += f * (sum - lp1 + reso * 2.9 * (lp1 - lp2));
             lp2 += f * (lp1 - lp2);
-            const double atk = (t < 0.003) ? (t / 0.003) : 1.0;
+            const double atk = (t < ((arch == 4) ? 0.012 : 0.0025)) ? (t / ((arch == 4) ? 0.012 : 0.0025)) : 1.0;
             const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec * 0.65) : shapeEnv(t, stabTau * 1.25);
-            out[i] = static_cast<float>(std::tanh(lp2 * (1.15 + driveNorm * 1.1)) * atk * env);
+            const double sat = (arch == 3) ? (2.1 + driveNorm * 1.9) : (1.15 + driveNorm * 1.1);
+            out[i] = static_cast<float>(std::tanh(lp2 * sat) * atk * env);
         }
     }
-    else if (soundType == 20) // Synth Acid 303: diode-ladder squelch + accent & drive
+    else if (soundType == 20) // Synth Acid 303: 5 distinct archetypes (saw, square, scream, drive/fuzz, liquid)
     {
+        const auto notesLow = params.notes.toLowerCase();
+        int arch = static_cast<int>(variationSeed % 5u);
+        if (notesLow.contains("acid:saw"))         arch = 0;
+        else if (notesLow.contains("acid:square")) arch = 1;
+        else if (notesLow.contains("acid:scream")) arch = 2;
+        else if (notesLow.contains("acid:drive"))  arch = 3;
+        else if (notesLow.contains("acid:liquid")) arch = 4;
+
         double phase = 0.0, lp1 = 0.0, lp2 = 0.0, lp3 = 0.0;
-        const bool useSq = (harmLevel > 0.68 || std::abs(vB) > 0.65);
-        const double accentTau = juce::jlimit(0.032, 0.28, bodySec * 0.36);
-        const double baseCut = juce::jlimit(95.0, 1800.0, params.lowpassCutoffHz * 0.16);
-        const double peakCut = juce::jlimit(baseCut, 9800.0, baseCut + (0.45 + clickGain * 0.75) * 6200.0);
-        const double reso = juce::jmin(0.92, 0.56 + (params.punchBoostDb / 9.0) * 0.32);
+        const double accentTau = juce::jlimit(0.028, 0.30, bodySec * ((arch == 2) ? 0.52 : ((arch == 4) ? 0.44 : 0.34)));
+        const double baseCut = juce::jlimit(85.0, 2200.0, params.lowpassCutoffHz * ((arch == 1) ? 0.12 : ((arch == 4) ? 0.24 : 0.16)));
+        const double peakCut = juce::jlimit(baseCut, 10800.0, baseCut + (0.45 + clickGain * 0.78) * ((arch == 2) ? 8400.0 : 6200.0));
+        const double reso = juce::jmin(0.96, ((arch == 2) ? 0.86 : ((arch == 4) ? 0.74 : 0.58)) + (params.punchBoostDb / 9.0) * 0.26);
+
         for (size_t i = 0; i < n; ++i)
         {
             const double t = static_cast<double>(i) / kSampleRate;
-            const double slide = 1.0 + 0.14 * std::exp(-t / juce::jmax(0.012, params.pitchDecayMs / 1000.0));
+            const double slideAmt = (arch == 4) ? 0.30 : ((arch == 2) ? 0.22 : 0.14);
+            const double slide = (arch == 4)
+                ? (1.0 + slideAmt * std::exp(-t / 0.065) * std::cos(twoPi * 6.0 * t))
+                : (1.0 + slideAmt * std::exp(-t / juce::jmax(0.012, params.pitchDecayMs / 1000.0)));
             phase += (f0 * slide) / kSampleRate; if (phase >= 1.0) phase -= 1.0;
+
             const double saw = 2.0 * phase - 1.0;
-            const double sq = (phase < 0.5) ? 0.85 : -0.85;
-            const double osc = useSq ? (sq * 0.62 + saw * 0.38) : saw;
+            const double sq = (phase < 0.5) ? 0.88 : -0.88;
+            double osc = saw;
+            if (arch == 1)      osc = sq * 0.84 + saw * 0.16;
+            else if (arch == 2) osc = saw * 0.75 + sq * 0.25;
+            else if (arch == 3) osc = std::tanh(saw * 2.6) * 0.78 + sq * 0.28;
+            else if (arch == 4) osc = std::sin(twoPi * phase) * 0.32 + saw * 0.68;
+
             const double fEnv = std::exp(-t / accentTau);
             const double fc = baseCut + (peakCut - baseCut) * fEnv * fEnv;
-            const double f = juce::jmin(0.68, (twoPi * fc) / kSampleRate);
-            lp1 += f * (osc - lp1 - reso * 3.85 * std::tanh(lp3 * 1.15));
+            const double f = juce::jmin(0.70, (twoPi * fc) / kSampleRate);
+            lp1 += f * (osc - lp1 - reso * 3.9 * std::tanh(lp3 * ((arch == 2) ? 1.45 : 1.15)));
             lp2 += f * (lp1 - lp2);
             lp3 += f * (lp2 - lp3);
+
+            double sig = (arch == 4) ? (lp2 - lp3 * 0.55) : lp3; // liquid mid-band formant bubble
+            if (arch == 3) // heavy asymmetric industrial fuzz
+                sig = (sig >= 0.0) ? std::tanh(sig * (3.6 + driveNorm * 3.0)) : std::tanh(sig * (2.2 + driveNorm * 2.4));
+            else
+                sig = std::tanh(sig * (1.55 + driveNorm * 2.1));
+
             const double atk = (t < 0.0025) ? (t / 0.0025) : 1.0;
             const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec * 0.82) : shapeEnv(t, bodySec * 0.96);
-            out[i] = static_cast<float>(std::tanh(lp3 * (1.55 + driveNorm * 2.1)) * atk * env);
+            out[i] = static_cast<float>(sig * atk * env);
         }
     }
-    else if (soundType == 21) // Synth Brass: detuned saw ensemble + classic brass filter bloom
+    else if (soundType == 21) // Synth Brass: 5 distinct archetypes (80s OB, FM DX7, cinema braam, warm horn, funk staccato)
     {
+        const auto notesLow = params.notes.toLowerCase();
+        int arch = static_cast<int>(variationSeed % 5u);
+        if (notesLow.contains("brass:80s"))         arch = 0;
+        else if (notesLow.contains("brass:fm"))     arch = 1;
+        else if (notesLow.contains("brass:cinema")) arch = 2;
+        else if (notesLow.contains("brass:warm"))   arch = 3;
+        else if (notesLow.contains("brass:funk"))   arch = 4;
+
         static constexpr std::array<double, 4> detunes = { -0.009, -0.003, 0.003, 0.0095 };
         std::array<double, 4> phases {};
-        double lp1 = 0.0, lp2 = 0.0;
-        const double scoopSec = juce::jlimit(0.018, 0.065, params.pitchDecayMs / 1000.0);
-        const double bloomSec = juce::jlimit(0.032, 0.16, 0.045 + (1.0 - clickGain) * 0.095);
-        const double baseCut = juce::jlimit(240.0, 1800.0, params.lowpassCutoffHz * 0.20);
-        const double peakCut = juce::jlimit(baseCut, 9200.0, params.lowpassCutoffHz * 0.92);
+        double pMod = 0.0, lp1 = 0.0, lp2 = 0.0;
+        const double scoopSec = juce::jlimit(0.016, 0.08, params.pitchDecayMs / 1000.0);
+        const double bloomSec = (arch == 4) ? 0.018 : ((arch == 2) ? 0.14 : juce::jlimit(0.032, 0.16, 0.045 + (1.0 - clickGain) * 0.095));
+        const double baseCut = juce::jlimit(180.0, 2200.0, params.lowpassCutoffHz * ((arch == 3) ? 0.16 : 0.22));
+        const double peakCut = juce::jlimit(baseCut, 11000.0, params.lowpassCutoffHz * ((arch == 3) ? 0.56 : ((arch == 4) ? 1.15 : 0.92)));
+
         for (size_t i = 0; i < n; ++i)
         {
             const double t = static_cast<double>(i) / kSampleRate;
-            const double scoop = 1.0 - 0.022 * std::exp(-t / scoopSec);
+            const double scoopAmt = (arch == 4) ? 0.038 : ((arch == 2) ? 0.015 : 0.022);
+            const double scoop = 1.0 - scoopAmt * std::exp(-t / scoopSec);
             double sum = 0.0;
-            for (size_t k = 0; k < 4; ++k)
+
+            if (arch == 1) // DX7 FM metallic glassy brass
             {
-                phases[k] += (f0 * scoop * (1.0 + detunes[k] * (0.7 + harmLevel * 0.8))) / kSampleRate;
-                if (phases[k] >= 1.0) phases[k] -= 1.0;
-                sum += 2.0 * phases[k] - 1.0;
+                phases[0] += (f0 * scoop) / kSampleRate; if (phases[0] >= 1.0) phases[0] -= 1.0;
+                pMod += (f0 * scoop) / kSampleRate; if (pMod >= 1.0) pMod -= 1.0;
+                const double fmIdx = (1.1 + 3.2 * (1.0 - std::exp(-t / 0.028)) * std::exp(-t / juce::jmax(0.14, bodySec * 0.72)));
+                sum = std::sin(twoPi * phases[0] + std::sin(twoPi * pMod) * fmIdx) * 0.85
+                    + std::sin(twoPi * phases[0] * 1.005 + std::sin(twoPi * pMod * 2.0) * (fmIdx * 0.42)) * 0.42;
             }
-            sum *= 0.25;
-            const double bloom = (1.0 - std::exp(-t / bloomSec)) * std::exp(-t / juce::jmax(0.28, bodySec * 1.15));
+            else if (arch == 2) // Dark epic cinema braam / fifth power horn
+            {
+                static constexpr std::array<double, 4> cRat = { 0.5, 0.503, 0.749, 1.002 };
+                for (size_t k = 0; k < 4; ++k)
+                {
+                    phases[k] += (f0 * scoop * cRat[k]) / kSampleRate;
+                    if (phases[k] >= 1.0) phases[k] -= 1.0;
+                    sum += (2.0 * phases[k] - 1.0) * (k == 0 ? 0.95 : 0.70);
+                }
+                sum *= 0.30;
+            }
+            else if (arch == 3) // Warm rounded triangle/muted horn
+            {
+                for (size_t k = 0; k < 4; ++k)
+                {
+                    phases[k] += (f0 * scoop * (1.0 + detunes[k] * 0.55)) / kSampleRate;
+                    if (phases[k] >= 1.0) phases[k] -= 1.0;
+                    const double tri = 4.0 * std::abs(phases[k] - 0.5) - 1.0;
+                    sum += tri * 0.72 + (2.0 * phases[k] - 1.0) * 0.28;
+                }
+                sum *= 0.28;
+            }
+            else // 80s OB/Juno wide saw bloom or punchy funk hit
+            {
+                for (size_t k = 0; k < 4; ++k)
+                {
+                    const double spread = (arch == 4) ? 0.45 : (0.7 + harmLevel * 0.8);
+                    phases[k] += (f0 * scoop * (1.0 + detunes[k] * spread)) / kSampleRate;
+                    if (phases[k] >= 1.0) phases[k] -= 1.0;
+                    sum += 2.0 * phases[k] - 1.0;
+                }
+                sum *= 0.25;
+            }
+
+            const double bloomTau = (arch == 4) ? juce::jmax(0.08, bodySec * 0.42) : juce::jmax(0.28, bodySec * 1.15);
+            const double bloom = (1.0 - std::exp(-t / bloomSec)) * std::exp(-t / bloomTau);
             const double fc = baseCut + (peakCut - baseCut) * bloom;
-            const double f = juce::jmin(0.62, (twoPi * fc) / kSampleRate);
-            lp1 += f * (sum - lp1 + 0.72 * (lp1 - lp2));
+            const double f = juce::jmin(0.66, (twoPi * fc) / kSampleRate);
+            lp1 += f * (sum - lp1 + ((arch == 4) ? 0.95 : 0.72) * (lp1 - lp2));
             lp2 += f * (lp1 - lp2);
-            const double atk = (t < 0.018) ? (0.5 - 0.5 * std::cos((pi * t) / 0.018)) : 1.0;
-            const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.35);
-            out[i] = static_cast<float>(std::tanh(lp2 * (1.2 + driveNorm * 0.95)) * atk * env);
+            const double atkSec = (arch == 4) ? 0.005 : ((arch == 2) ? 0.042 : 0.018);
+            const double atk = (t < atkSec) ? (0.5 - 0.5 * std::cos((pi * t) / atkSec)) : 1.0;
+            const double envTau = (arch == 4) ? (bodySec * 0.58) : ((params.tailShape == TailShape::Gated) ? bodySec : (bodySec * 1.35));
+            const double env = shapeEnv(t, envTau);
+            const double sat = (arch == 2) ? (1.85 + driveNorm * 1.6) : (1.2 + driveNorm * 0.95);
+            out[i] = static_cast<float>(std::tanh(lp2 * sat) * atk * env);
         }
     }
     else // Accordion (14): zero background hiss! Warm asymmetrical free-reeds + grille formant + valve puff

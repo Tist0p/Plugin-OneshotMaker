@@ -25,6 +25,72 @@ DEFAULT_INSTRUMENTS = [
     "kick", "snare", "hihat", "openhat", "tom", "bass",
     "bell", "flute", "harp", "violin", "piano", "guitar", "accordion",
 ]
+V3_INSTRUMENTS = [
+    "synth_lead", "synth_pad", "synth_stab", "synth_acid",
+    "synth_brass", "pluck", "vocal_en", "vocal_fr",
+]
+ALL_INSTRUMENTS = DEFAULT_INSTRUMENTS + V3_INSTRUMENTS
+
+SYNTH_LEAD_RECIPES = [
+    ("lead supersaw trance unison wide large brillant", "supersaw", 0.72, 0.24),
+    ("lead fm cyber metallique incisif digital", "fm", 0.58, 0.30),
+    ("lead square retro 8-bit pwm hollow", "square", 0.62, 0.22),
+    ("lead vocal chantant formant vibrato expressif", "vocal", 0.78, 0.16),
+    ("lead hard sync industriel screech agressif sature", "hard", 0.56, 0.62),
+]
+SYNTH_PAD_RECIPES = [
+    ("pad analogique chaud vintage tape enveloppant", "analog", 0.92, 0.12),
+    ("pad glass cristallin fm shimmer celeste", "glass", 0.95, 0.08),
+    ("pad dark drone sub profond sombre", "dark", 1.05, 0.22),
+    ("pad choir choeur vocal ethere aah ooh", "choir", 0.98, 0.10),
+    ("pad strings ensemble orchestral chorus large", "strings", 0.96, 0.14),
+]
+SYNTH_STAB_RECIPES = [
+    ("stab minor deep techno punchy sombre", "minor", 0.24, 0.32),
+    ("stab major house lumineux brillant uplifting", "major", 0.26, 0.24),
+    ("stab organ m1 garage fm percussif sec", "organ", 0.20, 0.18),
+    ("stab rave 90s hoover distordu agressif", "rave", 0.28, 0.64),
+    ("stab sus ethere spatial reve ambient", "sus", 0.38, 0.16),
+]
+SYNTH_ACID_RECIPES = [
+    ("acid 303 saw squelch classique resonant", "saw", 0.32, 0.42),
+    ("acid 303 square hollow sub woody", "square", 0.34, 0.36),
+    ("acid 303 scream haute resonance self peak", "scream", 0.36, 0.52),
+    ("acid 303 drive fuzz industriel overdrive raw", "drive", 0.30, 0.78),
+    ("acid 303 liquid psy bulle bandpass slide", "liquid", 0.38, 0.32),
+]
+SYNTH_BRASS_RECIPES = [
+    ("synth brass 80s juno ob synthwave retro", "80s", 0.68, 0.22),
+    ("synth brass fm dx7 metallique glassy sharp", "fm", 0.56, 0.24),
+    ("synth brass cinema braam epique sub horn", "cinema", 0.86, 0.48),
+    ("synth brass warm doux sourdine feutre", "warm", 0.72, 0.10),
+    ("synth brass funk staccato punchy court", "funk", 0.28, 0.26),
+]
+PLUCK_RECIPES = [
+    ("pluck clavier moderne cristallin nerveux house", 0.22, 0.82, 0.14),
+    ("pluck synthetique tropical doux rond", 0.26, 0.60, 0.10),
+    ("pluck metallique precis fm attaque claquante", 0.18, 0.88, 0.20),
+    ("pluck sombre feutre vintage analogique", 0.28, 0.42, 0.16),
+]
+VOCAL_EN_RECIPES = [
+    ("deep male robot vocoder voice metallic crisp", 118.0, "a-e-o", 0.08, 0.26, True),
+    ("soft airy female whisper voice breathy intimate", 242.0, "i-a-o", 0.52, 0.06, False),
+    ("warm choir harmony voice wide unison cinematic", 185.0, "o-a-u", 0.14, 0.10, False),
+    ("vintage radio megaphone voice lofi grit energetic", 156.0, "e-a-i", 0.22, 0.44, False),
+    ("gritty dark monster voice low raspy aggressive", 86.0, "u-o-a", 0.26, 0.68, False),
+    ("bright autotune pop vocal clean expressive", 268.0, "a-i-e", 0.06, 0.12, False),
+    ("expressive sung female voice smooth vibrato warm", 295.0, "a-o-i", 0.12, 0.08, False),
+]
+VOCAL_FR_RECIPES = [
+    ("voix homme grave robotique vocoder net metallique", 112.0, "o-a-e", 0.08, 0.28, True),
+    ("voix femme douce chuchotee souffle intime aerien", 252.0, "i-e-a", 0.55, 0.06, False),
+    ("choeur ethere large unison harmonique cinematique", 192.0, "a-o-u", 0.15, 0.10, False),
+    ("voix radio vintage lofi telephone megaphone", 160.0, "e-o-a", 0.24, 0.46, False),
+    ("voix demon sombre eraillee formants graves satures", 82.0, "o-u-a", 0.28, 0.72, False),
+    ("voix claire autotune moderne brillante precise", 272.0, "e-a-i", 0.06, 0.12, False),
+    ("voix chantee feminine expressive vibrato naturel", 308.0, "a-u-i", 0.12, 0.08, False),
+    ("voix enfant aigue rapide lumineuse ludique", 348.0, "i-a-e", 0.10, 0.06, False),
+]
 
 KICK_RECIPES = [
     ("kick sec et precis avec attaque claquante snap", 0.55, 0.30, 0.55, 250.0, 28.0),
@@ -596,21 +662,284 @@ def synthesize_accordion(rng: np.random.Generator, duration_ms: int, f0: float, 
     return _normalize_and_pad(total, 0.90, 22.0)
 
 
+def _resonator_bp(x: np.ndarray, freq_hz: float, bw_hz: float) -> np.ndarray:
+    f = float(np.clip(freq_hz, 80.0, SAMPLE_RATE * 0.42))
+    r = float(np.clip(np.exp(-math.pi * max(25.0, bw_hz) / SAMPLE_RATE), 0.70, 0.985))
+    c1 = 2.0 * r * math.cos(2.0 * math.pi * f / SAMPLE_RATE)
+    c2 = -(r * r)
+    g = 1.0 - r
+    out = np.empty_like(x)
+    y1 = 0.0
+    y2 = 0.0
+    for i in range(len(x)):
+        y = g * x[i] + c1 * y1 + c2 * y2
+        y2 = y1
+        y1 = y
+        out[i] = y
+    return out
+
+
+def synthesize_synth_lead(rng: np.random.Generator, duration_ms: int, f0: float, arch: str, drive: float) -> np.ndarray:
+    n = int((duration_ms / 1000.0) * SAMPLE_RATE)
+    t = np.arange(n, dtype=np.float64) / SAMPLE_RATE
+    vib = 1.0 + 0.0055 * np.sin(2.0 * math.pi * 5.4 * t) * np.clip((t - 0.08) / 0.16, 0.0, 1.0)
+    hz = f0 * vib
+    if arch == "supersaw":
+        sig = np.zeros(n, dtype=np.float64)
+        for det in (-0.018, -0.008, 0.0, 0.008, 0.019):
+            ph = np.cumsum((hz * (1.0 + det)) / SAMPLE_RATE) % 1.0
+            sig += (2.0 * ph - 1.0) * 0.22
+        sig += 0.22 * np.sin(np.cumsum((math.pi * hz) / SAMPLE_RATE))
+    elif arch == "fm":
+        ph_c = np.cumsum((2.0 * math.pi * hz) / SAMPLE_RATE)
+        ratio = 2.0 if rng.random() < 0.5 else 3.0
+        ph_m = np.cumsum((2.0 * math.pi * hz * ratio) / SAMPLE_RATE)
+        idx = 1.3 + 4.0 * np.exp(-t / 0.16)
+        sig = np.sin(ph_c + np.sin(ph_m) * idx)
+    elif arch == "square":
+        ph = np.cumsum(hz / SAMPLE_RATE) % 1.0
+        pw = 0.5 + 0.26 * np.sin(2.0 * math.pi * 2.5 * t)
+        raw = np.where(ph < pw, 0.85, -0.85) + 0.25 * np.where(((ph * 2.0) % 1.0) < 0.25, 1.0, -1.0)
+        sig = np.round(raw * 6.0) / 6.0
+    elif arch == "vocal":
+        ph = np.cumsum(hz / SAMPLE_RATE) % 1.0
+        src = 2.0 * ph - 1.0
+        sig = 0.75 * _resonator_bp(src, 680.0, 110.0) + 0.55 * _resonator_bp(src, 1480.0, 150.0) + 0.18 * src
+    else:
+        ph = np.cumsum(hz / SAMPLE_RATE) % 1.0
+        sync = (ph * (2.2 + 1.8 * np.exp(-t / 0.14))) % 1.0
+        sig = 0.75 * np.sin((2.0 * sync - 1.0) * 3.4) + 0.25 * (2.0 * ph - 1.0)
+    sig = _one_pole_lp(sig, 5800.0 if arch != "hard" else 7600.0)
+    env = (1.0 - np.exp(-t / 0.008)) * np.exp(-t / max(0.24, duration_ms / 1200.0))
+    return _normalize_and_pad(_apply_drive(sig * env, drive), 0.92, 16.0)
+
+
+def synthesize_synth_pad(rng: np.random.Generator, duration_ms: int, f0: float, arch: str, drive: float) -> np.ndarray:
+    n = int((duration_ms / 1000.0) * SAMPLE_RATE)
+    t = np.arange(n, dtype=np.float64) / SAMPLE_RATE
+    u = np.clip(t / max(0.2, duration_ms / 1000.0), 0.0, 1.0)
+    sig = np.zeros(n, dtype=np.float64)
+    if arch == "glass":
+        for cr, mr in ((1.0, 2.0), (1.498, 3.5), (2.0, 4.0), (3.002, 5.0)):
+            ph_c = 2.0 * math.pi * (f0 * 0.5 * cr) * t
+            ph_m = 2.0 * math.pi * (f0 * 0.5 * mr) * t
+            sig += np.sin(ph_c + np.sin(ph_m) * (0.9 * np.sin(math.pi * u) + 0.35)) * 0.26
+    elif arch == "dark":
+        for ratio in (0.5, 1.0, 1.1892, 1.7818):
+            ph = (f0 * 0.5 * ratio * t) % 1.0
+            sig += (0.65 * np.sin(2.0 * math.pi * ph) + 0.35 * (2.0 * ph - 1.0)) * 0.28
+        sig = _one_pole_lp(sig, 920.0)
+    elif arch == "choir":
+        raw = np.zeros(n, dtype=np.float64)
+        for ratio in (1.0, 1.005, 1.498, 2.002):
+            ph = (f0 * 0.5 * ratio * t) % 1.0
+            raw += (2.0 * ph - 1.0) * 0.25
+        sig = 0.72 * _resonator_bp(raw, 620.0, 120.0) + 0.50 * _resonator_bp(raw, 1120.0, 160.0) + 0.14 * raw
+    elif arch == "strings":
+        for idx, det in enumerate((-0.014, -0.007, -0.002, 0.003, 0.008, 0.015)):
+            oct_m = 2.0 if idx == 5 else 1.0
+            ph = np.cumsum((f0 * 0.5 * oct_m * (1.0 + det + 0.003 * np.sin(2.0 * math.pi * (1.2 + idx * 0.3) * t))) / SAMPLE_RATE) % 1.0
+            sig += (2.0 * ph - 1.0) * 0.18
+    else:
+        for ratio, det in ((0.5, -0.008), (1.0, -0.003), (1.005, 0.004), (1.498, 0.008), (2.003, -0.006)):
+            ph = (f0 * 0.5 * ratio * (1.0 + det) * t) % 1.0
+            tri = 4.0 * np.abs(ph - 0.5) - 1.0
+            sig += (0.55 * (2.0 * ph - 1.0) + 0.45 * tri) * 0.22
+    sig = _one_pole_lp(sig, 4200.0 if arch != "dark" else 1100.0)
+    atk = np.clip(t / 0.16, 0.0, 1.0)
+    atk = 0.5 - 0.5 * np.cos(math.pi * atk)
+    rel = np.where(u > 0.76, np.cos(((u - 0.76) / 0.24) * (math.pi * 0.5)), 1.0)
+    return _normalize_and_pad(_apply_drive(sig * atk * np.maximum(0.0, rel), drive), 0.88, 24.0)
+
+
+def synthesize_synth_stab(rng: np.random.Generator, duration_ms: int, f0: float, arch: str, drive: float) -> np.ndarray:
+    n = int((duration_ms / 1000.0) * SAMPLE_RATE)
+    t = np.arange(n, dtype=np.float64) / SAMPLE_RATE
+    chords = {
+        "minor": (1.0, 1.1892, 1.4983, 1.7818),
+        "major": (1.0, 1.2599, 1.4983, 1.8877),
+        "organ": (1.0, 1.1892, 1.4983, 2.0000),
+        "rave":  (1.0, 1.4983, 2.0000, 2.3784),
+        "sus":   (1.0, 1.1225, 1.4983, 2.2449),
+    }
+    chord = chords.get(arch, chords["minor"])
+    sig = np.zeros(n, dtype=np.float64)
+    bend = (1.0 - 0.13 * np.exp(-t / 0.045)) if arch == "rave" else 1.0
+    for ratio in chord:
+        hz = f0 * 0.5 * ratio * bend
+        ph = np.cumsum(hz / SAMPLE_RATE) % 1.0
+        ph2 = np.cumsum((hz * (1.016 if arch == "rave" else 1.006)) / SAMPLE_RATE) % 1.0
+        if arch == "organ":
+            sig += (np.sin(2.0 * math.pi * ph + np.sin(8.0 * math.pi * ph) * np.exp(-t / 0.025)) * 0.55 + np.sin(4.0 * math.pi * ph) * 0.35) * 0.25
+        elif arch == "sus":
+            tri = 4.0 * np.abs(ph - 0.5) - 1.0
+            sig += (0.65 * tri + 0.35 * (2.0 * ph2 - 1.0)) * 0.25
+        else:
+            sig += ((2.0 * ph - 1.0) * 0.5 + (2.0 * ph2 - 1.0) * 0.5) * 0.25
+    tau = 0.11 if arch != "sus" else 0.22
+    sig = _one_pole_lp(sig, 3800.0 if arch != "rave" else 6400.0)
+    env = (1.0 - np.exp(-t / 0.003)) * np.exp(-t / tau)
+    return _normalize_and_pad(_apply_drive(sig * env, drive), 0.92, 12.0)
+
+
+def synthesize_synth_acid(rng: np.random.Generator, duration_ms: int, f0: float, arch: str, drive: float) -> np.ndarray:
+    n = int((duration_ms / 1000.0) * SAMPLE_RATE)
+    t = np.arange(n, dtype=np.float64) / SAMPLE_RATE
+    slide = (1.0 + 0.26 * np.exp(-t / 0.06) * np.cos(2.0 * math.pi * 6.0 * t)) if arch == "liquid" else (1.0 + 0.16 * np.exp(-t / 0.04))
+    ph = np.cumsum((f0 * slide) / SAMPLE_RATE) % 1.0
+    saw = 2.0 * ph - 1.0
+    sq = np.where(ph < 0.5, 0.86, -0.86)
+    if arch == "square":
+        osc = 0.84 * sq + 0.16 * saw
+    elif arch == "drive":
+        osc = 0.78 * np.tanh(saw * 2.6) + 0.26 * sq
+    elif arch == "liquid":
+        osc = 0.32 * np.sin(2.0 * math.pi * ph) + 0.68 * saw
+    else:
+        osc = saw if arch == "saw" else (0.72 * saw + 0.28 * sq)
+    lp1 = lp2 = lp3 = 0.0
+    out = np.empty(n, dtype=np.float64)
+    reso = 0.86 if arch == "scream" else (0.74 if arch == "liquid" else 0.62)
+    base_c = 190.0 if arch == "square" else 280.0
+    peak_c = 7800.0 if arch == "scream" else 5200.0
+    acc_tau = 0.14 if arch == "scream" else 0.095
+    for i in range(n):
+        fe = math.exp(-t[i] / acc_tau)
+        fc = base_c + (peak_c - base_c) * fe * fe
+        f = min(0.68, (2.0 * math.pi * fc) / SAMPLE_RATE)
+        lp1 += f * (osc[i] - lp1 - reso * 3.8 * math.tanh(lp3 * 1.2))
+        lp2 += f * (lp1 - lp2)
+        lp3 += f * (lp2 - lp3)
+        out[i] = (lp2 - 0.55 * lp3) if arch == "liquid" else lp3
+    if arch == "drive":
+        out = np.where(out >= 0.0, np.tanh(out * 4.2), np.tanh(out * 2.6))
+    env = (1.0 - np.exp(-t / 0.0025)) * np.exp(-t / max(0.18, duration_ms / 1300.0))
+    return _normalize_and_pad(_apply_drive(out * env, drive), 0.92, 12.0)
+
+
+def synthesize_synth_brass(rng: np.random.Generator, duration_ms: int, f0: float, arch: str, drive: float) -> np.ndarray:
+    n = int((duration_ms / 1000.0) * SAMPLE_RATE)
+    t = np.arange(n, dtype=np.float64) / SAMPLE_RATE
+    scoop = 1.0 - (0.032 if arch == "funk" else 0.02) * np.exp(-t / 0.032)
+    sig = np.zeros(n, dtype=np.float64)
+    if arch == "fm":
+        ph = np.cumsum((f0 * scoop) / SAMPLE_RATE)
+        idx = 1.2 + 3.0 * (1.0 - np.exp(-t / 0.028)) * np.exp(-t / 0.25)
+        sig = np.sin(2.0 * math.pi * ph + np.sin(2.0 * math.pi * ph) * idx)
+    elif arch == "cinema":
+        for ratio in (0.5, 0.503, 0.749, 1.002):
+            ph = np.cumsum((f0 * scoop * ratio) / SAMPLE_RATE) % 1.0
+            sig += (2.0 * ph - 1.0) * 0.26
+    elif arch == "warm":
+        for det in (-0.006, -0.002, 0.002, 0.006):
+            ph = np.cumsum((f0 * scoop * (1.0 + det)) / SAMPLE_RATE) % 1.0
+            tri = 4.0 * np.abs(ph - 0.5) - 1.0
+            sig += (0.72 * tri + 0.28 * (2.0 * ph - 1.0)) * 0.26
+    else:
+        for det in (-0.009, -0.003, 0.003, 0.009):
+            ph = np.cumsum((f0 * scoop * (1.0 + det * (0.45 if arch == "funk" else 1.0))) / SAMPLE_RATE) % 1.0
+            sig += (2.0 * ph - 1.0) * 0.25
+    bloom = (1.0 - np.exp(-t / (0.018 if arch == "funk" else 0.085))) * np.exp(-t / (0.20 if arch == "funk" else 0.65))
+    sig = _one_pole_lp(sig, 550.0 + bloom * (3600.0 if arch != "warm" else 2000.0))
+    atk = np.clip(t / (0.006 if arch == "funk" else 0.028), 0.0, 1.0)
+    env = atk * np.exp(-t / (0.18 if arch == "funk" else max(0.32, duration_ms / 1150.0)))
+    return _normalize_and_pad(_apply_drive(sig * env, drive), 0.92, 16.0)
+
+
+def synthesize_pluck(rng: np.random.Generator, duration_ms: int, f0: float, decay_tau: float, brightness: float, drive: float) -> np.ndarray:
+    n = int((duration_ms / 1000.0) * SAMPLE_RATE)
+    t = np.arange(n, dtype=np.float64) / SAMPLE_RATE
+    p1 = (f0 * t) % 1.0
+    p2 = (f0 * 1.005 * t) % 1.0
+    saw = 2.0 * p1 - 1.0
+    tri = 4.0 * np.abs(p2 - 0.5) - 1.0
+    tine = np.sin(2.0 * math.pi * p1 + np.sin(6.0 * math.pi * p1) * 1.6) * np.exp(-t / 0.024)
+    osc = 0.52 * saw + 0.34 * tri + 0.32 * tine
+    sig = _one_pole_lp(osc, 1200.0 + brightness * 5600.0)
+    env = (1.0 - np.exp(-t / 0.002)) * np.exp(-t / max(0.05, decay_tau * 0.55))
+    return _normalize_and_pad(_apply_drive(sig * env, drive), 0.90, 12.0)
+
+
+VOWEL_FORMANTS: dict[str, tuple[float, float, float]] = {
+    "a": (760.0, 1220.0, 2650.0),
+    "e": (520.0, 1840.0, 2550.0),
+    "i": (310.0, 2240.0, 2980.0),
+    "o": (460.0, 880.0, 2450.0),
+    "u": (340.0, 740.0, 2320.0),
+}
+
+
+def synthesize_vocal_formant(
+    rng: np.random.Generator,
+    duration_ms: int,
+    f0: float,
+    vowel_seq: str,
+    breath: float,
+    drive: float,
+    is_robot: bool,
+) -> np.ndarray:
+    """Synthèse vocale formant multi-syllabes (pour amorçage local FR/EN)."""
+    n = int((duration_ms / 1000.0) * SAMPLE_RATE)
+    t = np.arange(n, dtype=np.float64) / SAMPLE_RATE
+    u = np.clip(t / max(0.15, duration_ms / 1000.0), 0.0, 1.0)
+    # Légère prosodie / intonation parlée ou chantée
+    contour = 1.0 + 0.08 * np.sin(2.0 * math.pi * 1.15 * u) - 0.06 * u
+    vib = 0.0 if is_robot else 0.007 * np.sin(2.0 * math.pi * 5.2 * t)
+    hz = f0 * contour * (1.0 + vib)
+    ph = np.cumsum(hz / SAMPLE_RATE) % 1.0
+    # Pulse glottal Rosenberg simplifié + souffle aspiré
+    glottal = np.where(ph < 0.42, 0.5 * (1.0 - np.cos(math.pi * ph / 0.42)), np.where(ph < 0.62, np.cos(math.pi * (ph - 0.42) / 0.40), 0.0))
+    glottal = glottal - np.mean(glottal)
+    glottal = glottal / (np.max(np.abs(glottal)) + 1e-6)
+    noise = rng.uniform(-1.0, 1.0, size=n)
+    src = (1.0 - breath * 0.65) * glottal + (breath * 0.85) * _one_pole_hp(noise, 1400.0)
+    if is_robot:
+        src = 0.7 * (2.0 * ph - 1.0) + 0.3 * glottal
+
+    vowels = [v for v in vowel_seq.split("-") if v in VOWEL_FORMANTS] or ["a", "e", "o"]
+    seg = max(1, n // len(vowels))
+    out = np.zeros(n, dtype=np.float64)
+    for k, v in enumerate(vowels):
+        i0 = k * seg
+        i1 = n if k == len(vowels) - 1 else min(n, (k + 1) * seg)
+        chunk = src[i0:i1]
+        if len(chunk) == 0:
+            continue
+        f1, f2, f3 = VOWEL_FORMANTS[v]
+        # Shift léger des formants selon le registre vocal (homme/femme/enfant)
+        scale = float(np.clip((f0 / 165.0) ** 0.24, 0.82, 1.24))
+        v_sig = (
+            0.95 * _resonator_bp(chunk, f1 * scale, 85.0)
+            + 0.68 * _resonator_bp(chunk, f2 * scale, 115.0)
+            + 0.34 * _resonator_bp(chunk, f3 * scale, 160.0)
+        )
+        # Micro-consonne plosive/fricative en début de syllabe
+        c_len = min(len(chunk), int(0.024 * SAMPLE_RATE))
+        if c_len > 0:
+            tc = np.arange(c_len, dtype=np.float64) / SAMPLE_RATE
+            cons = _one_pole_hp(rng.uniform(-1.0, 1.0, size=c_len), 1900.0) * np.exp(-tc / 0.008) * 0.28
+            v_sig[:c_len] += cons
+        env_s = np.sin(np.linspace(0.0, math.pi, len(chunk))) ** 0.45
+        out[i0:i1] = v_sig * env_s
+    fade = np.clip(t / 0.012, 0.0, 1.0)
+    return _normalize_and_pad(_apply_drive(out * fade, drive), 0.92, 18.0)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Genere un dataset synthetique multi-instruments V1+V2 pour le pipeline ONNX")
-    parser.add_argument("--count", type=int, default=1300, help="Nombre total de samples (reparti entre les 13 instruments)")
+    parser = argparse.ArgumentParser(description="Genere un dataset synthetique multi-instruments V1+V2+V3 pour le pipeline ONNX")
+    parser.add_argument("--count", type=int, default=1300, help="Nombre total de samples (reparti entre les instruments)")
     parser.add_argument(
         "--instruments",
         type=str,
         default=",".join(DEFAULT_INSTRUMENTS),
-        help="Liste separee par virgules: kick,snare,hihat,openhat,tom,bass,bell,flute,harp,violin,piano,guitar,accordion",
+        help="Liste separee par virgules (V1, V2, V3: synth_lead,synth_pad,synth_stab,synth_acid,synth_brass,pluck,vocal_en,vocal_fr)",
     )
     parser.add_argument("--out-dir", type=Path, default=Path("data/processed_kicks"))
     parser.add_argument("--manifest", type=Path, default=Path("data/manifest.jsonl"))
     args = parser.parse_args()
 
     instruments = [s.strip().lower() for s in args.instruments.split(",") if s.strip()]
-    instruments = [s for s in instruments if s in DEFAULT_INSTRUMENTS]
+    instruments = [s for s in instruments if s in ALL_INSTRUMENTS]
     if not instruments:
         instruments = list(DEFAULT_INSTRUMENTS)
 
@@ -620,10 +949,10 @@ def main() -> None:
     rng = np.random.default_rng(42)
     records = []
     counts: dict[str, int] = {k: 0 for k in instruments}
-    # Frequences melodiques (C3..C5) pour les 7 instruments V.2
+    # Frequences melodiques (C3..C5) pour les instruments melodiques V2/V3
     melodic_freqs = [130.81, 146.83, 164.81, 174.61, 196.00, 220.00, 246.94, 261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 523.25]
 
-    for idx in tqdm(range(args.count), desc="Generation seed V1+V2 (13 instruments)"):
+    for idx in tqdm(range(args.count), desc=f"Generation seed ({len(instruments)} instruments)"):
         inst = instruments[idx % len(instruments)]
         genre = GENRES[(idx // len(instruments)) % len(GENRES)]
         sub_hz = KEY_FREQS[(idx + idx // len(instruments)) % len(KEY_FREQS)]
@@ -738,6 +1067,62 @@ def main() -> None:
             sub_hz = f0 / 4.0
             wav = synthesize_guitar(rng, dur_ms, f0, float(np.clip(tau + rng.normal(0.0, 0.06), 0.20, 0.56)), float(np.clip(bright + rng.normal(0.0, 0.08), 0.28, 0.92)), float(np.clip(drive + rng.normal(0.0, 0.04), 0.02, 0.34)))
             category = "strings"
+        elif inst == "synth_lead":
+            prompt_text, arch, dur_s, drive = SYNTH_LEAD_RECIPES[counts[inst] % len(SYNTH_LEAD_RECIPES)]
+            dur_ms = int(np.clip(rng.normal(dur_s * 1000.0, 90.0), 320, 1120))
+            f0 = float(melodic_freqs[counts[inst] % len(melodic_freqs)])
+            sub_hz = f0 / 4.0
+            wav = synthesize_synth_lead(rng, dur_ms, f0, arch, float(np.clip(drive + rng.normal(0.0, 0.06), 0.06, 0.80)))
+            category = "synth"
+        elif inst == "synth_pad":
+            prompt_text, arch, dur_s, drive = SYNTH_PAD_RECIPES[counts[inst] % len(SYNTH_PAD_RECIPES)]
+            dur_ms = int(np.clip(rng.normal(dur_s * 1000.0, 80.0), 650, 1180))
+            f0 = float(melodic_freqs[(counts[inst] + 3) % len(melodic_freqs)])
+            sub_hz = f0 / 4.0
+            wav = synthesize_synth_pad(rng, dur_ms, f0, arch, float(np.clip(drive + rng.normal(0.0, 0.04), 0.04, 0.42)))
+            category = "synth"
+        elif inst == "synth_stab":
+            prompt_text, arch, dur_s, drive = SYNTH_STAB_RECIPES[counts[inst] % len(SYNTH_STAB_RECIPES)]
+            dur_ms = int(np.clip(rng.normal(dur_s * 1000.0, 45.0), 180, 560))
+            f0 = float(melodic_freqs[(counts[inst] + 1) % len(melodic_freqs)])
+            sub_hz = f0 / 4.0
+            wav = synthesize_synth_stab(rng, dur_ms, f0, arch, float(np.clip(drive + rng.normal(0.0, 0.07), 0.06, 0.85)))
+            category = "synth"
+        elif inst == "synth_acid":
+            prompt_text, arch, dur_s, drive = SYNTH_ACID_RECIPES[counts[inst] % len(SYNTH_ACID_RECIPES)]
+            dur_ms = int(np.clip(rng.normal(dur_s * 1000.0, 55.0), 200, 620))
+            f0 = float(KEY_FREQS[counts[inst] % len(KEY_FREQS)] * 2.0)
+            sub_hz = f0 / 2.0
+            wav = synthesize_synth_acid(rng, dur_ms, f0, arch, float(np.clip(drive + rng.normal(0.0, 0.07), 0.12, 0.90)))
+            category = "synth"
+        elif inst == "synth_brass":
+            prompt_text, arch, dur_s, drive = SYNTH_BRASS_RECIPES[counts[inst] % len(SYNTH_BRASS_RECIPES)]
+            dur_ms = int(np.clip(rng.normal(dur_s * 1000.0, 80.0), 240, 1100))
+            f0 = float(melodic_freqs[(counts[inst] + 2) % len(melodic_freqs)])
+            sub_hz = f0 / 4.0
+            wav = synthesize_synth_brass(rng, dur_ms, f0, arch, float(np.clip(drive + rng.normal(0.0, 0.06), 0.06, 0.72)))
+            category = "synth"
+        elif inst == "pluck":
+            prompt_text, tau, bright, drive = PLUCK_RECIPES[counts[inst] % len(PLUCK_RECIPES)]
+            dur_ms = int(rng.integers(220, 520))
+            f0 = float(melodic_freqs[counts[inst] % len(melodic_freqs)])
+            sub_hz = f0 / 4.0
+            wav = synthesize_pluck(rng, dur_ms, f0, float(np.clip(tau + rng.normal(0.0, 0.04), 0.10, 0.42)), float(np.clip(bright + rng.normal(0.0, 0.08), 0.25, 0.96)), float(np.clip(drive + rng.normal(0.0, 0.04), 0.04, 0.40)))
+            category = "keys"
+        elif inst == "vocal_en":
+            prompt_text, base_hz, seq, breath, drive, is_rob = VOCAL_EN_RECIPES[counts[inst] % len(VOCAL_EN_RECIPES)]
+            dur_ms = int(rng.integers(520, 1160))
+            f0 = float(np.clip(base_hz + rng.normal(0.0, 18.0), 75.0, 380.0))
+            sub_hz = f0 / 2.0
+            wav = synthesize_vocal_formant(rng, dur_ms, f0, seq, float(np.clip(breath + rng.normal(0.0, 0.06), 0.04, 0.72)), float(np.clip(drive + rng.normal(0.0, 0.05), 0.04, 0.80)), is_rob)
+            category = "vocal"
+        elif inst == "vocal_fr":
+            prompt_text, base_hz, seq, breath, drive, is_rob = VOCAL_FR_RECIPES[counts[inst] % len(VOCAL_FR_RECIPES)]
+            dur_ms = int(rng.integers(540, 1160))
+            f0 = float(np.clip(base_hz + rng.normal(0.0, 18.0), 72.0, 395.0))
+            sub_hz = f0 / 2.0
+            wav = synthesize_vocal_formant(rng, dur_ms, f0, seq, float(np.clip(breath + rng.normal(0.0, 0.06), 0.04, 0.74)), float(np.clip(drive + rng.normal(0.0, 0.05), 0.04, 0.82)), is_rob)
+            category = "vocal"
         else:  # accordion
             prompt_text, tau, bright, drive = ACCORDION_RECIPES[counts[inst] % len(ACCORDION_RECIPES)]
             dur_ms = int(rng.integers(480, 960))
@@ -765,7 +1150,7 @@ def main() -> None:
         for rec in records:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
-    print(f"Seed dataset V1+V2 genere : {len(records)} samples ({counts}) -> {args.manifest}")
+    print(f"Seed dataset genere : {len(records)} samples ({counts}) -> {args.manifest}")
 
 
 if __name__ == "__main__":

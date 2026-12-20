@@ -851,6 +851,46 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
             else if (containsAny(text, { "sus", "ether", "space", "espace", "dream", "reve" })) cues.add("tex:sus");
             if (containsAny(text, { "vinyle", "vinyl", "dust", "poussier", "pluie", "rain" })) cues.add("tex:crackle");
         }
+        else if (soundType == 3)
+        {
+            if (containsAny(text, { "supersaw", "unison", "wide", "large", "epais", "trance" })) cues.add("lead:supersaw");
+            else if (containsAny(text, { "fm", "cyber", "metal", "bell", "clang", "digital" })) cues.add("lead:fm");
+            else if (containsAny(text, { "square", "chip", "8bit", "8-bit", "retro", "pwm", "carre", "hollow" })) cues.add("lead:square");
+            else if (containsAny(text, { "vocal", "chant", "formant", "sing", "voix", "talk" })) cues.add("lead:vocal");
+            else if (containsAny(text, { "hard", "sync", "screech", "raw", "indus", "agressif", "fold", "dist" })) cues.add("lead:hard");
+        }
+        else if (soundType == 18)
+        {
+            if (containsAny(text, { "glass", "cristal", "crystal", "shimmer", "fm", "bell", "glace", "lumineu" })) cues.add("pad:glass");
+            else if (containsAny(text, { "dark", "sombre", "drone", "sub", "profond", "deep", "abyss" })) cues.add("pad:dark");
+            else if (containsAny(text, { "choir", "choeur", "vocal", "voix", "aah", "ooh", "angel" })) cues.add("pad:choir");
+            else if (containsAny(text, { "string", "corde", "ensemble", "orchestr", "symphon" })) cues.add("pad:strings");
+            else if (containsAny(text, { "analog", "warm", "chaud", "vintage", "tape", "juno" })) cues.add("pad:analog");
+        }
+        else if (soundType == 19)
+        {
+            if (containsAny(text, { "organ", "orgue", "m1", "fm", "donk", "garage", "ukg" })) cues.add("stab:organ");
+            else if (containsAny(text, { "rave", "hoover", "90s", "oldschool", "dist", "hard", "agressif" })) cues.add("stab:rave");
+            else if (containsAny(text, { "sus", "ether", "space", "dream", "reve", "ambient", "quart" })) cues.add("stab:sus");
+            else if (containsAny(text, { "maj", "happy", "bright", "lumineu", "uplift", "soleil", "house" })) cues.add("stab:major");
+            else if (containsAny(text, { "min", "deep", "sombre", "dark", "techno", "dub" })) cues.add("stab:minor");
+        }
+        else if (soundType == 20)
+        {
+            if (containsAny(text, { "square", "carre", "hollow", "wood", "sub", "rubber" })) cues.add("acid:square");
+            else if (containsAny(text, { "scream", "cri", "self", "hurl", "whistle", "high-q", "peak" })) cues.add("acid:scream");
+            else if (containsAny(text, { "drive", "fuzz", "dist", "indus", "hard", "raw", "rave", "overdrive" })) cues.add("acid:drive");
+            else if (containsAny(text, { "liquid", "psy", "bubble", "bulle", "band", "trance", "squish" })) cues.add("acid:liquid");
+            else if (containsAny(text, { "saw", "classic", "tb", "303", "squelch" })) cues.add("acid:saw");
+        }
+        else if (soundType == 21)
+        {
+            if (containsAny(text, { "fm", "dx", "dx7", "metal", "glass", "digital", "sharp" })) cues.add("brass:fm");
+            else if (containsAny(text, { "cinema", "braam", "epic", "horn", "sub", "fifth", "sombre", "dark" })) cues.add("brass:cinema");
+            else if (containsAny(text, { "warm", "chaud", "soft", "doux", "muted", "sourd", "tri", "feutr" })) cues.add("brass:warm");
+            else if (containsAny(text, { "funk", "stacc", "punch", "pop", "short", "court", "sec", "snappy" })) cues.add("brass:funk");
+            else if (containsAny(text, { "80s", "juno", "ob", "synthwave", "retro", "analog", "poly" })) cues.add("brass:80s");
+        }
     }
 
     // Détection explicite d'une fréquence en Hz dans le prompt (ex: "48Hz")
@@ -1276,39 +1316,69 @@ juce::String PromptConditioner::generateRandomPrompt(int soundType, uint64_t see
     }
     if (soundType == 3) // Synth Lead
     {
-        const std::vector<const char*> bases = { "Lead synthe", "Lead supersaw", "Lead analogique solo", "Lead cyber" };
-        const std::vector<const char*> colors = { "incisif et brillant", "epais et large", "agressif sature", "chaud retro 80s", "chantant expressif" };
-        const std::vector<const char*> motion = { "vibrato naturel en tenue", "glide rapide a l'attaque", "filtre resonant ouvert", "unison detuned" };
+        const std::vector<const char*> bases = {
+            "Lead supersaw trance",
+            "Lead FM cyber metallique",
+            "Lead square retro 8-bit",
+            "Lead vocal chantant formant",
+            "Lead hard sync industriel",
+        };
+        const std::vector<const char*> colors = { "incisif et brillant", "epais et large", "agressif sature", "chaud retro 80s", "expressif aerien" };
+        const std::vector<const char*> motion = { "vibrato naturel en tenue", "glide rapide a l'attaque", "filtre resonant ouvert", "modulation dynamique" };
         const std::vector<const char*> tails = { "presence mix lead", "sustain puissant", "mediums tranchants", "queue propre" };
         return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
     }
     if (soundType == 18) // Synth Pad
     {
-        const std::vector<const char*> bases = { "Pad analogique", "Pad ethere", "Nappe synthe large", "Pad cinema" };
-        const std::vector<const char*> colors = { "chaud et enveloppant", "sombre et profond", "lumineux celeste", "vintage tape", "spatial planant" };
+        const std::vector<const char*> bases = {
+            "Pad analogique chaud vintage",
+            "Pad glass cristallin FM shimmer",
+            "Pad dark drone sub profond",
+            "Pad choir choeur vocal ethere",
+            "Pad strings ensemble orchestral",
+        };
+        const std::vector<const char*> colors = { "enveloppant et ample", "sombre et profond", "lumineux celeste", "vintage tape", "spatial planant" };
         const std::vector<const char*> motion = { "attaque lente respirante", "chorus large detuned", "balayage de filtre doux", "ondulation organique" };
         const std::vector<const char*> tails = { "sustain long et ample", "fondu soyeux", "plateau dense equilibre", "profondeur immersive" };
         return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
     }
     if (soundType == 19) // Synth Stab
     {
-        const std::vector<const char*> bases = { "Stab d'accord", "Synth stab house", "Chord stab techno", "Stab club" };
-        const std::vector<const char*> colors = { "punchy et brillant", "sombre et tendu", "sature rave 90s", "sec et percussif", "chaleureux analogique" };
+        const std::vector<const char*> bases = {
+            "Stab minor deep techno",
+            "Stab major house lumineux",
+            "Stab organ M1 garage FM",
+            "Stab rave 90s hoover distordu",
+            "Stab sus ethere spatial",
+        };
+        const std::vector<const char*> colors = { "punchy et brillant", "sombre et tendu", "sature nerveux", "sec et percussif", "chaleureux analogique" };
         const std::vector<const char*> atk = { "enveloppe de filtre nerveuse", "attaque claquante", "accent resonant sec", "impact net" };
         const std::vector<const char*> tails = { "extinction rapide tight", "queue courte gated", "punch club immediat", "relief franc" };
         return pick(bases) + " " + pick(colors) + ", " + pick(atk) + " et " + pick(tails) + ".";
     }
     if (soundType == 20) // Synth Acid 303
     {
-        const std::vector<const char*> bases = { "Acid 303", "Ligne acid", "Synthe 303 resonant", "Acid squelch" };
-        const std::vector<const char*> colors = { "mordant et sature", "agressif industriel", "nerveux et sec", "overdrive analogique", "hypnotique sombre" };
-        const std::vector<const char*> filt = { "balayage de filtre tres resonant", "accent squelch marque", "slide subtil a l'attaque", "drive prononce" };
+        const std::vector<const char*> bases = {
+            "Acid 303 saw squelch classique",
+            "Acid 303 square hollow sub",
+            "Acid 303 scream haute resonance",
+            "Acid 303 drive fuzz industriel",
+            "Acid 303 liquid psy bulle",
+        };
+        const std::vector<const char*> colors = { "mordant et sature", "agressif tendu", "nerveux et sec", "overdrive analogique", "hypnotique sombre" };
+        const std::vector<const char*> filt = { "balayage de filtre tres resonant", "accent squelch marque", "slide subtil a l'attaque", "modulation vive" };
         const std::vector<const char*> tails = { "caractere TB-303 net", "queue courte tendue", "punch rave", "mediums grincants" };
         return pick(bases) + " " + pick(colors) + ", " + pick(filt) + " et " + pick(tails) + ".";
     }
     if (soundType == 21) // Synth Brass
     {
-        const std::vector<const char*> bases = { "Synth brass", "Cuivres analogiques", "Brass 80s", "Poly brass" };
+        const std::vector<const char*> bases = {
+            "Synth brass 80s Juno OB",
+            "Synth brass FM DX7 metallique",
+            "Synth brass cinema braam epique",
+            "Synth brass warm doux sourdine",
+            "Synth brass funk staccato punchy",
+        };
         const std::vector<const char*> colors = { "puissant et majestueux", "chaud et retro", "brillant cinema", "epais et large", "sombre synthwave" };
         const std::vector<const char*> atk = { "gonflement de filtre progressif", "attaque franche cuivree", "leger pitch scoop initial", "bloom analogique" };
         const std::vector<const char*> tails = { "saturation douce", "sustain riche et plein", "relief large", "tenue noble" };

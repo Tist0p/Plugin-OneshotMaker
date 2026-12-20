@@ -1268,3 +1268,31 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
   - Recompilation locale VST3 : ./pull.sh && ./compile.sh (ou GitHub Actions Windows).
 ================================================================================
 
+[2026-12-20 - Etape 36] Diversification des 5 synthe V3 (5x5 archetypes) & script train.sh V3 (focus voix, ~2x plus rapide) :
+  - Diversification complete des 5 moteurs synthe en parite Web (kickEngine.ts,
+    localPromptEngine.ts) et VST3 C++ (OnnxAudioEngine.cpp, PromptConditioner.cpp),
+    pilotes par mots-cles du prompt (cue tags lead:/pad:/stab:/acid:/brass:) et
+    variationSeed % 5 :
+      * Synth Lead (3) : supersaw, fm, square/pwm 8-bit, vocal formant, hard sync/fold.
+      * Synth Pad (18) : analog saw/tri, glass FM shimmer, dark min7 drone, choir formant, strings ensemble.
+      * Synth Stab (19) : minor7 techno, major7 house, M1 organ FM, rave hoover distordu, sus2 ethere.
+      * Synth Acid 303 (20) : saw squelch, square hollow sub, scream haute resonance, drive fuzz indus, liquid psy.
+      * Synth Brass (21) : 80s OB/Juno, FM DX7, cinema braam quinte, warm muted horn, funk staccato.
+  - Pipeline ML V3 (model/scripts/) :
+      * prompt_conditioning.py : ajout de tous les noms/IDs V2/VFX/V3 et alignement
+        exact vec[40] avec PromptConditioner.cpp.
+      * generate_synthetic_seed_dataset.py : ajout des generateurs seed V3 (5 synthes,
+        pluck, vocal_en & vocal_fr par formants multi-syllabes).
+      * train_kick_model.py : ajout optionnel --priority-types, --priority-weight
+        (ponderation WeightedRandomSampler) et --div-every (calcul diversite z1/z2
+        tous les N batches pour ~30% de gain CPU), sans changer les defauts Kick.
+  - Nouveau script executable /train.sh (independant de /train_ai.sh, ne touche pas
+    a checkpoints/kick_gen.pt ni au modele Kick) :
+      * ./train.sh : GAN V3 (~62.5% Voix FR/EN + 6 synthes/pluck, 460 samples, 18 epochs,
+        warmup 4, --div-every 2) -> export exported/v3/.
+      * ./train.sh --fast : apercu compact rapide (300 samples, 14 epochs) -> exported/v3_fast/.
+      * ./train.sh --vocals-only : 100% Voix FR/EN (360 samples) -> exported/v3_vocals/.
+      * Ingestion auto de vrais WAV secs dans model/data/raw_vocals/{en,fr}/*.wav.
+  - Verification : compile_applet + lint_applet (tsc --noEmit) OK, py_compile OK,
+    bash -n train.sh OK, parite Python/C++ vec[40] OK, equilibre C++ OK (18 fichiers, 0 erreur).
+================================================================================

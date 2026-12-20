@@ -1104,35 +1104,65 @@ export function generateRandomPrompt(soundType: SoundType): string {
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(atk)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "synth_lead") {
-    const bases = ["Lead synthé", "Lead supersaw", "Lead analogique solo", "Lead cyber"];
-    const colors = ["incisif et brillant", "épais et large", "agressif saturé", "chaud rétro 80s", "chantant expressif"];
-    const motion = ["vibrato naturel en tenue", "glide rapide à l'attaque", "filtre résonant ouvert", "unison detuned"];
+    const bases = [
+      "Lead supersaw trance",
+      "Lead FM cyber métallique",
+      "Lead square rétro 8-bit",
+      "Lead vocal chantant formant",
+      "Lead hard sync industriel",
+    ];
+    const colors = ["incisif et brillant", "épais et large", "agressif saturé", "chaud rétro 80s", "expressif aérien"];
+    const motion = ["vibrato naturel en tenue", "glide rapide à l'attaque", "filtre résonant ouvert", "modulation dynamique"];
     const tails = ["présence mix lead", "sustain puissant", "médiums tranchants", "queue propre"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "synth_pad") {
-    const bases = ["Pad analogique", "Pad éthéré", "Nappe synthé large", "Pad cinéma"];
-    const colors = ["chaud et enveloppant", "sombre et profond", "lumineux céleste", "vintage tape", "spatial planant"];
+    const bases = [
+      "Pad analogique chaud vintage",
+      "Pad glass cristallin FM shimmer",
+      "Pad dark drone sub profond",
+      "Pad choir choeur vocal éthéré",
+      "Pad strings ensemble orchestral",
+    ];
+    const colors = ["enveloppant et ample", "sombre et profond", "lumineux céleste", "vintage tape", "spatial planant"];
     const motion = ["attaque lente respirante", "chorus large detuned", "balayage de filtre doux", "ondulation organique"];
     const tails = ["sustain long et ample", "fondu soyeux", "plateau dense équilibré", "profondeur immersive"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "synth_stab") {
-    const bases = ["Stab d'accord", "Synth stab house", "Chord stab techno", "Stab club"];
-    const colors = ["punchy et brillant", "sombre et tendu", "saturé rave 90s", "sec et percussif", "chaleureux analogique"];
+    const bases = [
+      "Stab minor deep techno",
+      "Stab major house lumineux",
+      "Stab organ M1 garage FM",
+      "Stab rave 90s hoover distordu",
+      "Stab sus éthéré spatial",
+    ];
+    const colors = ["punchy et brillant", "sombre et tendu", "saturé nerveux", "sec et percussif", "chaleureux analogique"];
     const atk = ["enveloppe de filtre nerveuse", "attaque claquante", "accent résonant sec", "impact net"];
     const tails = ["extinction rapide tight", "queue courte gated", "punch club immédiat", "relief franc"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(atk)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "synth_acid") {
-    const bases = ["Acid 303", "Ligne acid", "Synthé 303 résonant", "Acid squelch"];
-    const colors = ["mordant et saturé", "agressif industriel", "nerveux et sec", "overdrive analogique", "hypnotique sombre"];
-    const filt = ["balayage de filtre très résonant", "accent squelch marqué", "slide subtil à l'attaque", "drive prononcé"];
+    const bases = [
+      "Acid 303 saw squelch classique",
+      "Acid 303 square hollow sub",
+      "Acid 303 scream haute résonance",
+      "Acid 303 drive fuzz industriel",
+      "Acid 303 liquid psy bulle",
+    ];
+    const colors = ["mordant et saturé", "agressif tendu", "nerveux et sec", "overdrive analogique", "hypnotique sombre"];
+    const filt = ["balayage de filtre très résonant", "accent squelch marqué", "slide subtil à l'attaque", "modulation vive"];
     const tails = ["caractère TB-303 net", "queue courte tendue", "punch rave", "médiums grinçants"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(filt)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "synth_brass") {
-    const bases = ["Synth brass", "Cuivres analogiques", "Brass 80s", "Poly brass"];
+    const bases = [
+      "Synth brass 80s Juno OB",
+      "Synth brass FM DX7 métallique",
+      "Synth brass cinéma braam épique",
+      "Synth brass warm doux sourdine",
+      "Synth brass funk staccato punchy",
+    ];
     const colors = ["puissant et majestueux", "chaud et rétro", "brillant cinéma", "épais et large", "sombre synthwave"];
     const atk = ["gonflement de filtre progressif", "attaque franche cuivrée", "léger pitch scoop initial", "bloom analogique"];
     const tails = ["saturation douce", "sustain riche et plein", "relief large", "tenue noble"];
