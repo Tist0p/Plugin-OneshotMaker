@@ -15,10 +15,19 @@ extern "C" {
 struct OnnxAudioEngine::Impl
 {
 #ifdef HAS_ONNXRUNTIME
-    Ort::Env env { ORT_LOGGING_LEVEL_WARNING, "OneShotForge" };
+    std::unique_ptr<Ort::Env> env;
     std::unique_ptr<Ort::Session> session;
     std::unique_ptr<Ort::Session> textSession;
-    Ort::MemoryInfo memInfo = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+    std::unique_ptr<Ort::MemoryInfo> memInfo;
+
+    void ensureEnv()
+    {
+        if (!env)
+            env = std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "OneShotForge");
+        if (!memInfo)
+            memInfo = std::make_unique<Ort::MemoryInfo>(
+                Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault));
+    }
 #endif
 };
 
@@ -33,16 +42,17 @@ bool OnnxAudioEngine::loadTextEncoderModel(const juce::File& onnxTextEncoderFile
 #ifdef HAS_ONNXRUNTIME
     try
     {
+        pImpl->ensureEnv();
         Ort::SessionOptions opts;
         opts.SetIntraOpNumThreads(1);
         opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
 
        #if JUCE_WINDOWS
         pImpl->textSession = std::make_unique<Ort::Session>(
-            pImpl->env, onnxTextEncoderFile.getFullPathName().toWideCharPointer(), opts);
+            *pImpl->env, onnxTextEncoderFile.getFullPathName().toWideCharPointer(), opts);
        #else
         pImpl->textSession = std::make_unique<Ort::Session>(
-            pImpl->env, onnxTextEncoderFile.getFullPathName().toRawUTF8(), opts);
+            *pImpl->env, onnxTextEncoderFile.getFullPathName().toRawUTF8(), opts);
        #endif
 
         textEncoderLoaded = true;
@@ -74,16 +84,17 @@ bool OnnxAudioEngine::loadModel(const juce::File& onnxModelFile)
 #ifdef HAS_ONNXRUNTIME
     try
     {
+        pImpl->ensureEnv();
         Ort::SessionOptions opts;
         opts.SetIntraOpNumThreads(2);
         opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
 
        #if JUCE_WINDOWS
         pImpl->session = std::make_unique<Ort::Session>(
-            pImpl->env, onnxModelFile.getFullPathName().toWideCharPointer(), opts);
+            *pImpl->env, onnxModelFile.getFullPathName().toWideCharPointer(), opts);
        #else
         pImpl->session = std::make_unique<Ort::Session>(
-            pImpl->env, onnxModelFile.getFullPathName().toRawUTF8(), opts);
+            *pImpl->env, onnxModelFile.getFullPathName().toRawUTF8(), opts);
        #endif
 
         modelLoaded = true;
@@ -208,11 +219,12 @@ bool OnnxAudioEngine::runOnnxInference(const juce::String& prompt,
             {
                 auto tokBatch = PromptConditioner::tokenizePromptForTextEncoder(prompt, genre);
                 const std::array<int64_t, 2> tShape { 1, static_cast<int64_t>(PromptConditioner::kMaxTextTokens) };
+                pImpl->ensureEnv();
                 std::array<Ort::Value, 2> txtInputs {
                     Ort::Value::CreateTensor<int64_t>(
-                        pImpl->memInfo, tokBatch.tokenIds.data(), tokBatch.tokenIds.size(), tShape.data(), tShape.size()),
+                        *pImpl->memInfo, tokBatch.tokenIds.data(), tokBatch.tokenIds.size(), tShape.data(), tShape.size()),
                     Ort::Value::CreateTensor<float>(
-                        pImpl->memInfo, tokBatch.attentionMask.data(), tokBatch.attentionMask.size(), tShape.data(), tShape.size())
+                        *pImpl->memInfo, tokBatch.attentionMask.data(), tokBatch.attentionMask.size(), tShape.data(), tShape.size())
                 };
                 const char* txtInNames[] = { "token_ids", "attention_mask" };
                 const char* txtOutNames[] = { "text_embedding" };
@@ -247,9 +259,10 @@ bool OnnxAudioEngine::runOnnxInference(const juce::String& prompt,
         const std::array<int64_t, 2> zShape { 1, 64 };
         const std::array<int64_t, 2> cShape { 1, 128 };
 
+        pImpl->ensureEnv();
         std::array<Ort::Value, 2> inputs {
-            Ort::Value::CreateTensor<float>(pImpl->memInfo, latentZ.data(), latentZ.size(), zShape.data(), zShape.size()),
-            Ort::Value::CreateTensor<float>(pImpl->memInfo, cond.data(), cond.size(), cShape.data(), cShape.size())
+            Ort::Value::CreateTensor<float>(*pImpl->memInfo, latentZ.data(), latentZ.size(), zShape.data(), zShape.size()),
+            Ort::Value::CreateTensor<float>(*pImpl->memInfo, cond.data(), cond.size(), cShape.data(), cShape.size())
         };
 
         const char* inputNames[] = { "latent_z", "conditioning" };

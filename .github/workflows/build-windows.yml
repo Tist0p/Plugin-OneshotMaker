@@ -47,6 +47,7 @@ jobs:
             throw "onnxruntime.lib introuvable dans $ortRoot"
           }
           "ONNXRUNTIME_ROOT=$ortRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "$ortRoot\lib" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Configure CMake (MSVC Release)
         shell: pwsh

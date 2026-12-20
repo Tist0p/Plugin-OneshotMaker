@@ -146,11 +146,12 @@ target_link_libraries(OneShotForgeTests
 )
 add_test(NAME EngineTests COMMAND OneShotForgeTests)
 
-# Windows : copie automatique de onnxruntime.dll a cote des executables et dans le bundle VST3
+# Windows : copie automatique de onnxruntime.dll AVANT les étapes POST_BUILD (juce_vst3_helper.exe)
 if(WIN32 AND ONNXRUNTIME_ROOT AND EXISTS "${ONNXRUNTIME_ROOT}/lib/onnxruntime.dll")
     foreach(_target OneShotForge_Standalone OneShotForge_VST3 OneShotForgeTests)
         if(TARGET ${_target})
-            add_custom_command(TARGET ${_target} POST_BUILD
+            add_custom_command(TARGET ${_target} PRE_LINK
+                COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${_target}>"
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     "${ONNXRUNTIME_ROOT}/lib/onnxruntime.dll"
                     "$<TARGET_FILE_DIR:${_target}>"
