@@ -410,7 +410,7 @@ void OnnxAudioEngine::synthesizePhysicalPercussion(int soundType, const KickDspP
     }
     else if (soundType == 4 || soundType == 23)
     {
-        synthesizePhysicalVocal(soundType == 23, params, out, variationSeed, kSampleRate);
+        synthesizePhysicalVocal(soundType == 23, params, out, variationSeed, kSampleRate, nullptr);
     }
     else if (soundType == 3 || (soundType >= 8 && soundType <= 22))
     {
@@ -2300,13 +2300,21 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
             case 16: statusMsg = "Synthèse DSP locale Trompette"; break;
             case 17: statusMsg = "Synthèse DSP locale Noise / Texture (VFX)"; break;
             case 3:  statusMsg = "Synthèse DSP locale Synth Lead"; break;
-            case 4:  statusMsg = "Synthèse vocale locale (English)"; break;
+            case 4:
+                statusMsg = isLocalPiperAvailable(false)
+                    ? "TTS Piper local (English)"
+                    : "Synthèse vocale locale (English)";
+                break;
             case 18: statusMsg = "Synthèse DSP locale Synth Pad"; break;
             case 19: statusMsg = "Synthèse DSP locale Synth Stab"; break;
             case 20: statusMsg = "Synthèse DSP locale Synth Acid 303"; break;
             case 21: statusMsg = "Synthèse DSP locale Synth Brass"; break;
             case 22: statusMsg = "Synthèse DSP locale Pluck"; break;
-            case 23: statusMsg = "Synthèse vocale locale (Français)"; break;
+            case 23:
+                statusMsg = isLocalPiperAvailable(true)
+                    ? "TTS Piper local (Français)"
+                    : "Synthèse vocale locale (Français)";
+                break;
             default: statusMsg = "Synthèse DSP locale Kick"; break;
         }
         if (rejectedCollapsedOnnx)

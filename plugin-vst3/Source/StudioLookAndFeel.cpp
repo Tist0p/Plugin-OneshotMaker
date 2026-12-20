@@ -59,7 +59,7 @@ void StudioLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& bu
     const bool isPlayIcon = button.getProperties().getWithDefault("hwPlayIcon", false);
     const bool hasTabPip = button.getProperties().contains("tabAccentRgb");
     const juce::Colour tabPipCol = hasTabPip
-        ? juce::Colour(static_cast<uint32_t>(static_cast<int64_t>(button.getProperties()["tabAccentRgb"])))
+        ? juce::Colour(static_cast<uint32_t>(static_cast<juce::int64>(button.getProperties()["tabAccentRgb"])))
         : accentColour;
     const bool lit = isActiveAccent || isPrimary || shouldDrawButtonAsDown;
 

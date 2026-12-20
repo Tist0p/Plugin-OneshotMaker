@@ -1,5 +1,7 @@
 #include "VocalSynth.h"
 
+#include <juce_audio_formats/juce_audio_formats.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -365,14 +367,317 @@ struct BiquadBP
         return y;
     }
 };
+bool isExecutableCandidate(const juce::File& f)
+{
+    return f.existsAsFile() && f.getSize() > 1024;
+}
+
+bool isSafeWindowsPath(const juce::String& p)
+{
+    return !p.containsAnyOf("\"&|<>^%\r\n");
+}
+
+juce::File findLocalPiperBinary()
+{
+    const juce::String envBin = juce::SystemStats::getEnvironmentVariable("OSF_PIPER_BIN", {}).trim();
+    if (envBin.isNotEmpty())
+    {
+        const juce::File f(envBin);
+        if (isExecutableCandidate(f))
+            return f;
+    }
+
+#if JUCE_WINDOWS
+    const juce::String exeName = "piper.exe";
+#else
+    const juce::String exeName = "piper";
+#endif
+
+    const auto docsTts = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+                             .getChildFile("OneShotForge/models/tts");
+    const auto exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    const auto homeDir = juce::File::getSpecialLocation(juce::File::userHomeDirectory);
+
+    const std::array<juce::File, 7> candidates = {
+        docsTts.getChildFile("piper").getChildFile(exeName),
+        docsTts.getChildFile(exeName),
+        exeDir.getChildFile("tts/piper").getChildFile(exeName),
+        exeDir.getChildFile("tts").getChildFile(exeName),
+        exeDir.getChildFile("Resources/tts").getChildFile(exeName),
+        homeDir.getChildFile(".local/bin").getChildFile(exeName),
+        juce::File("/usr/local/bin").getChildFile(exeName)
+    };
+    for (const auto& c : candidates)
+    {
+        if (isExecutableCandidate(c))
+            return c;
+    }
+
+    const juce::String pathEnv = juce::SystemStats::getEnvironmentVariable("PATH", {});
+#if JUCE_WINDOWS
+    const juce::String sep = ";";
+#else
+    const juce::String sep = ":";
+#endif
+    juce::StringArray dirs;
+    dirs.addTokens(pathEnv, sep, "\"");
+    for (const auto& dirStr : dirs)
+    {
+        const auto trimmed = dirStr.trim();
+        if (trimmed.isEmpty())
+            continue;
+        const juce::File cand = juce::File(trimmed).getChildFile(exeName);
+        if (isExecutableCandidate(cand))
+            return cand;
+    }
+    return {};
+}
+
+juce::File findOnnxModelInDir(const juce::File& dir)
+{
+    if (!dir.isDirectory())
+        return {};
+    juce::Array<juce::File> files = dir.findChildFiles(juce::File::findFiles, false, "*.onnx");
+    files.sort();
+    for (const auto& f : files)
+    {
+        const juce::File jsonCfg(f.getFullPathName() + ".json");
+        if (f.existsAsFile() && jsonCfg.existsAsFile())
+            return f;
+    }
+    return {};
+}
+
+juce::File findLocalPiperModel(bool isFrench)
+{
+    const juce::String envKey = isFrench ? "OSF_PIPER_FR_MODEL" : "OSF_PIPER_EN_MODEL";
+    const juce::String envModel = juce::SystemStats::getEnvironmentVariable(envKey, {}).trim();
+    if (envModel.isNotEmpty())
+    {
+        const juce::File f(envModel);
+        if (f.existsAsFile() && juce::File(f.getFullPathName() + ".json").existsAsFile())
+            return f;
+    }
+
+    const juce::String sub = isFrench ? "fr" : "en";
+    const auto docsTts = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+                             .getChildFile("OneShotForge/models/tts/" + sub);
+    const auto exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+
+    const std::array<juce::File, 4> dirs = {
+        docsTts,
+        exeDir.getChildFile("tts/" + sub),
+        exeDir.getChildFile("Resources/tts/" + sub),
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+            .getChildFile("OneShotForge/models/tts")
+    };
+    for (size_t i = 0; i < dirs.size(); ++i)
+    {
+        if (i == 3)
+        {
+            if (!dirs[i].isDirectory())
+                continue;
+            const juce::String prefix = isFrench ? "fr_" : "en_";
+            juce::Array<juce::File> files = dirs[i].findChildFiles(juce::File::findFiles, false, prefix + "*.onnx");
+            files.sort();
+            for (const auto& f : files)
+                if (juce::File(f.getFullPathName() + ".json").existsAsFile())
+                    return f;
+        }
+        else
+        {
+            const auto found = findOnnxModelInDir(dirs[i]);
+            if (found.existsAsFile())
+                return found;
+        }
+    }
+    return {};
+}
+
+juce::String sanitizeSpokenForPiper(const juce::String& input)
+{
+    juce::String clean;
+    clean.preallocateBytes(static_cast<size_t>(juce::jmin(280, input.length()) * 4));
+    int count = 0;
+    for (auto ptr = input.getCharPointer(); !ptr.isEmpty() && count < 280; ++ptr)
+    {
+        const juce::juce_wchar c = *ptr;
+        if (c == '\r' || c == '\n' || c == '\t')
+        {
+            clean << ' ';
+            ++count;
+        }
+        else if (c >= 0x20)
+        {
+            clean << c;
+            ++count;
+        }
+    }
+    return clean.trim();
+}
+
+std::vector<float> resampleMonoLinear(const std::vector<float>& src, double ratio)
+{
+    if (src.empty() || ratio <= 0.0)
+        return {};
+    const size_t outLen = juce::jmax<size_t>(1, static_cast<size_t>(std::llround(static_cast<double>(src.size()) / ratio)));
+    std::vector<float> dst(outLen, 0.0f);
+    for (size_t i = 0; i < outLen; ++i)
+    {
+        const double pos = static_cast<double>(i) * ratio;
+        const size_t idx = static_cast<size_t>(pos);
+        if (idx >= src.size() - 1)
+        {
+            dst[i] = src.back();
+        }
+        else
+        {
+            const float frac = static_cast<float>(pos - static_cast<double>(idx));
+            dst[i] = src[idx] + (src[idx + 1] - src[idx]) * frac;
+        }
+    }
+    return dst;
+}
+
+bool trySynthesizeWithLocalPiper(bool isFrench,
+                                  const juce::String& spoken,
+                                  double lengthScale,
+                                  double targetSampleRate,
+                                  std::vector<float>& outMono)
+{
+    const auto piperBin = findLocalPiperBinary();
+    const auto modelFile = findLocalPiperModel(isFrench);
+    if (!piperBin.existsAsFile() || !modelFile.existsAsFile())
+        return false;
+
+    const juce::String cleanText = sanitizeSpokenForPiper(spoken);
+    if (cleanText.isEmpty())
+        return false;
+
+    const auto tempDir = juce::File::getSpecialLocation(juce::File::tempDirectory);
+    const juce::String tag = juce::Uuid().toDashedString();
+    const auto txtFile = tempDir.getChildFile("osf_piper_" + tag + ".txt");
+    const auto wavFile = tempDir.getChildFile("osf_piper_" + tag + ".wav");
+
+    struct Cleanup
+    {
+        juce::File a, b;
+        ~Cleanup() { a.deleteFile(); b.deleteFile(); }
+    } cleanup { txtFile, wavFile };
+
+    if (!txtFile.replaceWithText(cleanText + "\n", false, false, "\n"))
+        return false;
+
+    const juce::String lsStr(juce::jlimit(0.65, 1.55, lengthScale), 2);
+    juce::ChildProcess proc;
+    bool started = false;
+
+#if JUCE_WINDOWS
+    const juce::String pBin = piperBin.getFullPathName();
+    const juce::String pMod = modelFile.getFullPathName();
+    const juce::String pWav = wavFile.getFullPathName();
+    const juce::String pTxt = txtFile.getFullPathName();
+    if (!isSafeWindowsPath(pBin) || !isSafeWindowsPath(pMod)
+        || !isSafeWindowsPath(pWav) || !isSafeWindowsPath(pTxt))
+        return false;
+    const juce::String cmd = "cmd.exe /d /s /c \"\""
+        + pBin + "\" --model \"" + pMod + "\" --length_scale " + lsStr
+        + " --output_file \"" + pWav + "\" < \"" + pTxt + "\"\"";
+    started = proc.start(cmd);
+#else
+    juce::StringArray args;
+    args.add("/bin/sh");
+    args.add("-c");
+    args.add("exec \"$1\" --model \"$2\" --length_scale \"$3\" --output_file \"$4\" < \"$5\"");
+    args.add("_");
+    args.add(piperBin.getFullPathName());
+    args.add(modelFile.getFullPathName());
+    args.add(lsStr);
+    args.add(wavFile.getFullPathName());
+    args.add(txtFile.getFullPathName());
+    started = proc.start(args, 0);
+#endif
+
+    if (!started)
+        return false;
+
+    if (!proc.waitForProcessToFinish(8000))
+    {
+        proc.kill();
+        return false;
+    }
+
+    if (proc.getExitCode() != 0 || !wavFile.existsAsFile() || wavFile.getSize() < 128)
+        return false;
+
+    juce::WavAudioFormat wavFormat;
+    std::unique_ptr<juce::FileInputStream> stream(wavFile.createInputStream());
+    if (stream == nullptr)
+        return false;
+
+    std::unique_ptr<juce::AudioFormatReader> reader(wavFormat.createReaderFor(stream.release(), true));
+    if (reader == nullptr || reader->sampleRate < 8000.0 || reader->lengthInSamples <= 0)
+        return false;
+
+    const int64_t maxSamples = static_cast<int64_t>(reader->sampleRate * 10.0);
+    const int numSamples = static_cast<int>(juce::jmin<int64_t>(reader->lengthInSamples, maxSamples));
+    const int numCh = juce::jmax(1, static_cast<int>(reader->numChannels));
+
+    juce::AudioBuffer<float> buf(numCh, numSamples);
+    if (!reader->read(&buf, 0, numSamples, 0, true, numCh > 1))
+        return false;
+
+    std::vector<float> rawMono(static_cast<size_t>(numSamples), 0.0f);
+    const float chScale = 1.0f / static_cast<float>(numCh);
+    for (int ch = 0; ch < numCh; ++ch)
+    {
+        const float* p = buf.getReadPointer(ch);
+        for (int i = 0; i < numSamples; ++i)
+            rawMono[static_cast<size_t>(i)] += p[i] * chScale;
+    }
+
+    // Resample from Piper native rate (e.g. 22050 Hz) to engine rate (44100 Hz)
+    const double srRatio = reader->sampleRate / targetSampleRate;
+    outMono = resampleMonoLinear(rawMono, srRatio);
+    if (outMono.empty())
+        return false;
+
+    // Trim excess silence cleanly while keeping natural attack/tail breathing room
+    size_t first = 0;
+    while (first < outMono.size() && std::abs(outMono[first]) < 0.004f)
+        ++first;
+    if (first >= outMono.size())
+        return false;
+
+    size_t last = outMono.size() - 1;
+    while (last > first && std::abs(outMono[last]) < 0.004f)
+        --last;
+
+    const size_t prePad = static_cast<size_t>(targetSampleRate * 0.012);
+    const size_t postPad = static_cast<size_t>(targetSampleRate * 0.028);
+    const size_t trimStart = (first > prePad) ? (first - prePad) : 0;
+    const size_t trimEnd = juce::jmin(outMono.size(), last + 1 + postPad);
+    outMono.assign(outMono.begin() + static_cast<std::ptrdiff_t>(trimStart),
+                   outMono.begin() + static_cast<std::ptrdiff_t>(trimEnd));
+    return !outMono.empty();
+}
 } // namespace
+
+bool isLocalPiperAvailable(bool isFrench)
+{
+    return findLocalPiperBinary().existsAsFile() && findLocalPiperModel(isFrench).existsAsFile();
+}
 
 void synthesizePhysicalVocal(bool isFrench,
                              const KickDspParams& params,
                              std::vector<float>& out,
                              uint64_t variationSeed,
-                             double sampleRate)
+                             double sampleRate,
+                             bool* usedPiperOut)
 {
+    if (usedPiperOut != nullptr)
+        *usedPiperOut = false;
+
     const juce::String defaultPhrase = isFrench
         ? juce::String::fromUTF8("le g\xc3\xa2teau est un mensonge")
         : juce::String("the cake is a lie");
@@ -437,9 +742,127 @@ void synthesizePhysicalVocal(bool isFrench,
     const double vibratoDepth = hasCue({ "vibrato", "opera", "chante", "sung", "melod", "express", "soul", "diva" })
         ? 0.022 : (robot ? 0.0 : 0.006);
 
-    const auto seq = textToPhonemes(spoken, isFrench);
     const double decayPace = 0.85 + juce::jlimit(0.0, 1.0, (2400.0 - params.bodyDecayMs) / 2200.0) * 0.34;
     const double speed = juce::jlimit(0.58, 1.65, speedMul * decayPace);
+    const double twoPi = juce::MathConstants<double>::twoPi;
+
+    // 1) Preferred path: 100% local offline Piper ONNX TTS with full voice-profile DSP shaping
+    std::vector<float> piperMono;
+    const double piperLengthScale = juce::jlimit(0.68, 1.45, 1.0 / speed);
+    if (trySynthesizeWithLocalPiper(isFrench, spoken, piperLengthScale, sampleRate, piperMono))
+    {
+        double pitchRatio = 1.0;
+        if (hasCue({ "demon", "monstre", "monster", "evil", "ogre", "abyss" }))
+            pitchRatio = 0.68;
+        else if (hasCue({ "enfant", "child", "kid", "chipmunk", "helium" }))
+            pitchRatio = 1.24;
+        else if (hasCue({ "homme", "male", "man", "grave", "deep", "baryton", "baritone" }))
+            pitchRatio = 0.86;
+        else if (hasCue({ "aigu", "high", "sharp", "bright", "clair" }))
+            pitchRatio = 1.12;
+
+        if (std::abs(pitchRatio - 1.0) > 0.01)
+            piperMono = resampleMonoLinear(piperMono, pitchRatio);
+
+        const double targetDur = juce::jlimit(0.35, 3.6, params.durationMs / 1000.0);
+        const size_t targetN = static_cast<size_t>(targetDur * sampleRate);
+        const size_t maxN = static_cast<size_t>(3.6 * sampleRate);
+        const size_t n = juce::jlimit(targetN, maxN, juce::jmax(targetN, piperMono.size()));
+        out.assign(n, 0.0f);
+
+        const size_t srcLen = juce::jmin(n, piperMono.size());
+        uint32_t seed = static_cast<uint32_t>(variationSeed * 2654435761u ^ 0x9e3779b9u);
+        auto nextRand = [&seed]() -> double {
+            seed = seed * 1664525u + 1013904223u;
+            return (static_cast<double>(seed) / 2147483648.0) - 1.0;
+        };
+
+        if (choir)
+        {
+            const std::array<double, 3> ratios = { 0.991, 1.0, 1.010 };
+            const std::array<float, 3> gains = { 0.36f, 0.58f, 0.36f };
+            const std::array<size_t, 3> offsets = { static_cast<size_t>(sampleRate * 0.012), 0, static_cast<size_t>(sampleRate * 0.020) };
+            for (size_t v = 0; v < 3; ++v)
+            {
+                const auto voiceBuf = (v == 1) ? piperMono : resampleMonoLinear(piperMono, ratios[v]);
+                const size_t off = offsets[v];
+                for (size_t i = 0; i < voiceBuf.size() && i + off < n; ++i)
+                    out[i + off] += voiceBuf[i] * gains[v];
+            }
+        }
+        else
+        {
+            for (size_t i = 0; i < srcLen; ++i)
+                out[i] = piperMono[i];
+        }
+
+        // Apply voice-character effects (whisper, robot, radio, LP/HP, drive, fades, normalize)
+        const double lpCutoff = radio
+            ? juce::jlimit(2200.0, 3400.0, params.lowpassCutoffHz)
+            : juce::jlimit(1100.0, 16000.0, params.lowpassCutoffHz);
+        const double drive = 1.0 + juce::jlimit(0.0, 1.0, params.driveAmount) * 2.6 + satBoost * 2.2;
+        const double normDrive = std::tanh(drive);
+        const double lpAlpha = 1.0 - std::exp((-twoPi * lpCutoff) / sampleRate);
+        const double hpAlpha = std::exp((-twoPi * (radio ? 380.0 : 55.0)) / sampleRate);
+        const size_t combDelay = juce::jmax<size_t>(1, static_cast<size_t>(sampleRate * 0.0045));
+        double lpState = 0.0, hpState = 0.0, prevRaw = 0.0, envFollow = 0.0;
+        std::vector<double> robotLine(combDelay, 0.0);
+        size_t robotPos = 0;
+        BiquadBP whisperFlt;
+        whisperFlt.update(sampleRate, 2400.0, 2200.0);
+
+        const size_t fadeInN = juce::jmax<size_t>(1, static_cast<size_t>(sampleRate * 0.008));
+        const size_t fadeOutN = juce::jmax<size_t>(1, static_cast<size_t>(sampleRate * 0.04));
+        float peak = 0.0f;
+
+        for (size_t i = 0; i < n; ++i)
+        {
+            double s = out[i];
+            const double absS = std::abs(s);
+            envFollow += (absS - envFollow) * (absS > envFollow ? 0.025 : 0.0025);
+
+            if (whisper)
+            {
+                const double wNoise = whisperFlt.tick(nextRand()) * (0.35 + envFollow * 2.8);
+                s = s * 0.34 + wNoise * 0.72;
+            }
+            if (robot)
+            {
+                const double t = static_cast<double>(i) / sampleRate;
+                const double ring = s * std::sin(twoPi * 112.0 * t);
+                const double delayed = robotLine[robotPos];
+                robotLine[robotPos] = s + delayed * 0.38;
+                robotPos = (robotPos + 1) % combDelay;
+                s = s * 0.48 + ring * 0.44 + delayed * 0.28;
+            }
+
+            hpState = hpAlpha * (hpState + s - prevRaw);
+            prevRaw = s;
+            s = hpState;
+            lpState += lpAlpha * (s - lpState);
+            s = lpState;
+            if (drive > 1.05)
+                s = std::tanh(s * drive) / normDrive;
+
+            const double fadeIn = juce::jmin(1.0, static_cast<double>(i) / static_cast<double>(fadeInN));
+            const double fadeOut = juce::jmin(1.0, static_cast<double>(n - 1 - i) / static_cast<double>(fadeOutN));
+            s *= fadeIn * fadeOut;
+            out[i] = static_cast<float>(s);
+            peak = juce::jmax(peak, std::abs(out[i]));
+        }
+
+        if (peak > 1e-5f)
+        {
+            const float g = 0.89f / peak;
+            for (auto& v : out) v *= g;
+        }
+        if (usedPiperOut != nullptr)
+            *usedPiperOut = true;
+        return;
+    }
+
+    // 2) Seamless offline fallback: built-in G2P + 3-formant glottal engine
+    const auto seq = textToPhonemes(spoken, isFrench);
 
     struct Seg { const PhonemeDef* def; double startSec; double endSec; };
     std::vector<Seg> segs;
@@ -473,7 +896,6 @@ void synthesizePhysicalVocal(bool isFrench,
         return (static_cast<double>(seed) / 2147483648.0) - 1.0;
     };
 
-    const double twoPi = juce::MathConstants<double>::twoPi;
     const double pi = juce::MathConstants<double>::pi;
 
     for (size_t vIdx = 0; vIdx < voices.size(); ++vIdx)

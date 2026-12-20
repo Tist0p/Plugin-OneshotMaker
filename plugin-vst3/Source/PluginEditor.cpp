@@ -290,7 +290,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     {
         auto& btn = categoryTabButtons[i];
         btn.setButtonText(kCategoryLabels[i]);
-        btn.getProperties().set("tabAccentRgb", static_cast<int64_t>(kCategoryAccents[i].accent.getARGB()));
+        btn.getProperties().set("tabAccentRgb", static_cast<juce::int64>(kCategoryAccents[i].accent.getARGB()));
         contentRoot.addAndMakeVisible(btn);
         btn.onClick = [this, &apvts, i]() {
             const int prevCat = juce::roundToInt(apvts.getRawParameterValue("category")->load());
@@ -643,8 +643,8 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     setResizable(true, true);
     setResizeLimits(672, 376, 1680, 939);
-    if (auto* constrainer = getConstrainer())
-        constrainer->setFixedAspectRatio(static_cast<double>(kBaseWidth) / static_cast<double>(kBaseHeight));
+    if (auto* c = getConstrainer())
+        c->setFixedAspectRatio(static_cast<double>(kBaseWidth) / static_cast<double>(kBaseHeight));
 
     setSize(initW, initH);
 }
@@ -889,7 +889,7 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
             break;
         case 6: // Vocals
             soundTypeBox.addItem("English", 5);
-            soundTypeBox.addItem(juce::String::fromUTF8("Fran\xc3\xa7ais"), 24);
+            soundTypeBox.addItem(juce::String::fromUTF8("Fran\xc3\xa7" "ais"), 24);
             defaultSound = 4;
             break;
         case 7: // VFX

@@ -1296,3 +1296,30 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
   - Verification : compile_applet + lint_applet (tsc --noEmit) OK, py_compile OK,
     bash -n train.sh OK, parite Python/C++ vec[40] OK, equilibre C++ OK (18 fichiers, 0 erreur).
 ================================================================================
+
+[2026-12-20 - Etape 37] Correctifs compilation Linux VST3, TTS Piper ONNX local & banque de samples vocaux secs :
+  - Correctifs compilation C++ (commit a79ffb4) :
+      * StudioLookAndFeel.cpp:62 & PluginEditor.cpp:293 : cast explicite via
+        juce::int64 (resout l'ambiguite juce::var / int64_t sur Linux x86_64).
+      * PluginEditor.cpp:646 : renommage du local constrainer -> c (-Wshadow).
+      * PluginEditor.cpp:892 : litteral UTF-8 decoupe "Fran\xc3\xa7" "ais".
+  - Backend TTS local Piper ONNX 100 % hors-ligne (plugin-vst3/Source/VocalSynth.{h,cpp}
+    et OnnxAudioEngine.cpp) :
+      * Auto-detection locale de piper (OSF_PIPER_BIN, ~/Documents/OneShotForge/models/tts/piper/,
+        exeDir/tts/, ~/.local/bin/, /usr/local/bin/, PATH) et des modeles FR/EN (.onnx + .onnx.json).
+      * Execution securisee sans interpolation shell (texte UTF-8 transmis via fichier temporaire
+        et arguments positionnels POSIX / chemins Windows valides, timeout 8s, nettoyage auto).
+      * Post-DSP applique sur la parole Piper (pitch grave/femme/enfant/demon, robot ring-mod+comb,
+        whisper bruit module, choir 3 voix, radio bandpass, LP/HP/drive/fades/normalisation).
+      * Repli instantane et transparent vers le moteur G2P + 3 formants si Piper est absent.
+      * Status UI affichant "TTS Piper local (Français/English)" lorsque actif.
+  - Setup local & banque de samples vocaux secs :
+      * /setup_tts.sh : installe piper-tts dans model/.venv, cree le lien ~/Documents/OneShotForge/models/tts/piper/piper,
+        telecharge les voix officielles open-source FR (siwis-medium, upmc-medium opt.) et EN
+        (lessac-medium, ryan-medium opt.), puis genere la banque WAV seche.
+      * /model/scripts/generate_vocal_samples.py : 120 phrases/mots/chops EN + 120 FR avec variations
+        de vitesse/pitch/voix -> model/data/raw_vocals/{en,fr}/*.wav (44.1 kHz mono, trim silence,
+        normalise, <= 1.18s) directement ingeres par ./train.sh (backends auto|piper|espeak|formant).
+  - Limite honnete sandbox : pas de piper/torch/numpy ni de voix humaines pre-packees dans git ;
+    les vrais samples vocaux secs sont generes localement via ./setup_tts.sh (model/data/ est gitignore).
+================================================================================
