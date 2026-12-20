@@ -1106,3 +1106,27 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
   - Note utilisateur : supprimer l'ancien model/checkpoints/kick_gen.pt effondre
     avant de relancer ./train_ai.sh.
 ================================================================================
+
+[2026-12-20 - Etape 29]
+  - Suppression du packaging de partage Linux :
+      * copier.sh supprime.
+      * Give_away.txt mis a jour pour le partage Windows via GitHub Actions.
+  - Compatibilite & build Windows (MSVC) :
+      * plugin-vst3/CMakeLists.txt :
+        - Options OSF_PRODUCT_NAME (defaut "OneShot Forge", permet de builder
+          "Alien Finisher" sans casser les scripts Linux) et
+          OSF_COPY_PLUGIN_AFTER_BUILD (desactivable en CI).
+        - file(TO_CMAKE_PATH) pour ONNXRUNTIME_ROOT.
+        - Flags MSVC : /utf-8, NOMINMAX, _CRT_SECURE_NO_WARNINGS,
+          _USE_MATH_DEFINES (et /W0 sur shine_mp3).
+        - Copie POST_BUILD automatique de onnxruntime.dll vers Standalone,
+          VST3 (Contents/x86_64-win) et OneShotForgeTests.
+      * plugin-vst3/build_windows.bat : script de compilation locale optionnelle.
+      * .github/workflows/build-windows.yml : workflow windows-latest
+        (workflow_dispatch avec plugin_name / tester_name / include_onnx + push
+        sur plugin-vst3/**) qui telecharge ONNX Runtime 1.20.1, compile en
+        Release x64, lance CTest et genere l'artifact cle USB
+        "VST One Shot Creation <tester_name>" avec .exe, .vst3, onnxruntime.dll,
+        JSON de feedback, lancer_standalone.bat, installer_vst3.bat,
+        recuperer_feedbacks.bat et LISEZMOI_WINDOWS.txt.
+================================================================================

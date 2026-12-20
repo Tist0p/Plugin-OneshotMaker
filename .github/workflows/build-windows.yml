@@ -1,0 +1,226 @@
+name: Build Windows VST3 & Standalone
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugin_name:
+        description: "Nom du plugin Windows (.exe et .vst3)"
+        required: true
+        default: "Alien Finisher"
+      tester_name:
+        description: "Nom du testeur (pour le dossier USB et le JSON de feedback)"
+        required: true
+        default: "Adrien"
+      include_onnx:
+        description: "Inclure ONNX Runtime (IA locale) dans le build Windows"
+        required: true
+        type: boolean
+        default: true
+  push:
+    branches:
+      - main
+    paths:
+      - "plugin-vst3/**"
+      - ".github/workflows/build-windows.yml"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    env:
+      ONNXRUNTIME_VERSION: "1.20.1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download ONNX Runtime (Windows x64)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_onnx }}
+        shell: pwsh
+        run: |
+          $url = "https://github.com/microsoft/onnxruntime/releases/download/v$env:ONNXRUNTIME_VERSION/onnxruntime-win-x64-$env:ONNXRUNTIME_VERSION.zip"
+          $zip = "$env:RUNNER_TEMP\onnxruntime.zip"
+          $dest = "$env:RUNNER_TEMP\onnxruntime"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          $ortRoot = "$dest\onnxruntime-win-x64-$env:ONNXRUNTIME_VERSION"
+          if (-not (Test-Path "$ortRoot\lib\onnxruntime.lib")) {
+            throw "onnxruntime.lib introuvable dans $ortRoot"
+          }
+          "ONNXRUNTIME_ROOT=$ortRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Configure CMake (MSVC Release)
+        shell: pwsh
+        run: |
+          $pluginName = "${{ inputs.plugin_name }}"
+          if ([string]::IsNullOrWhiteSpace($pluginName)) { $pluginName = "Alien Finisher" }
+          $cmakeArgs = @(
+            "-S", "plugin-vst3",
+            "-B", "plugin-vst3/build-win",
+            "-A", "x64",
+            "-DOSF_PRODUCT_NAME=$pluginName",
+            "-DOSF_COPY_PLUGIN_AFTER_BUILD=OFF"
+          )
+          if ($env:ONNXRUNTIME_ROOT) {
+            $cmakeArgs += "-DONNXRUNTIME_ROOT=$env:ONNXRUNTIME_ROOT"
+          }
+          cmake @cmakeArgs
+
+      - name: Build VST3, Standalone & Unit Tests
+        shell: pwsh
+        run: |
+          cmake --build plugin-vst3/build-win --config Release --parallel
+
+      - name: Run C++ Unit Tests (CTest)
+        shell: pwsh
+        run: |
+          ctest --test-dir plugin-vst3/build-win --build-config Release --output-on-failure
+
+      - name: Package USB-ready folder
+        shell: pwsh
+        run: |
+          $pluginName = "${{ inputs.plugin_name }}"
+          if ([string]::IsNullOrWhiteSpace($pluginName)) { $pluginName = "Alien Finisher" }
+          $testerName = "${{ inputs.tester_name }}"
+          if ([string]::IsNullOrWhiteSpace($testerName)) { $testerName = "Adrien" }
+          $safeTester = ($testerName.ToLower() -replace '[^a-z0-9]+', '_').Trim('_')
+          if ([string]::IsNullOrWhiteSpace($safeTester)) { $safeTester = "testeur" }
+
+          $packName = "VST One Shot Creation $testerName"
+          $outDir = "$env:RUNNER_TEMP\package\$packName"
+          New-Item -ItemType Directory -Force -Path "$outDir\Standalone", "$outDir\VST3", "$outDir\Models", "$outDir\Feedback" | Out-Null
+
+          $artefacts = "plugin-vst3\build-win\OneShotForge_artefacts\Release"
+          $standaloneExe = Join-Path $artefacts "Standalone\$pluginName.exe"
+          $vst3Dir = Join-Path $artefacts "VST3\$pluginName.vst3"
+
+          if (-not (Test-Path $standaloneExe)) { throw "Standalone introuvable : $standaloneExe" }
+          if (-not (Test-Path $vst3Dir)) { throw "VST3 introuvable : $vst3Dir" }
+
+          Copy-Item $standaloneExe -Destination "$outDir\Standalone\" -Force
+          Copy-Item $vst3Dir -Destination "$outDir\VST3\" -Recurse -Force
+
+          if ($env:ONNXRUNTIME_ROOT -and (Test-Path "$env:ONNXRUNTIME_ROOT\lib\onnxruntime.dll")) {
+            Copy-Item "$env:ONNXRUNTIME_ROOT\lib\onnxruntime.dll" -Destination "$outDir\Standalone\" -Force
+            $vst3BinDir = Join-Path "$outDir\VST3\$pluginName.vst3" "Contents\x86_64-win"
+            if (Test-Path $vst3BinDir) {
+              Copy-Item "$env:ONNXRUNTIME_ROOT\lib\onnxruntime.dll" -Destination $vst3BinDir -Force
+            }
+          }
+
+          # Si les modeles ONNX sont presents dans le depot, les embarquer automatiquement
+          $modelFiles = @("oneshot_kick_int8.onnx", "oneshot_text_encoder_int8.onnx", "oneshot_model_meta.json")
+          $modelsFound = 0
+          foreach ($mf in $modelFiles) {
+            $src = Join-Path "model\exported" $mf
+            if (Test-Path $src) {
+              Copy-Item $src -Destination "$outDir\Models\" -Force
+              Copy-Item $src -Destination "$outDir\Standalone\" -Force
+              $modelsFound++
+            }
+          }
+
+          # JSON de feedback manuel
+          $feedback = [ordered]@{
+            plugin = $pluginName
+            tester = $testerName
+            instructions = "Ajoute une entree dans 'entries' pour chaque creation testee. Les notes etoiles faites dans le plugin sont aussi enregistrees automatiquement dans Documents\OneShotForge\feedback\feedback.jsonl."
+            entries = @(
+              [ordered]@{
+                id = "exemple_001"
+                timestamp = ""
+                sound_type_name = "kick"
+                genre = "Techno"
+                prompt = ""
+                rating = 0
+                duration_ms = 0
+                audio_file = ""
+                comment = ""
+              }
+            )
+          }
+          $feedback | ConvertTo-Json -Depth 5 | Out-File -FilePath "$outDir\Feedback\feedback_$safeTester.json" -Encoding utf8
+
+          # Script de lancement Standalone
+          @"
+          @echo off
+          cd /d "%~dp0Standalone"
+          start "" "$pluginName.exe"
+          "@ | Out-File -FilePath "$outDir\lancer_standalone.bat" -Encoding ascii
+
+          # Script d'installation VST3 + modeles (essai Common Files puis repli LocalAppData)
+          @"
+          @echo off
+          setlocal
+          set "HERE=%~dp0"
+          set "VST3_SRC=%HERE%VST3\$pluginName.vst3"
+          set "VST3_SYS=%CommonProgramFiles%\VST3"
+          set "VST3_USER=%LOCALAPPDATA%\Programs\Common\VST3"
+          set "MODELS_DST=%USERPROFILE%\Documents\OneShotForge\models"
+
+          if not exist "%MODELS_DST%" mkdir "%MODELS_DST%"
+          if exist "%HERE%Models\*.*" (
+            xcopy /E /I /Y "%HERE%Models\*" "%MODELS_DST%\" >nul
+            echo [OK] Modeles copies dans "%MODELS_DST%"
+          ) else (
+            echo [INFO] Dossier Models vide : le plugin fonctionnera en mode DSP autonome.
+          )
+
+          if not exist "%VST3_SYS%" mkdir "%VST3_SYS%" >nul 2>&1
+          xcopy /E /I /Y "%VST3_SRC%" "%VST3_SYS%\$pluginName.vst3\" >nul 2>&1
+          if %ERRORLEVEL% EQU 0 (
+            echo [OK] VST3 installe dans "%VST3_SYS%\$pluginName.vst3"
+          ) else (
+            echo [INFO] Droits admin absents : installation dans le dossier utilisateur...
+            if not exist "%VST3_USER%" mkdir "%VST3_USER%"
+            xcopy /E /I /Y "%VST3_SRC%" "%VST3_USER%\$pluginName.vst3\" >nul
+            echo [OK] VST3 installe dans "%VST3_USER%\$pluginName.vst3"
+            echo [ASTUCE] Ajoute ce dossier dans FL Studio ^> Manage Plugins si besoin.
+          )
+          pause
+          "@ | Out-File -FilePath "$outDir\installer_vst3.bat" -Encoding ascii
+
+          # Script de recuperation des feedbacks generes par le plugin
+          @"
+          @echo off
+          setlocal
+          set "HERE=%~dp0"
+          set "SRC=%USERPROFILE%\Documents\OneShotForge\feedback"
+          set "DST=%HERE%Feedback\from_plugin_$safeTester"
+          if exist "%SRC%" (
+            if not exist "%DST%" mkdir "%DST%"
+            xcopy /E /I /Y "%SRC%\*" "%DST%\" >nul
+            echo [OK] Feedbacks copies dans "%DST%"
+          ) else (
+            echo [INFO] Aucun feedback trouve dans "%SRC%"
+          )
+          pause
+          "@ | Out-File -FilePath "$outDir\recuperer_feedbacks.bat" -Encoding ascii
+
+          # Guide court utilisateur Windows
+          $modelsNote = if ($modelsFound -gt 0) {
+            "Les modeles ONNX ($modelsFound fichiers) sont deja inclus dans Models\ et Standalone\."
+          } else {
+            "Aucun modele ONNX n'etait dans le depot git : le plugin tourne en mode DSP autonome.`r`nPour activer l'IA locale, copie oneshot_kick_int8.onnx, oneshot_text_encoder_int8.onnx et oneshot_model_meta.json dans Models\ et Standalone\."
+          }
+          @"
+          $pluginName - Pack Windows (cle USB)
+          =====================================
+
+          1. Standalone (sans installation) : double-clique sur lancer_standalone.bat
+          2. VST3 pour FL Studio / DAW      : double-clique sur installer_vst3.bat (ou clic droit -> Executer en tant qu'administrateur)
+          3. Feedbacks                      : note les sons dans le plugin puis lance recuperer_feedbacks.bat, ou complete Feedback\feedback_$safeTester.json
+
+          Modeles IA :
+          $modelsNote
+          "@ | Out-File -FilePath "$outDir\LISEZMOI_WINDOWS.txt" -Encoding utf8
+
+          "PACK_NAME=$packName" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "PACK_PATH=$outDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Upload Windows USB Package Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACK_NAME }}
+          path: ${{ env.PACK_PATH }}
+          if-no-files-found: error
+          retention-days: 30
