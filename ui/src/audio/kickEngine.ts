@@ -12,7 +12,7 @@ export interface RenderedKickResult {
 
 /** Local procedural one-shot renderer for non-kick drums (Snare, Hi-Hat, OpenHat, Tom) and V2 Bass. */
 export async function renderPercussionOneShot(
-  type: Exclude<SoundType, "kick" | "synth" | "vocal">,
+  type: Exclude<SoundType, "kick" | "synth" | "vocal" | "vfx">,
   params: KickDspParams,
   variationSeed = 0
 ): Promise<RenderedKickResult> {

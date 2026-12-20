@@ -105,11 +105,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneShotForgeAudioProcessor::
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
 
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
-        "category", "Categorie", juce::StringArray { "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth", "Vocals" }, 0));
+        "category", "Categorie", juce::StringArray { "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth", "Vocals", "VFX" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         "soundType", "Type de son",
         juce::StringArray { "Kick", "Snare", "Hi-Hat", "Synth", "Vocal", "Bass", "OpenHat", "Tom",
-                            "Bell", "Flute traversiere", "Harpe", "Violon", "Piano", "Guitare", "Accordeon" }, 0));
+                            "Bell", "Flute traversiere", "Harpe", "Violon", "Piano", "Guitare", "Accordeon", "VFX" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         "genreIndex", "Genre", 0, static_cast<int>(PromptConditioner::getGenres().size()) - 1, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
@@ -1050,6 +1050,7 @@ void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p, i
         else if (soundTypeOverride == 8 || soundTypeOverride == 12)                       catIdx = 4; // Claviers
         else if (soundTypeOverride == 3)                                                  catIdx = 5; // Synth (V.3)
         else if (soundTypeOverride == 4)                                                  catIdx = 6; // Vocals (V.3)
+        else if (soundTypeOverride == 15)                                                 catIdx = 7; // VFX (V.3)
         setParam("category", static_cast<float>(catIdx));
         setParam("soundType", static_cast<float>(soundTypeOverride));
     }

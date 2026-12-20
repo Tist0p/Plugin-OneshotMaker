@@ -211,11 +211,11 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     brandLabel.setColour(juce::Label::textColourId, kNeonBlue);
     contentRoot.addAndMakeVisible(brandLabel);
 
-    static constexpr std::array<const char*, 7> kCategoryLabels = {
-        "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth V3", "Vocals V3"
+    static constexpr std::array<const char*, 8> kCategoryLabels = {
+        "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth V3", "Vocals V3", "VFX V3"
     };
-    static constexpr std::array<int, 7> kCategoryDefaultSound = {
-        0, 5, 10, 9, 12, 3, 4
+    static constexpr std::array<int, 8> kCategoryDefaultSound = {
+        0, 5, 10, 9, 12, 3, 4, 15
     };
 
     for (size_t i = 0; i < categoryTabButtons.size(); ++i)
@@ -229,7 +229,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
                 st->setValueNotifyingHost(st->convertTo0to1(static_cast<float>(targetSound)));
             if (auto* cat = apvts.getParameter("category"))
                 cat->setValueNotifyingHost(cat->convertTo0to1(static_cast<float>(i)));
-            if (targetSound != 3 && targetSound != 4)
+            if (targetSound != 3 && targetSound != 4 && targetSound != 15)
                 applyDefaultDurationForSound(targetSound);
             updateSoundTypeDropdown();
         };
@@ -245,10 +245,10 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         {
             if (auto* param = apvts.getParameter("soundType"))
                 param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(stIdx)));
-            if (stIdx != 3 && stIdx != 4)
+            if (stIdx != 3 && stIdx != 4 && stIdx != 15)
                 applyDefaultDurationForSound(stIdx);
         }
-        const bool supported = (id > 0 && stIdx != 3 && stIdx != 4);
+        const bool supported = (id > 0 && stIdx != 3 && stIdx != 4 && stIdx != 15);
         const bool wasVisible = v0NoticeLabel.isVisible();
         v0NoticeLabel.setVisible(!supported);
         generateButton.setEnabled(supported);
@@ -289,7 +289,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         apvts, "durationMs", durationSlider);
 
     v0NoticeLabel.setText(
-        "Synth et Vocal sont reportes a la V.3. Utilisez Drums, Basse, Cordes, Vent ou Claviers.",
+        "Synth, Vocal et VFX sont reportes a la V.3. Utilisez Drums, Basse, Cordes, Vent ou Claviers.",
         juce::dontSendNotification);
     v0NoticeLabel.setColour(juce::Label::textColourId, kNeonBright);
     v0NoticeLabel.setFont(juce::Font(juce::FontOptions(12.0f)));
@@ -667,6 +667,7 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
             case 4: return st == 12 || st == 8;
             case 5: return st == 3;
             case 6: return st == 4;
+            case 7: return st == 15;
             default: return false;
         }
     };
@@ -706,9 +707,13 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
             defaultSound = 3;
             break;
         case 6: // Vocals (V.3)
-        default:
             soundTypeBox.addItem("Vocal (V.3)", 5);
             defaultSound = 4;
+            break;
+        case 7: // VFX (V.3)
+        default:
+            soundTypeBox.addItem("VFX (V.3)", 16);
+            defaultSound = 15;
             break;
     }
 
@@ -720,7 +725,7 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
             st->setValueNotifyingHost(st->convertTo0to1(static_cast<float>(defaultSound)));
     }
 
-    const bool supported = (targetSound != 3 && targetSound != 4);
+    const bool supported = (targetSound != 3 && targetSound != 4 && targetSound != 15);
     v0NoticeLabel.setVisible(!supported);
     generateButton.setEnabled(supported);
     randomPromptButton.setEnabled(supported);
@@ -1049,7 +1054,7 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
 
     // Top Control Plate (2 clean rows):
     // Left: Fixed-width vertical slide switch (Pro/Style — ZERO shift!)
-    // Row 1: Brand + 7 family category tabs (Drums, Basse, Cordes, Vent, Claviers, Synth V3, Vocals V3)
+    // Row 1: Brand + 8 family category tabs (Drums, Basse, Cordes, Vent, Claviers, Synth V3, Vocals V3, VFX V3)
     // Row 2: Sound | Genre | Key Lock | Mono/Stereo switch | Duree horizontal fader
     headerPlateBounds = area.removeFromTop(104).expanded(4, 2);
     auto topBar = headerPlateBounds.reduced(14, 8);

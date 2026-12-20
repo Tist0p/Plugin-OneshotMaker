@@ -1,4 +1,4 @@
-export type PluginCategory = "drums" | "bass" | "strings" | "wind" | "keys" | "synth" | "vocals";
+export type PluginCategory = "drums" | "bass" | "strings" | "wind" | "keys" | "synth" | "vocals" | "vfx";
 
 export type DrumSoundType = "kick" | "snare" | "hihat" | "openhat" | "tom";
 export type BassSoundType = "bass";
@@ -11,7 +11,8 @@ export type MelodicSoundType =
   | WindSoundType
   | KeysSoundType
   | "synth"
-  | "vocal";
+  | "vocal"
+  | "vfx";
 export type SoundType = DrumSoundType | MelodicSoundType;
 
 export type TailShape = "tight" | "round" | "boomy" | "gated";

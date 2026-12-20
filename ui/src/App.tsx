@@ -47,6 +47,7 @@ const CATEGORY_TABS: { id: PluginCategory; label: string; isV3?: boolean }[] = [
   { id: "keys", label: "Claviers" },
   { id: "synth", label: "Synth", isV3: true },
   { id: "vocals", label: "Vocals", isV3: true },
+  { id: "vfx", label: "VFX", isV3: true },
 ];
 
 const CATEGORY_OPTIONS: Record<PluginCategory, { value: SoundType; label: string; available: boolean }[]> = {
@@ -73,6 +74,7 @@ const CATEGORY_OPTIONS: Record<PluginCategory, { value: SoundType; label: string
   ],
   synth: [{ value: "synth", label: "Synth (V.3)", available: false }],
   vocals: [{ value: "vocal", label: "Vocal (V.3)", available: false }],
+  vfx: [{ value: "vfx", label: "VFX (V.3)", available: false }],
 };
 
 const DEFAULT_INITIAL_PROMPT =
@@ -116,6 +118,7 @@ const DEFAULT_DURATION_BY_SOUND: Record<SoundType, number> = {
   accordion: 680,
   synth: 460,
   vocal: 540,
+  vfx: 640,
 };
 
 interface LoopStep {
@@ -310,7 +313,7 @@ export default function App() {
   const cachedWavUrlRef = useRef<string | null>(null);
 
   const isKickMode = soundType === "kick";
-  const canGenerate = soundType !== "synth" && soundType !== "vocal";
+  const canGenerate = soundType !== "synth" && soundType !== "vocal" && soundType !== "vfx";
   const loopConfig = useMemo(() => getContextualLoopConfig(soundType), [soundType]);
 
   useEffect(() => {
@@ -353,7 +356,7 @@ export default function App() {
       soundType === "kick"
         ? renderKickOneShot(params, renderSeed)
         : renderPercussionOneShot(
-            soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+            soundType as Exclude<SoundType, "kick" | "synth" | "vocal" | "vfx">,
             params,
             renderSeed
           );
@@ -656,7 +659,7 @@ export default function App() {
     const defaultDur = DEFAULT_DURATION_BY_SOUND[nextSound] ?? 420;
     setDurationMs(defaultDur);
     setXyPos({ x: 0.5, y: 0.5 });
-    if (nextSound !== "synth" && nextSound !== "vocal") {
+    if (nextSound !== "synth" && nextSound !== "vocal" && nextSound !== "vfx") {
       const autoParams = generateLocalKickParams({
         prompt,
         genre,
@@ -743,7 +746,7 @@ export default function App() {
       const rendered = isKickMode
         ? await renderKickOneShot(generatedParams, nextSeed)
         : await renderPercussionOneShot(
-            soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+            soundType as Exclude<SoundType, "kick" | "synth" | "vocal" | "vfx">,
             generatedParams,
             nextSeed
           );
@@ -842,10 +845,10 @@ export default function App() {
   const handlePlaySample = async (sample: GeneratedSample) => {
     handleLoadSample(sample);
     const rendered =
-      sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal"
+      sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal" || sample.soundType === "vfx"
         ? await renderKickOneShot(sample.params)
         : await renderPercussionOneShot(
-            sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+            sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal" | "vfx">,
             sample.params
           );
     const post = applyPostBufferTransform(
@@ -892,10 +895,10 @@ export default function App() {
 
     try {
       const rendered =
-        sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal"
+        sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal" || sample.soundType === "vfx"
           ? await renderKickOneShot(effectiveParams)
           : await renderPercussionOneShot(
-              sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+              sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal" | "vfx">,
               effectiveParams
             );
 
@@ -1337,7 +1340,7 @@ export default function App() {
               <div className="bg-[#0e1b24] border border-[#7EE8FF]/35 rounded-sm px-5 py-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="text-sm font-semibold text-[#B8F5FF]">
-                    {soundType === "vocal" ? "Vocals" : "Synth"} réservé à la V.3
+                    {soundType === "vocal" ? "Vocals" : soundType === "vfx" ? "VFX" : "Synth"} réservé à la V.3
                   </h2>
                   <p className="text-xs text-[#9AB3C4] mt-1">
                     La V.1 (Drums) et toute la V.2 (Basse, Harpe, Violon, Guitare, Flûte traversière, Accordéon, Piano, Bell) sont actives et jouables. Le module {soundType.toUpperCase()} arrivera dans la V.3.

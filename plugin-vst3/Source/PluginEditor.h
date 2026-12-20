@@ -771,7 +771,7 @@ private:
     // Top bar
     VerticalModeToggleButton uiModeToggle;
     juce::Label brandLabel;
-    std::array<juce::TextButton, 7> categoryTabButtons;
+    std::array<juce::TextButton, 8> categoryTabButtons;
     juce::ComboBox soundTypeBox;
     juce::ComboBox genreBox;
     juce::ComboBox keyLockBox;

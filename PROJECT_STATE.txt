@@ -1174,3 +1174,12 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       * train_ai.sh : entrainement cible Kick dedie par defaut (./train_ai.sh)
         avec filtrage strict du manifeste et des feedbacks.
 ================================================================================
+
+[2026-12-20 - Etape 32]
+  - Ajout de la categorie VFX (V.3) dans la barre superieure (Web & VST3) :
+      * Web : ui/src/types/plugin.ts, ui/src/audio/kickEngine.ts, ui/src/App.tsx
+        (onglet "VFX" badge V3, notice V.3 dediee, generation bloquee).
+      * VST3 : PluginProcessor.cpp (category index 7, soundType index 15),
+        PluginEditor.h/.cpp (8 onglets, "VFX V3", notice et boutons bloques).
+  - Verification : compile_applet et lint_applet OK.
+================================================================================
