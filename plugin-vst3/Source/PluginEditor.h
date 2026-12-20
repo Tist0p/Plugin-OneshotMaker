@@ -65,13 +65,20 @@ public:
         }
     }
 
+    void setAccentColour(juce::Colour accent, juce::Colour bright)
+    {
+        accentColour = accent;
+        accentBrightColour = bright;
+        repaint();
+    }
+
     bool isStyleMode() const noexcept { return styleMode; }
 
     void paint(juce::Graphics& g) override
     {
         const auto bounds = getLocalBounds().toFloat();
-        const juce::Colour neonBlue   { 0xff7ee8ff };
-        const juce::Colour neonBright { 0xffb8f5ff };
+        const juce::Colour accent       = accentColour;
+        const juce::Colour accentBright = accentBrightColour;
 
         // Compact height adapts smoothly when placed inside header row2 (44px) or row1+2 (60px)
         const float housingW = 24.0f;
@@ -80,10 +87,10 @@ public:
         const float housingY = 1.0f;
         const juce::Rectangle<float> housing(housingX, housingY, housingW, housingH);
 
-        g.setColour(juce::Colour(0xff05070a));
+        g.setColour(juce::Colour(0xff0e1116));
         g.fillRoundedRectangle(housing, 2.0f);
-        g.setColour(juce::Colour(0xff303744));
-        g.drawRoundedRectangle(housing.reduced(0.5f), 2.0f, 1.2f);
+        g.setColour(juce::Colour(0xff2b3340));
+        g.drawRoundedRectangle(housing.reduced(0.5f), 2.0f, 1.0f);
 
         // Sliding ridged dark actuator block (top = topLabel, bottom = bottomLabel)
         const float actW = housingW - 4.0f;
@@ -92,13 +99,13 @@ public:
         const float actY = styleMode ? (housing.getBottom() - actH - 2.0f) : (housingY + 2.0f);
         const juce::Rectangle<float> act(actX, actY, actW, actH);
 
-        juce::ColourGradient actGrad(juce::Colour(0xff434c5a), actX, actY,
-                                     juce::Colour(0xff191d24), actX, act.getBottom(), false);
-        g.setGradientFill(actGrad);
+        g.setColour(juce::Colour(0xff242b36));
         g.fillRoundedRectangle(act, 1.0f);
+        g.setColour(juce::Colour(0x14dae8f5));
+        g.drawHorizontalLine(static_cast<int>(actY + 1.0f), actX + 1.0f, act.getRight() - 1.0f);
 
         // Tactile horizontal grip ridges
-        g.setColour(juce::Colours::white.withAlpha(0.14f));
+        g.setColour(juce::Colour(0x1fdaebf5));
         const int ridgeCount = actH >= 14.0f ? 3 : 2;
         for (int r = 0; r < ridgeCount; ++r)
         {
@@ -106,35 +113,33 @@ public:
             g.drawHorizontalLine(static_cast<int>(ry), actX + 3.0f, act.getRight() - 3.0f);
         }
 
-        g.setColour(styleMode ? neonBlue.withAlpha(0.75f) : juce::Colour(0xff586375));
+        g.setColour(styleMode ? accent.withAlpha(0.75f) : juce::Colour(0xff3a4556));
         g.drawRoundedRectangle(act, 1.0f, 1.0f);
 
         // Fixed-width engraved legend tag underneath (NEVER shifts header layout!)
         const juce::Rectangle<float> tag(0.0f, housing.getBottom() + 3.0f, bounds.getWidth(), 14.0f);
-        g.setColour(juce::Colour(0xff07090d));
-        g.fillRoundedRectangle(tag, 1.0f);
-        g.setColour(juce::Colour(0xff2a313c));
-        g.drawRoundedRectangle(tag.reduced(0.5f), 1.0f, 1.0f);
+        g.setColour(juce::Colour(0xff0e1116));
+        g.fillRoundedRectangle(tag, 2.0f);
+        g.setColour(juce::Colour(0xff2b3340));
+        g.drawRoundedRectangle(tag.reduced(0.5f), 2.0f, 1.0f);
 
-        // Tiny rectangular LED slit on the left inside tag
+        // Crisp rectangular LED indicator slit (zero diffuse bloom)
         const float ledX = tag.getX() + 4.0f;
         const float ledY = tag.getCentreY() - 2.0f;
         if (styleMode)
         {
-            g.setColour(neonBlue.withAlpha(0.35f));
-            g.fillRect(ledX - 1.5f, ledY - 1.5f, 8.0f, 7.0f);
-            g.setColour(neonBright);
+            g.setColour(accentBright);
             g.fillRect(ledX, ledY, 5.0f, 4.0f);
         }
         else
         {
-            g.setColour(juce::Colour(0xff141922));
+            g.setColour(juce::Colour(0xff161a21));
             g.fillRect(ledX, ledY, 5.0f, 4.0f);
-            g.setColour(neonBlue.withAlpha(0.45f));
+            g.setColour(accent.withAlpha(0.45f));
             g.drawRect(ledX, ledY, 5.0f, 4.0f, 0.8f);
         }
 
-        g.setColour(neonBlue);
+        g.setColour(styleMode ? accentBright : juce::Colour(0xffdce4ee));
         g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
         g.drawText(styleMode ? bottomLabel : topLabel,
                    tag.withTrimmedLeft(10.0f).withTrimmedRight(2.0f),
@@ -155,6 +160,8 @@ private:
     juce::String topLabel;
     juce::String bottomLabel;
     bool styleMode = false;
+    juce::Colour accentColour       { 0xff5cb8ff };
+    juce::Colour accentBrightColour { 0xffb3ddff };
 };
 
 // 4-position rotary selector knob for Tail Shape with HARD mechanical end stops
@@ -180,21 +187,28 @@ public:
         }
     }
 
+    void setAccentColour(juce::Colour accent, juce::Colour bright)
+    {
+        accentColour = accent;
+        accentBrightColour = bright;
+        repaint();
+    }
+
     int getShapeIndex() const noexcept { return shapeIndex; }
 
     void paint(juce::Graphics& g) override
     {
         const auto bounds = getLocalBounds().toFloat();
-        const juce::Colour neonBlue   { 0xff7ee8ff };
-        const juce::Colour neonBright { 0xffd2f9ff };
+        const juce::Colour accent       = accentColour;
+        const juce::Colour accentBright = accentBrightColour;
 
         // Recessed square sub-panel plate
-        juce::ColourGradient bg(juce::Colour(0xff0e1115), 0.0f, 0.0f,
-                                juce::Colour(0xff0a0c10), 0.0f, bounds.getBottom(), false);
-        g.setGradientFill(bg);
-        g.fillRoundedRectangle(bounds.reduced(0.5f), 3.0f);
-        g.setColour(juce::Colour(0xff262d37));
-        g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
+        g.setColour(juce::Colour(0xff101318));
+        g.fillRoundedRectangle(bounds.reduced(0.5f), 2.0f);
+        g.setColour(juce::Colour(0xff2b3340));
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 2.0f, 1.0f);
+        g.setColour(juce::Colour(0x14dae8f5));
+        g.drawHorizontalLine(static_cast<int>(bounds.getY() + 1.0f), bounds.getX() + 2.0f, bounds.getRight() - 2.0f);
 
         const float cx = bounds.getCentreX();
         const float cy = bounds.getCentreY();
@@ -203,8 +217,8 @@ public:
         // Visible top-arc travel track + hard end-stop ticks (forbidden bottom dead zone)
         juce::Path arcTrack;
         arcTrack.addCentredArc(cx, cy, knobR + 7.5f, knobR + 7.5f, 0.0f, -2.18f, 2.18f, true);
-        g.setColour(juce::Colour(0xff36404e));
-        g.strokePath(arcTrack, juce::PathStrokeType(1.8f));
+        g.setColour(juce::Colour(0xff3a4556));
+        g.strokePath(arcTrack, juce::PathStrokeType(1.5f));
 
         for (float endAng : { -2.18f, 2.18f })
         {
@@ -212,7 +226,7 @@ public:
             const float sy1 = cy - std::cos(endAng) * (knobR + 4.5f);
             const float sx2 = cx + std::sin(endAng) * (knobR + 10.5f);
             const float sy2 = cy - std::cos(endAng) * (knobR + 10.5f);
-            g.setColour(neonBlue.withAlpha(0.60f));
+            g.setColour(accent.withAlpha(0.70f));
             g.drawLine(sx1, sy1, sx2, sy2, 1.5f);
         }
 
@@ -233,69 +247,64 @@ public:
                 activeAngle = s.angleRad;
 
             auto pill = s.rect;
-            g.setColour(juce::Colour(0xff06080b));
+            g.setColour(juce::Colour(0x850a0c10));
             g.fillRoundedRectangle(pill.translated(0.0f, 1.5f), 2.0f);
 
-            juce::ColourGradient pGrad(active ? juce::Colour(0xff1d2831) : juce::Colour(0xff252b34),
-                                       pill.getX(), pill.getY(),
-                                       active ? juce::Colour(0xff10181f) : juce::Colour(0xff13161b),
-                                       pill.getX(), pill.getBottom(), false);
-            g.setGradientFill(pGrad);
+            const juce::Colour activeBg = juce::Colour(0xff141921).interpolatedWith(accent, 0.20f);
+            g.setColour(active ? activeBg : juce::Colour(0xff1c212a));
             g.fillRoundedRectangle(pill, 2.0f);
+            g.setColour(juce::Colour(0x14dae8f5));
+            g.drawHorizontalLine(static_cast<int>(pill.getY() + 1.0f), pill.getX() + 2.0f, pill.getRight() - 2.0f);
 
-            g.setColour(active ? neonBlue.withAlpha(0.58f) : juce::Colour(0xff353c48));
+            g.setColour(active ? accent.withAlpha(0.70f) : juce::Colour(0xff2b3340));
             g.drawRoundedRectangle(pill, 2.0f, 1.0f);
 
-            // Rectangular LED slit
+            // Crisp rectangular LED slit (zero glow)
             const float ledX = pill.getX() + 6.0f;
             const float ledY = pill.getCentreY() - 2.0f;
             if (active)
             {
-                g.setColour(neonBlue.withAlpha(0.32f));
-                g.fillRect(ledX - 1.5f, ledY - 1.5f, 10.0f, 7.0f);
-                g.setColour(neonBright);
+                g.setColour(accentBright);
                 g.fillRect(ledX, ledY, 7.0f, 4.0f);
             }
             else
             {
-                g.setColour(juce::Colour(0xff101419));
+                g.setColour(juce::Colour(0xff0e1116));
                 g.fillRect(ledX, ledY, 7.0f, 4.0f);
-                g.setColour(juce::Colour(0xff363f4c));
+                g.setColour(juce::Colour(0xff3a4556));
                 g.drawRect(ledX, ledY, 7.0f, 4.0f, 0.8f);
             }
 
-            g.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
-            g.setColour(active ? juce::Colour(0xffeafcff) : juce::Colour(0xff9aa5b5));
+            g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+            g.setColour(active ? accentBright : juce::Colour(0xff8592a3));
             g.drawText(s.name, pill.withTrimmedLeft(15.0f).withTrimmedRight(3.0f),
                        juce::Justification::centred, false);
         }
 
-        // Outer ring shadow + matte analog rotary dial body
-        g.setColour(juce::Colours::black.withAlpha(0.85f));
-        g.fillEllipse(cx - knobR - 2.5f, cy - knobR - 1.0f, (knobR + 2.5f) * 2.0f, (knobR + 2.5f) * 2.0f);
+        // Dense short shadow + matte anodized rotary dial body
+        g.setColour(juce::Colour(0x990a0c10));
+        g.fillEllipse(cx - knobR - 1.5f, cy - knobR + 1.0f, (knobR + 1.5f) * 2.0f, (knobR + 1.5f) * 2.0f);
 
-        juce::ColourGradient knobGrad(juce::Colour(0xff303641), cx - knobR * 0.4f, cy - knobR * 0.5f,
-                                      juce::Colour(0xff0b0d11), cx + knobR * 0.7f, cy + knobR * 0.7f, true);
+        juce::ColourGradient knobGrad(juce::Colour(0xff28303c), cx - knobR * 0.35f, cy - knobR * 0.45f,
+                                      juce::Colour(0xff101318), cx + knobR * 0.7f, cy + knobR * 0.7f, true);
         g.setGradientFill(knobGrad);
         g.fillEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f);
-        g.setColour(juce::Colour(0xff424c5c));
-        g.drawEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f, 1.2f);
+        g.setColour(juce::Colour(0xff3a4556));
+        g.drawEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f, 1.0f);
 
-        g.setColour(juce::Colour(0xff12151a));
+        g.setColour(juce::Colour(0xff161a21));
         g.fillEllipse(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f);
-        g.setColour(juce::Colours::white.withAlpha(0.08f));
+        g.setColour(juce::Colour(0x14dae8f5));
         g.drawEllipse(cx - 8.0f, cy - 8.0f, 16.0f, 16.0f, 1.0f);
 
-        // Pale neon pointer line
+        // Sharp pointer notch (zero bloom)
         const float px1 = cx + std::sin(activeAngle) * 7.0f;
         const float py1 = cy - std::cos(activeAngle) * 7.0f;
         const float px2 = cx + std::sin(activeAngle) * (knobR - 3.5f);
         const float py2 = cy - std::cos(activeAngle) * (knobR - 3.5f);
 
-        g.setColour(neonBlue.withAlpha(0.36f));
-        g.drawLine(px1, py1, px2, py2, 4.6f);
-        g.setColour(neonBright);
-        g.drawLine(px1, py1, px2, py2, 2.2f);
+        g.setColour(accentBright);
+        g.drawLine(px1, py1, px2, py2, 2.0f);
     }
 
     void mouseDown(const juce::MouseEvent& e) override
@@ -402,6 +411,8 @@ private:
     int dragStartX = -1;
     int dragStartIndex = 0;
     bool draggingKnob = false;
+    juce::Colour accentColour       { 0xff5cb8ff };
+    juce::Colour accentBrightColour { 0xffb3ddff };
 };
 
 // Tiny analog padlock Lock button placed strictly beside each fader label and Tail knob
@@ -424,22 +435,30 @@ public:
         }
     }
 
+    void setAccentColour(juce::Colour accent, juce::Colour bright)
+    {
+        accentColour = accent;
+        accentBrightColour = bright;
+        repaint();
+    }
+
     bool isLocked() const noexcept { return locked; }
 
     void paint(juce::Graphics& g) override
     {
         const auto b = getLocalBounds().toFloat().reduced(0.5f);
-        const juce::Colour neonBlue   { 0xff7ee8ff };
-        const juce::Colour neonBright { 0xffd2f9ff };
+        const juce::Colour accent       = accentColour;
+        const juce::Colour accentBright = accentBrightColour;
+        const juce::Colour lockedBg     = juce::Colour(0xff141921).interpolatedWith(accent, 0.20f);
 
-        g.setColour(locked ? juce::Colour(0xff112028) : juce::Colour(0xff0b0e13));
+        g.setColour(locked ? lockedBg : juce::Colour(0xff101318));
         g.fillRoundedRectangle(b, 2.0f);
-        g.setColour(locked ? neonBlue.withAlpha(0.75f) : juce::Colour(0xff303846));
+        g.setColour(locked ? accent.withAlpha(0.75f) : juce::Colour(0xff2b3340));
         g.drawRoundedRectangle(b, 2.0f, 1.0f);
 
         const float cx = b.getCentreX();
         const float cy = b.getCentreY();
-        const juce::Colour strokeCol = locked ? neonBright : juce::Colour(0xff6b778a);
+        const juce::Colour strokeCol = locked ? accentBright : juce::Colour(0xff8592a3);
 
         // Shackle arc (slightly raised/open when unlocked)
         juce::Path shackle;
@@ -458,11 +477,11 @@ public:
             shackle.lineTo(cx - 2.6f, cy + 0.4f);
         }
         g.setColour(strokeCol);
-        g.strokePath(shackle, juce::PathStrokeType(1.1f));
+        g.strokePath(shackle, juce::PathStrokeType(1.3f));
 
         // Lock body
         const juce::Rectangle<float> body(cx - 3.6f, cy + 0.2f, 7.2f, 5.2f);
-        g.setColour(locked ? neonBlue : juce::Colour(0xff232a35));
+        g.setColour(locked ? accent : juce::Colour(0xff1c212a));
         g.fillRoundedRectangle(body, 1.0f);
         g.setColour(strokeCol);
         g.drawRoundedRectangle(body, 1.0f, 0.9f);
@@ -479,6 +498,8 @@ public:
 private:
     std::function<void(bool)> toggleCallback;
     bool locked = false;
+    juce::Colour accentColour       { 0xff5cb8ff };
+    juce::Colour accentBrightColour { 0xffb3ddff };
 };
 
 // 2D Macro XY Pad (Sombre <-> Brillant / Sec <-> Long), default center (0.5, 0.5)
@@ -499,39 +520,48 @@ public:
         repaint();
     }
 
+    void setAccentColour(juce::Colour accent, juce::Colour bright)
+    {
+        accentColour = accent;
+        accentBrightColour = bright;
+        repaint();
+    }
+
     float getPosX() const noexcept { return posX; }
     float getPosY() const noexcept { return posY; }
 
     void paint(juce::Graphics& g) override
     {
         const auto bounds = getLocalBounds().toFloat();
-        const juce::Colour neonBlue   { 0xff7ee8ff };
-        const juce::Colour neonBright { 0xffd2f9ff };
+        const juce::Colour accent       = accentColour;
+        const juce::Colour accentBright = accentBrightColour;
 
-        // Recessed matte black sub-panel frame
-        g.setColour(juce::Colour(0xff090c10));
-        g.fillRoundedRectangle(bounds.reduced(0.5f), 3.0f);
-        g.setColour(juce::Colour(0xff28313e));
-        g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
+        // Recessed matte sub-panel frame
+        g.setColour(juce::Colour(0xff101318));
+        g.fillRoundedRectangle(bounds.reduced(0.5f), 2.0f);
+        g.setColour(juce::Colour(0xff2b3340));
+        g.drawRoundedRectangle(bounds.reduced(0.5f), 2.0f, 1.0f);
+        g.setColour(juce::Colour(0x14dae8f5));
+        g.drawHorizontalLine(static_cast<int>(bounds.getY() + 1.0f), bounds.getX() + 2.0f, bounds.getRight() - 2.0f);
 
         const auto pad = bounds.reduced(10.0f, 18.0f).withTrimmedBottom(2.0f);
 
         // Header label inside plate
         g.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
-        g.setColour(juce::Colour(0xff7f8c9f));
+        g.setColour(juce::Colour(0xff8592a3));
         g.drawText("MACRO XY", static_cast<int>(pad.getX()), 3, 90, 12, juce::Justification::centredLeft);
-        g.setColour(neonBlue.withAlpha(0.85f));
+        g.setColour(accent);
         g.drawText(juce::String(juce::roundToInt(posX * 100.0f)) + "% / "
                        + juce::String(juce::roundToInt(posY * 100.0f)) + "%",
                    static_cast<int>(pad.getRight() - 90.0f), 3, 90, 12, juce::Justification::centredRight);
 
-        // Inner CRT dark field + crosshair grid
-        g.setColour(juce::Colour(0xff05070a));
+        // Inner oscilloscope well + crosshair grid
+        g.setColour(juce::Colour(0xff0e1116));
         g.fillRoundedRectangle(pad, 2.0f);
-        g.setColour(juce::Colour(0xff1b2430));
+        g.setColour(juce::Colour(0xff2b3340));
         g.drawRoundedRectangle(pad, 2.0f, 1.0f);
 
-        g.setColour(neonBlue.withAlpha(0.11f));
+        g.setColour(juce::Colour(0xff222a36));
         for (int i = 1; i <= 3; ++i)
         {
             const float f = static_cast<float>(i) * 0.25f;
@@ -543,7 +573,7 @@ public:
 
         // Axis edge labels
         g.setFont(juce::Font(juce::FontOptions(8.5f).withStyle("Bold")));
-        g.setColour(juce::Colour(0xff6b788b));
+        g.setColour(juce::Colour(0xff8592a3));
         g.drawText("SOMBRE", static_cast<int>(pad.getX() + 4.0f), static_cast<int>(pad.getCentreY() - 6.0f), 54, 12, juce::Justification::centredLeft);
         g.drawText("BRILLANT", static_cast<int>(pad.getRight() - 58.0f), static_cast<int>(pad.getCentreY() - 6.0f), 54, 12, juce::Justification::centredRight);
         g.drawText("LONG", static_cast<int>(pad.getCentreX() - 26.0f), static_cast<int>(pad.getY() + 2.0f), 52, 11, juce::Justification::centred);
@@ -554,16 +584,16 @@ public:
         const float py = pad.getBottom() - posY * pad.getHeight();
 
         // Crosshair tracking lines
-        g.setColour(neonBlue.withAlpha(0.28f));
-        g.drawLine(pad.getX() + 1.0f, py, pad.getRight() - 1.0f, py, 0.9f);
-        g.drawLine(px, pad.getY() + 1.0f, px, pad.getBottom() - 1.0f, 0.9f);
+        g.setColour(accent.withAlpha(0.35f));
+        g.drawLine(pad.getX() + 1.0f, py, pad.getRight() - 1.0f, py, 1.0f);
+        g.drawLine(px, pad.getY() + 1.0f, px, pad.getBottom() - 1.0f, 1.0f);
 
-        // Glowing neon blue marker dot
-        g.setColour(neonBlue.withAlpha(0.26f));
-        g.fillEllipse(px - 10.0f, py - 10.0f, 20.0f, 20.0f);
-        g.setColour(neonBlue);
-        g.fillEllipse(px - 5.2f, py - 5.2f, 10.4f, 10.4f);
-        g.setColour(neonBright);
+        // Crisp high-precision reticle dot (zero diffuse bloom)
+        g.setColour(juce::Colour(0xff101318));
+        g.fillEllipse(px - 6.0f, py - 6.0f, 12.0f, 12.0f);
+        g.setColour(accent);
+        g.drawEllipse(px - 5.5f, py - 5.5f, 11.0f, 11.0f, 1.5f);
+        g.setColour(accentBright);
         g.fillEllipse(px - 2.4f, py - 2.4f, 4.8f, 4.8f);
     }
 
@@ -603,6 +633,8 @@ private:
     std::function<void()> resetCallback;
     float posX = 0.5f;
     float posY = 0.5f;
+    juce::Colour accentColour       { 0xff5cb8ff };
+    juce::Colour accentBrightColour { 0xffb3ddff };
 };
 
 class StarRatingBar : public juce::Component
@@ -622,6 +654,13 @@ public:
             rating = clamped;
             repaint();
         }
+    }
+
+    void setAccentColour(juce::Colour accent, juce::Colour bright)
+    {
+        accentColour = accent;
+        accentBrightColour = bright;
+        repaint();
     }
 
     int getRating() const noexcept { return rating; }
@@ -657,16 +696,16 @@ public:
             const bool filled = (i + 1) <= displayRating;
             if (filled)
             {
-                g.setColour(juce::Colour(0xff7ee8ff).withAlpha(0.32f));
-                g.strokePath(star, juce::PathStrokeType(3.0f));
-                g.setColour(juce::Colour(0xff7ee8ff));
+                g.setColour(accentColour);
                 g.fillPath(star);
+                g.setColour(accentBrightColour);
+                g.strokePath(star, juce::PathStrokeType(0.9f));
             }
             else
             {
-                g.setColour(juce::Colour(0xff141922));
+                g.setColour(juce::Colour(0xff161a21));
                 g.fillPath(star);
-                g.setColour(juce::Colour(0xff4c596d));
+                g.setColour(juce::Colour(0xff3a4556));
                 g.strokePath(star, juce::PathStrokeType(1.1f));
             }
         }
@@ -715,6 +754,8 @@ private:
     std::function<void(int)> clickCallback;
     int rating = 0;
     int hoverStar = 0;
+    juce::Colour accentColour       { 0xff5cb8ff };
+    juce::Colour accentBrightColour { 0xffb3ddff };
 };
 
 class ChassisRootComponent : public juce::Component
@@ -727,6 +768,109 @@ public:
         if (paintCallback)
             paintCallback(g);
     }
+};
+
+// Crisp 1.5px vector gear button pinned in the bottom-right corner above the overlay layer
+class SettingsGearButton : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit SettingsGearButton(std::function<void()> onClicked)
+        : clickCallback(std::move(onClicked))
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip("Ouvrir / fermer Modification audio (Echap)");
+    }
+
+    void setOpen(bool shouldBeOpen)
+    {
+        if (open != shouldBeOpen)
+        {
+            open = shouldBeOpen;
+            repaint();
+        }
+    }
+
+    void setAccentColour(juce::Colour accent, juce::Colour bright)
+    {
+        accentColour = accent;
+        accentBrightColour = bright;
+        repaint();
+    }
+
+    bool isOpen() const noexcept { return open; }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced(0.5f);
+        const juce::Colour accent       = accentColour;
+        const juce::Colour accentBright = accentBrightColour;
+        const juce::Colour openBg       = juce::Colour(0xff141921).interpolatedWith(accent, 0.20f);
+        const juce::Colour openHoverBg  = juce::Colour(0xff141921).interpolatedWith(accent, 0.30f);
+
+        const juce::Colour bg = open
+            ? (hovered ? openHoverBg : openBg)
+            : (hovered ? juce::Colour(0xff232a36) : juce::Colour(0xff1c212a));
+        g.setColour(juce::Colour(0x850a0c10));
+        g.fillRoundedRectangle(b.translated(0.0f, 1.5f), 2.0f);
+        g.setColour(bg);
+        g.fillRoundedRectangle(b, 2.0f);
+
+        g.setColour(juce::Colour(0x14dae8f5));
+        g.drawHorizontalLine(static_cast<int>(b.getY() + 1.0f), b.getX() + 2.0f, b.getRight() - 2.0f);
+        g.setColour(open ? accent : (hovered ? juce::Colour(0xff3a4556) : juce::Colour(0xff2b3340)));
+        g.drawRoundedRectangle(b, 2.0f, 1.0f);
+
+        const float cx = b.getCentreX();
+        const float cy = b.getCentreY() + (pressed ? 1.0f : 0.0f);
+        const juce::Colour iconCol = open ? accentBright : juce::Colour(0xffdce4ee);
+
+        // 8-tooth precision vector gear (1.5px stroke)
+        juce::Path gear;
+        const int teeth = 8;
+        const float innerR = 5.4f;
+        const float outerR = 7.7f;
+        for (int i = 0; i < teeth; ++i)
+        {
+            const float a = static_cast<float>(i) * (juce::MathConstants<float>::twoPi / static_cast<float>(teeth));
+            const float a0 = a - 0.16f;
+            const float a1 = a - 0.09f;
+            const float a2 = a + 0.09f;
+            const float a3 = a + 0.16f;
+            const auto pt = [cx, cy](float ang, float rad) {
+                return juce::Point<float>(cx + std::cos(ang) * rad, cy + std::sin(ang) * rad);
+            };
+            if (i == 0)
+                gear.startNewSubPath(pt(a0, innerR));
+            else
+                gear.lineTo(pt(a0, innerR));
+            gear.lineTo(pt(a1, outerR));
+            gear.lineTo(pt(a2, outerR));
+            gear.lineTo(pt(a3, innerR));
+        }
+        gear.closeSubPath();
+        g.setColour(iconCol);
+        g.strokePath(gear, juce::PathStrokeType(1.45f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
+        g.drawEllipse(cx - 2.6f, cy - 2.6f, 5.2f, 5.2f, 1.45f);
+    }
+
+    void mouseEnter(const juce::MouseEvent&) override { hovered = true; repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { hovered = false; pressed = false; repaint(); }
+    void mouseDown(const juce::MouseEvent&) override { pressed = true; repaint(); }
+    void mouseUp(const juce::MouseEvent& e) override
+    {
+        pressed = false;
+        repaint();
+        if (getLocalBounds().contains(e.getPosition()) && clickCallback)
+            clickCallback();
+    }
+
+private:
+    std::function<void()> clickCallback;
+    bool open = false;
+    bool hovered = false;
+    bool pressed = false;
+    juce::Colour accentColour       { 0xff5cb8ff };
+    juce::Colour accentBrightColour { 0xffb3ddff };
 };
 
 class OneShotForgeAudioProcessorEditor : public juce::AudioProcessorEditor,
@@ -747,6 +891,7 @@ private:
     void timerCallback() override;
 
     void updateSoundTypeDropdown();
+    void applyCategoryAccent(int catIdx);
     void updateDspControlLabels();
     void refreshPostTransformButtons();
     void applyDefaultDurationForSound(int soundType);
@@ -759,14 +904,18 @@ private:
     void chooseAndExportWav();
     void chooseAndExportMp3();
     void paintCanvas(juce::Graphics& g);
+    void paintModLayer(juce::Graphics& g);
+    void setModLayerVisible(bool visible);
     void layoutContent();
 
     static constexpr int kBaseWidth  = 1120;
-    static constexpr int kBaseHeight = 932;
+    static constexpr int kBaseHeight = 626;
 
     OneShotForgeAudioProcessor& audioProcessor;
     StudioLookAndFeel studioLookAndFeel;
     ChassisRootComponent contentRoot;
+    ChassisRootComponent modLayerRoot;
+    SettingsGearButton settingsToggleButton;
 
     // Top bar
     VerticalModeToggleButton uiModeToggle;
@@ -851,10 +1000,14 @@ private:
     bool updatingHistoryBox = false;
     bool updatingSoundTypeUi = false;
     bool simpleStyleMode = false;
+    bool modLayerVisible = false;
     KickDspParams xyBaseParams;
     uint64_t lastSyncedHistoryRevision = 0;
     uint64_t lastSyncedUndoRevision = 0;
     uint64_t randomPromptCounter = 1;
+    juce::Colour activeAccent       { 0xff5cb8ff };
+    juce::Colour activeAccentBright { 0xffb3ddff };
+    juce::Colour activeAccentDim    { 0xff2d6c99 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OneShotForgeAudioProcessorEditor)
 };

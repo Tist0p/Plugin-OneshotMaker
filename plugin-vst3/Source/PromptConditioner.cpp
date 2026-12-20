@@ -282,7 +282,7 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
                                                   int soundType)
 {
     KickDspParams p;
-    p.durationMs = juce::jlimit(150, 1200, durationMs);
+    p.durationMs = juce::jlimit(150, 3500, durationMs);
     p.lockedKeyIndex = juce::jlimit(0, static_cast<int>(kKeys.size()) - 1, lockedKeyIndex);
 
     // Profil de base par genre
@@ -457,6 +457,27 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
         p.subHarmonicBoost = 0.62; p.lowpassCutoffHz = 3600.0; p.punchBoostDb = 2.8;
         p.tailShape = TailShape::Round;
     }
+    else if (soundType == 15) // Riser (VFX)
+    {
+        p.startFreqHz = 310.0; p.endFreqHz = 55.0; p.pitchDecayMs = 72; bodyRatio = 0.92;
+        p.transientClickGain = 0.58; p.transientToneHz = 3800.0; p.driveAmount = 0.28;
+        p.subHarmonicBoost = 0.64; p.lowpassCutoffHz = 9200.0; p.punchBoostDb = 4.2;
+        p.tailShape = TailShape::Gated;
+    }
+    else if (soundType == 16) // Trompette
+    {
+        p.startFreqHz = 285.0; p.endFreqHz = 58.27; p.pitchDecayMs = 34; bodyRatio = 0.84;
+        p.transientClickGain = 0.52; p.transientToneHz = 2600.0; p.driveAmount = 0.22;
+        p.subHarmonicBoost = 0.48; p.lowpassCutoffHz = 6200.0; p.punchBoostDb = 3.8;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 17) // Noise / Texture (VFX)
+    {
+        p.startFreqHz = 180.0; p.endFreqHz = 49.0; p.pitchDecayMs = 56; bodyRatio = 0.90;
+        p.transientClickGain = 0.36; p.transientToneHz = 2400.0; p.driveAmount = 0.18;
+        p.subHarmonicBoost = 0.42; p.lowpassCutoffHz = 6400.0; p.punchBoostDb = 2.0;
+        p.tailShape = TailShape::Round;
+    }
 
     p.bodyDecayMs = static_cast<int>(p.durationMs * bodyRatio);
 
@@ -465,7 +486,7 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     const bool isCymbal = (soundType == 2 || soundType == 6);
     const bool isTom = (soundType == 7);
     const bool isBass = (soundType == 5);
-    const bool isTonalV2 = (soundType >= 8 && soundType <= 14);
+    const bool isTonalV2 = (soundType >= 8 && soundType <= 17);
     const std::string text = normalizeAsciiLower(prompt).toStdString();
     juce::StringArray cues;
 
@@ -764,6 +785,23 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
             p.subHarmonicBoost = juce::jmax(p.subHarmonicBoost, 0.64);
             cues.add("harmoniques cristallines");
         }
+        if (soundType == 15)
+        {
+            if (containsAny(text, { "whoosh", "jet", "vent", "wind", "air", "souffle" })) cues.add("riser:whoosh");
+            else if (containsAny(text, { "shepard", "siren", "sirene", "gliss", "octave", "unison" })) cues.add("riser:shepard");
+            else if (containsAny(text, { "braam", "cinema", "cuivre", "horn", "brass", "sub" })) cues.add("riser:braam");
+            else if (containsAny(text, { "alien", "scifi", "sci-fi", "laser", "fm", "warp", "espace" })) cues.add("riser:alien");
+            else if (containsAny(text, { "stutter", "chopper", "gate", "pulse", "rythm", "trance" })) cues.add("riser:stutter");
+            else if (containsAny(text, { "shimmer", "cymbal", "cymbale", "reverse", "invers", "metal" })) cues.add("riser:shimmer");
+        }
+        else if (soundType == 17)
+        {
+            if (containsAny(text, { "maj", "lumineu", "clair", "celeste", "crystal", "cristal" })) cues.add("tex:maj");
+            else if (containsAny(text, { "min", "sombre", "dark", "melancol", "nocturne" })) cues.add("tex:min");
+            else if (containsAny(text, { "drone", "profond", "deep", "sub", "nappe" })) cues.add("tex:drone");
+            else if (containsAny(text, { "sus", "ether", "space", "espace", "dream", "reve" })) cues.add("tex:sus");
+            if (containsAny(text, { "vinyle", "vinyl", "dust", "poussier", "pluie", "rain" })) cues.add("tex:crackle");
+        }
     }
 
     // Détection explicite d'une fréquence en Hz dans le prompt (ex: "48Hz")
@@ -792,7 +830,7 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     if (isCymbal)
         p.lowpassCutoffHz = juce::jmax(p.lowpassCutoffHz, 2600.0);
 
-    p.bodyDecayMs = juce::jlimit(90, juce::jmin(1150, static_cast<int>(p.durationMs * 0.92)), p.bodyDecayMs);
+    p.bodyDecayMs = juce::jlimit(90, juce::jmin(3200, static_cast<int>(p.durationMs * 0.92)), p.bodyDecayMs);
     p.pitchDecayMs = juce::jlimit(14, 160, p.pitchDecayMs);
 
     juce::String instrumentPrefix = "kick";
@@ -808,6 +846,9 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     else if (soundType == 12) instrumentPrefix = "piano";
     else if (soundType == 13) instrumentPrefix = "guitar";
     else if (soundType == 14) instrumentPrefix = "accordion";
+    else if (soundType == 15) instrumentPrefix = "riser";
+    else if (soundType == 16) instrumentPrefix = "trumpet";
+    else if (soundType == 17) instrumentPrefix = "noise_texture";
 
     juce::String slug = genre.toLowerCase().retainCharacters("abcdefghijklmnopqrstuvwxyz0123456789");
     if (slug.isEmpty()) slug = "studio";
@@ -960,7 +1001,10 @@ std::array<float, 128> PromptConditioner::encodeConditioningVector(
     else if (soundType == 11) vec[40] = 0.59f; // Violon (V.2)
     else if (soundType == 12) vec[40] = 0.72f; // Piano (V.2)
     else if (soundType == 13) vec[40] = 0.86f; // Guitare (V.2)
-    else if (soundType == 14) vec[40] = 1.00f; // Accordeon (V.2)
+    else if (soundType == 14) vec[40] = 0.78f; // Accordeon (V.2)
+    else if (soundType == 15) vec[40] = 0.86f; // Riser (VFX)
+    else if (soundType == 16) vec[40] = 0.93f; // Trompette (Vent)
+    else if (soundType == 17) vec[40] = 1.00f; // Noise / Texture (VFX)
 
     for (size_t i = 0; i < kExtendedKeywordGroups.size(); ++i)
     {
@@ -1116,6 +1160,44 @@ juce::String PromptConditioner::generateRandomPrompt(int soundType, uint64_t see
         const std::vector<const char*> bellow = { "attaque de soufflet nette", "mise en vibration souple", "jeu detache staccato", "pression reguliere" };
         const std::vector<const char*> tails = { "anches legerement desaccordees", "grain boise naturel", "souffle discret realiste", "tenue chaleureuse" };
         return pick(bases) + " " + pick(colors) + ", " + pick(bellow) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 15) // Riser (VFX)
+    {
+        const std::vector<const char*> bases = {
+            "Riser whoosh jet",
+            "Riser shepard sirene",
+            "Riser braam cinema",
+            "Riser alien sci-fi FM",
+            "Riser stutter chopper",
+            "Riser shimmer cymbale inversee"
+        };
+        const std::vector<const char*> colors = { "tendu et filtre", "brillant et nerveux", "sombre industriel", "aerien large", "agressif sature", "metallique profond" };
+        const std::vector<const char*> motion = { "montee de pitch exponentielle", "balayage resonant progressif", "acceleration rythmique trance", "modulation warp en spirale" };
+        const std::vector<const char*> tails = { "coupure nette avant le drop", "tension progressive longue", "fin gated seche", "impact imminent" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 16) // Trompette
+    {
+        const std::vector<const char*> bases = { "Trompette solo", "Trompette jazz", "Trompette cuivree", "Trompette fanfare" };
+        const std::vector<const char*> colors = { "brillante et puissante", "feutree avec sourdine", "chaude vintage", "incisive et lumineuse", "expressive cinema" };
+        const std::vector<const char*> atk = { "attaque franche de langue", "mise en levre douce", "accent staccato net", "souffle nerveux" };
+        const std::vector<const char*> tails = { "vibrato naturel en fin de note", "projection pavillon ouverte", "grain cuivre leger", "tenue noble" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(atk) + " et " + pick(tails) + ".";
+    }
+    if (soundType == 17) // Noise / Texture (VFX)
+    {
+        const std::vector<const char*> bases = {
+            "Nappe texture melodique majeure",
+            "Atmosphere mineure sombre",
+            "Drone profond analogique",
+            "Texture etheree sus2 spatiale",
+            "Lit sonore vinyle lumineux",
+            "Nappe cristalline pluie fine"
+        };
+        const std::vector<const char*> colors = { "chaleureuse en bande tape", "poussiereuse lo-fi", "aerienne filtree", "soyeuse harmonique", "organique cinema" };
+        const std::vector<const char*> motion = { "accord tenu et respiration lente", "harmoniques douces et craquements discrets", "mouvement lent de formant", "gonflement progressif homogene" };
+        const std::vector<const char*> tails = { "sustain long et ample", "fondu doux naturel", "plateau volumineux equilibre", "espace immersif" };
+        return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
     }
 
     // Kick (0)

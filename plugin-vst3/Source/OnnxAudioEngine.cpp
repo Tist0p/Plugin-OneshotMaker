@@ -407,7 +407,7 @@ void OnnxAudioEngine::synthesizePhysicalPercussion(int soundType, const KickDspP
     {
         synthesizePhysicalTom(params, out, variationSeed);
     }
-    else if (soundType >= 8 && soundType <= 14)
+    else if (soundType >= 8 && soundType <= 17)
     {
         synthesizePhysicalMelodicInstrument(soundType, params, out, variationSeed);
     }
@@ -894,7 +894,8 @@ void OnnxAudioEngine::synthesizePhysicalMelodicInstrument(int soundType,
                                                           std::vector<float>& out,
                                                           uint64_t variationSeed) const
 {
-    const double durationSec = juce::jlimit(0.15, 1.25, params.durationMs / 1000.0);
+    const bool isVfx = (soundType == 15 || soundType == 17);
+    const double durationSec = juce::jlimit(0.15, isVfx ? 3.6 : 1.25, params.durationMs / 1000.0);
     const size_t n = static_cast<size_t>(durationSec * kSampleRate);
     out.assign(n, 0.0f);
 
@@ -911,14 +912,14 @@ void OnnxAudioEngine::synthesizePhysicalMelodicInstrument(int soundType,
     const double pi = juce::MathConstants<double>::pi;
     const double twoPi = 2.0 * pi;
     const double rootSub = juce::jlimit(32.7, 65.41, params.endFreqHz);
-    double octScale = 8.0; // bell (8) & flute (9)
+    double octScale = 8.0; // bell (8), flute (9), noise_texture (17)
     if (soundType == 13)      octScale = 3.0; // guitar
-    else if (soundType == 12 || soundType == 14) octScale = 4.0; // piano & accordion
-    else if (soundType == 10) octScale = 5.0; // harp
+    else if (soundType == 12 || soundType == 14 || soundType == 15) octScale = 4.0; // piano, accordion, riser
+    else if (soundType == 10 || soundType == 16) octScale = 5.0; // harp, trumpet
     else if (soundType == 11) octScale = 6.0; // violin
 
     const double f0 = rootSub * octScale * (1.0 + 0.002 * vA);
-    const double bodySec = juce::jlimit(0.09, 1.18, params.bodyDecayMs / 1000.0);
+    const double bodySec = juce::jlimit(0.09, isVfx ? 3.2 : 1.18, params.bodyDecayMs / 1000.0);
     const double clickGain = juce::jlimit(0.0, 1.0, params.transientClickGain);
     const double harmLevel = juce::jlimit(0.0, 1.0, params.subHarmonicBoost);
     const double driveNorm = juce::jlimit(0.0, 1.0, params.driveAmount);
@@ -1204,6 +1205,252 @@ void OnnxAudioEngine::synthesizePhysicalMelodicInstrument(int soundType,
             out[i] = static_cast<float>((sum * 0.52 + keyThump + feltImpact + board) * atk);
         }
     }
+    else if (soundType == 15) // Riser (VFX): 6 distinct synthesis archetypes via prompt cue or variationSeed
+    {
+        const juce::String cues = params.notes.toLowerCase();
+        int archetype = static_cast<int>((variationSeed + static_cast<uint64_t>(std::abs(std::round(vA * 100.0)))) % 6);
+        if (cues.contains("riser:whoosh")) archetype = 0;
+        else if (cues.contains("riser:shepard")) archetype = 1;
+        else if (cues.contains("riser:braam")) archetype = 2;
+        else if (cues.contains("riser:alien")) archetype = 3;
+        else if (cues.contains("riser:stutter")) archetype = 4;
+        else if (cues.contains("riser:shimmer")) archetype = 5;
+
+        const double totalDur = juce::jmax(0.22, static_cast<double>(n) / kSampleRate);
+        const double curveExp = 1.25 + clickGain * 1.45 + static_cast<double>(archetype % 2) * 0.25;
+        const double startSweepHz = juce::jmax(58.0, f0 * (archetype == 2 ? 0.35 : (archetype == 3 ? 0.45 : 0.65)));
+        const double endSweepHz = juce::jmin(7600.0, juce::jmax(820.0, params.startFreqHz * (archetype == 2 ? 4.2 : 8.5) + harmLevel * 1900.0));
+
+        double p1 = 0.0, p2 = 0.0, p3 = 0.0, pMod = 0.0;
+        double bpX1 = 0.0, bpX2 = 0.0, bpY1 = 0.0, bpY2 = 0.0;
+        double bp2X1 = 0.0, bp2X2 = 0.0, bp2Y1 = 0.0, bp2Y2 = 0.0;
+        double lp = 0.0;
+        const std::array<double, 6> bellRatios = { 1.0, 1.414, 1.98, 2.57, 3.19, 4.13 };
+        std::array<double, 6> bellPhases {};
+
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double u = juce::jlimit(0.0, 1.0, t / totalDur);
+            const double shaped = std::pow(u, curveExp);
+            const double instHz = startSweepHz * std::pow(endSweepHz / startSweepHz, shaped);
+            const double wn = noise();
+            double sample = 0.0;
+
+            if (archetype == 0) // Jet / Air Whoosh
+            {
+                const double fc1 = juce::jmin(kSampleRate * 0.38, 180.0 * std::pow(48.0, shaped));
+                const double fc2 = juce::jmin(kSampleRate * 0.42, 420.0 * std::pow(24.0, shaped));
+                const double q1 = 2.6 + params.punchBoostDb * 0.48;
+                const double q2 = 4.2 + harmLevel * 3.0;
+                const double w1 = (twoPi * fc1) / kSampleRate;
+                const double a1 = std::sin(w1) / (2.0 * q1);
+                const double n1 = 1.0 + a1;
+                const double y1 = (a1 / n1) * wn - (a1 / n1) * bpX2 - ((-2.0 * std::cos(w1)) / n1) * bpY1 - ((1.0 - a1) / n1) * bpY2;
+                bpX2 = bpX1; bpX1 = wn; bpY2 = bpY1; bpY1 = y1;
+
+                const double w2 = (twoPi * fc2) / kSampleRate;
+                const double a2 = std::sin(w2) / (2.0 * q2);
+                const double n2 = 1.0 + a2;
+                const double y2 = (a2 / n2) * wn - (a2 / n2) * bp2X2 - ((-2.0 * std::cos(w2)) / n2) * bp2Y1 - ((1.0 - a2) / n2) * bp2Y2;
+                bp2X2 = bp2X1; bp2X1 = wn; bp2Y2 = bp2Y1; bp2Y1 = y2;
+
+                p1 += (twoPi * fc2 * 0.52) / kSampleRate;
+                sample = y1 * 0.72 + y2 * 0.42 + std::sin(p1) * 0.14 * shaped;
+            }
+            else if (archetype == 1) // Shepard / Detuned Saw Siren Glide
+            {
+                const double octPos = std::fmod(u * 2.4 + (vB * 0.5 + 0.5), 1.0);
+                const double baseShep = f0 * 0.5;
+                double shep = 0.0;
+                for (int k = 0; k < 3; ++k)
+                {
+                    const double pos = std::fmod(octPos + static_cast<double>(k) / 3.0, 1.0);
+                    const double hz = baseShep * std::pow(8.0, pos);
+                    shep += std::sin(twoPi * hz * t + static_cast<double>(k) * 0.9) * std::sin(pi * pos) * 0.45;
+                }
+                p1 += (twoPi * instHz) / kSampleRate;
+                p2 += (twoPi * instHz * 1.012) / kSampleRate;
+                const double saw1 = 2.0 * std::fmod(p1 / twoPi, 1.0) - 1.0;
+                const double saw2 = 2.0 * std::fmod(p2 / twoPi, 1.0) - 1.0;
+                lp += (0.04 + 0.34 * shaped) * ((saw1 + saw2) * 0.35 - lp);
+                sample = shep * 0.62 + lp * 0.52;
+            }
+            else if (archetype == 2) // Cinematic Sub / Braam Fifth Swell
+            {
+                const double lowHz = juce::jmax(42.0, f0 * (0.25 + 0.5 * shaped));
+                p1 += (twoPi * lowHz) / kSampleRate;
+                p2 += (twoPi * lowHz * 1.498) / kSampleRate;
+                p3 += (twoPi * lowHz * 2.006) / kSampleRate;
+                const double s1 = 2.0 * std::fmod(p1 / twoPi, 1.0) - 1.0;
+                const double s2 = 2.0 * std::fmod(p2 / twoPi, 1.0) - 1.0;
+                const double s3 = 2.0 * std::fmod(p3 / twoPi, 1.0) - 1.0;
+                const double raw = std::tanh((s1 * 0.55 + s2 * 0.42 + s3 * 0.34) * (1.2 + driveNorm * 1.8));
+                lp += (0.03 + 0.28 * shaped) * (raw - lp);
+                sample = lp * 0.85 + std::sin(p1) * 0.32;
+            }
+            else if (archetype == 3) // Sci-Fi FM / Alien Warp
+            {
+                const double chirpHz = startSweepHz * std::pow(juce::jmax(2.0, endSweepHz / startSweepHz), std::pow(u, 1.15));
+                const double ratio = 1.618 + (vB * 0.5 + 0.5) * 1.8;
+                pMod += (twoPi * chirpHz * ratio) / kSampleRate;
+                const double fmIndex = (0.4 + 4.8 * shaped) * (0.7 + clickGain * 0.6);
+                p1 += (twoPi * chirpHz) / kSampleRate;
+                sample = std::sin(p1 + std::sin(pMod) * fmIndex) * 0.72 + std::sin(p1 * 0.5) * 0.25 + wn * 0.08 * shaped;
+            }
+            else if (archetype == 4) // Rhythmic Stutter / Chopper Pulse
+            {
+                p1 += (twoPi * instHz * 0.5) / kSampleRate;
+                p2 += (twoPi * instHz * 0.749) / kSampleRate;
+                p3 += (twoPi * instHz * 1.004) / kSampleRate;
+                const double chord =
+                    (2.0 * std::fmod(p1 / twoPi, 1.0) - 1.0) * 0.34 +
+                    (2.0 * std::fmod(p2 / twoPi, 1.0) - 1.0) * 0.30 +
+                    (2.0 * std::fmod(p3 / twoPi, 1.0) - 1.0) * 0.30;
+                lp += (0.05 + 0.32 * shaped) * (chord - lp);
+                const double gateHz = 2.4 + 24.0 * std::pow(u, 1.55);
+                const double gatePhase = std::fmod(gateHz * t, 1.0);
+                const double gate = (gatePhase < 0.52) ? 1.0 : (0.08 + 0.28 * u);
+                sample = (lp * 0.8 + wn * 0.16 * shaped) * gate;
+            }
+            else // Shimmer / Reverse Cymbal Wash
+            {
+                double metal = 0.0;
+                const double baseM = juce::jmax(320.0, f0 * 1.45);
+                for (size_t b = 0; b < bellRatios.size(); ++b)
+                {
+                    const double hz = baseM * bellRatios[b] * (0.94 + 0.22 * shaped);
+                    bellPhases[b] += (twoPi * hz) / kSampleRate;
+                    metal += std::sin(bellPhases[b] + std::sin(bellPhases[b] * 2.1) * 0.45 * shaped);
+                }
+                metal /= static_cast<double>(bellRatios.size());
+                const double fc = juce::jmin(kSampleRate * 0.40, 1200.0 + 6800.0 * shaped);
+                const double w0 = (twoPi * fc) / kSampleRate;
+                const double alpha = std::sin(w0) / (2.0 * (1.2 + harmLevel * 1.5));
+                const double a0 = 1.0 + alpha;
+                const double air = (alpha / a0) * wn - (alpha / a0) * bpX2 - ((-2.0 * std::cos(w0)) / a0) * bpY1 - ((1.0 - alpha) / a0) * bpY2;
+                bpX2 = bpX1; bpX1 = wn; bpY2 = bpY1; bpY1 = air;
+                sample = metal * 0.52 + air * 0.62;
+            }
+
+            const double amp = std::pow(u, 1.15);
+            const double cutStart = (params.tailShape == TailShape::Gated) ? 0.945 : 0.965;
+            const double tailCut = (u > cutStart) ? juce::jmax(0.0, (1.0 - u) / (1.0 - cutStart)) : 1.0;
+            out[i] = static_cast<float>(sample * amp * tailCut);
+        }
+    }
+    else if (soundType == 16) // Trompette: brass lip-reed harmonic spectrum + dynamic flare filter + bell formant
+    {
+        double phase = 0.0, lp1 = 0.0, lp2 = 0.0, bellFmt = 0.0, breathLp = 0.0;
+        const double vibHz = 5.1 + 0.65 * vA;
+        const double startLipHz = f0 * (0.985 - 0.015 * juce::jmax(0.0, vB));
+        const double glideSec = juce::jlimit(0.012, 0.045, params.pitchDecayMs / 1000.0);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double glide = 1.0 + (startLipHz / f0 - 1.0) * std::exp(-t / glideSec);
+            const double vibEnv = (t > vibratoDelaySec) ? juce::jmin(1.0, (t - vibratoDelaySec) / 0.24) : 0.0;
+            const double vib = 1.0 + vibEnv * (0.0042 + harmLevel * 0.0045) * std::sin(twoPi * vibHz * t);
+            phase += (twoPi * f0 * glide * vib) / kSampleRate;
+
+            const double brightness = 0.35 + 0.55 * (1.0 - std::exp(-t / 0.065)) * std::exp(-t / juce::jmax(0.28, bodySec * 1.15));
+            const double cutoffH = 2.5 + brightness * (5.5 + clickGain * 3.5);
+            double brass = 0.0;
+            for (int h = 1; h <= 12; ++h)
+            {
+                const double hd = static_cast<double>(h);
+                brass += (std::sin(phase * hd + hd * 0.14) / std::pow(hd, 0.72)) * std::exp(-juce::jmax(0.0, hd - 1.0) / cutoffH);
+            }
+            const double flared = std::tanh(brass * (0.95 + driveNorm * 0.85)) * 0.72;
+            breathLp = breathLp * 0.72 + noise() * 0.28;
+            const double chiff = (t < 0.024) ? clickGain * 0.28 * std::exp(-t / 0.0075) * breathLp : 0.0;
+
+            const double alpha = juce::jmin(0.42, 0.08 + brightness * 0.24 + clickGain * 0.08);
+            lp1 += alpha * (flared + chiff - lp1);
+            lp2 += alpha * (lp1 - lp2);
+            bellFmt += 0.14 * (lp1 - bellFmt);
+            const double voiced = 0.54 * lp2 + 0.46 * (lp1 - bellFmt * 0.65);
+
+            const double atk = (t < 0.022) ? (0.5 - 0.5 * std::cos((pi * t) / 0.022)) : 1.0;
+            const double env = (params.tailShape == TailShape::Gated) ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.32);
+            out[i] = static_cast<float>(voiced * atk * env);
+        }
+    }
+    else if (soundType == 17) // Noise / Texture (VFX): melodic sustained chordal pad + high RMS plateau (2x-3x longer) + pink/vinyl air grain
+    {
+        const juce::String cues = params.notes.toLowerCase();
+        int palette = static_cast<int>((variationSeed + static_cast<uint64_t>(std::abs(std::round(vB * 100.0)))) % 4);
+        if (cues.contains("tex:maj")) palette = 0;
+        else if (cues.contains("tex:min")) palette = 1;
+        else if (cues.contains("tex:drone")) palette = 2;
+        else if (cues.contains("tex:sus")) palette = 3;
+
+        std::array<double, 5> chordRatios = { 0.5, 1.0, 1.122, 1.498, 2.245 };
+        if (palette == 0)      chordRatios = { 0.5, 1.0, 1.26, 1.498, 1.888 };
+        else if (palette == 1) chordRatios = { 0.5, 1.0, 1.189, 1.498, 1.782 };
+        else if (palette == 2) chordRatios = { 0.5, 1.0, 1.498, 2.0, 2.996 };
+
+        std::array<double, 5> vPhases {};
+        std::array<double, 5> vPhasesDet {};
+        const double totalDur = juce::jmax(0.24, static_cast<double>(n) / kSampleRate);
+        const double baseHz = juce::jlimit(110.0, 440.0, f0 * 0.5);
+        const double centerBase = juce::jlimit(320.0, 6800.0, params.transientToneHz * (0.55 + harmLevel * 0.5));
+        const double modRate = 0.28 + (params.pitchDecayMs / 160.0) * 1.15;
+        const double attackSec = juce::jmin(0.16, totalDur * 0.1);
+        const double releaseStart = (params.tailShape == TailShape::Tight) ? 0.62
+                                  : (params.tailShape == TailShape::Gated) ? 0.88 : 0.84;
+        const double crackleProb = cues.contains("tex:crackle")
+            ? (0.0012 + clickGain * 0.0028)
+            : (0.00025 + clickGain * 0.0012);
+
+        double pink0 = 0.0, pink1 = 0.0, pink2 = 0.0, lp = 0.0;
+        double bpX1 = 0.0, bpX2 = 0.0, bpY1 = 0.0, bpY2 = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / kSampleRate;
+            const double u = juce::jlimit(0.0, 1.0, t / totalDur);
+            const double wn = noise();
+
+            double melodicPad = 0.0;
+            for (size_t k = 0; k < chordRatios.size(); ++k)
+            {
+                const double kd = static_cast<double>(k);
+                const double drift = 1.0 + 0.0028 * std::sin(twoPi * (0.18 + kd * 0.09) * t + kd * 1.3 + vA);
+                const double hz = baseHz * chordRatios[k] * drift;
+                const double det = 1.003 + 0.0025 * ((k % 2 == 0) ? 1.0 : -1.0) + harmLevel * 0.003;
+                vPhases[k] += (twoPi * hz) / kSampleRate;
+                vPhasesDet[k] += (twoPi * hz * det) / kSampleRate;
+                const double vw = 0.55 * std::sin(vPhases[k]) + 0.28 * std::sin(vPhasesDet[k]) + 0.17 * std::sin(vPhases[k] * 2.0);
+                const double breath = 0.72 + 0.28 * std::sin(twoPi * (0.22 + kd * 0.11) * t + kd * 2.1 + vB);
+                const double weight = (k == 0) ? 0.85 : (k <= 2 ? 1.0 : 0.7);
+                melodicPad += vw * breath * weight;
+            }
+            melodicPad /= static_cast<double>(chordRatios.size());
+
+            pink0 = 0.997 * pink0 + wn * 0.029;
+            pink1 = 0.985 * pink1 + wn * 0.032;
+            pink2 = 0.950 * pink2 + wn * 0.048;
+            const double pink = (pink0 + pink1 + pink2 + wn * 0.08) * 0.62;
+            const double crackle = (std::abs(noise()) > 1.0 - crackleProb) ? noise() * (0.28 + clickGain * 0.35) : 0.0;
+
+            const double mod = std::sin(twoPi * modRate * t + vA * pi) * 0.5 + 0.5;
+            const double fc = juce::jlimit(220.0, kSampleRate * 0.36, centerBase * (0.58 + 0.82 * mod));
+            const double q = 0.9 + harmLevel * 2.4;
+            const double w0 = (twoPi * fc) / kSampleRate;
+            const double alpha = std::sin(w0) / (2.0 * q);
+            const double a0 = 1.0 + alpha;
+            const double bp = (alpha / a0) * pink - (alpha / a0) * bpX2 - ((-2.0 * std::cos(w0)) / a0) * bpY1 - ((1.0 - alpha) / a0) * bpY2;
+            bpX2 = bpX1; bpX1 = pink; bpY2 = bpY1; bpY1 = bp;
+            lp += (0.06 + 0.18 * (1.0 - driveNorm * 0.35)) * (pink - lp);
+
+            const double airBed = bp * 0.58 + lp * 0.30 + crackle * 0.45;
+            const double mixed = melodicPad * 0.92 + airBed * (0.34 + clickGain * 0.24);
+            const double atk = (t < attackSec) ? (0.5 - 0.5 * std::cos((pi * t) / attackSec)) : 1.0;
+            const double rel = (u > releaseStart) ? std::cos(((u - releaseStart) / juce::jmax(0.01, 1.0 - releaseStart)) * (pi * 0.5)) : 1.0;
+            const double swell = 0.90 + 0.10 * std::sin(twoPi * (0.35 + vA * 0.1) * t);
+            out[i] = static_cast<float>(mixed * atk * juce::jmax(0.0, rel) * swell);
+        }
+    }
     else // Accordion (14): zero background hiss! Warm asymmetrical free-reeds + grille formant + valve puff
     {
         const double detuneAmt = 0.0052 + harmLevel * 0.0068;
@@ -1244,7 +1491,7 @@ void OnnxAudioEngine::synthesizePhysicalMelodicInstrument(int soundType,
 
     // Shared post-coloration: body EQ, subtle saturation, DC HPF, master LPF
     juce::IIRFilter bodyEq, dcHpf, masterLpf;
-    const double bodyHz = juce::jlimit(120.0, 2400.0, f0 * ((soundType == 11 || soundType == 14) ? 1.8 : 1.3));
+    const double bodyHz = juce::jlimit(120.0, 2400.0, f0 * ((soundType == 11 || soundType == 14 || soundType == 16) ? 1.8 : 1.3));
     bodyEq.setCoefficients(juce::IIRCoefficients::makePeakFilter(
         kSampleRate, bodyHz, 1.0,
         juce::Decibels::decibelsToGain(static_cast<float>(params.punchBoostDb * 0.55))));
@@ -1603,6 +1850,9 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
             case 12: statusMsg = "Synthèse DSP locale Piano"; break;
             case 13: statusMsg = "Synthèse DSP locale Guitare"; break;
             case 14: statusMsg = "Synthèse DSP locale Accordeon"; break;
+            case 15: statusMsg = "Synthèse DSP locale Riser (VFX)"; break;
+            case 16: statusMsg = "Synthèse DSP locale Trompette"; break;
+            case 17: statusMsg = "Synthèse DSP locale Noise / Texture (VFX)"; break;
             default: statusMsg = "Synthèse DSP locale Kick"; break;
         }
         if (rejectedCollapsedOnnx)

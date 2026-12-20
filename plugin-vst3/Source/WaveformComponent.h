@@ -11,6 +11,7 @@ public:
 
     void setWaveformData(std::vector<float> bins, int durationMs, float peakDb, float rmsDb);
     void setPlayhead(bool playing, float progress);
+    void setAccentColour(juce::Colour accent);
     void setOnClickAudition(std::function<void()> cb);
 
     void paint(juce::Graphics& g) override;
@@ -18,6 +19,7 @@ public:
 
 private:
     std::vector<float> waveformBins;
+    juce::Colour accentColour { 0xff5cb8ff };
     int currentDurationMs = 360;
     float currentPeakDb = -0.4f;
     float currentRmsDb = -9.5f;

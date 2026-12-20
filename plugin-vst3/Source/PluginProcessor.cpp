@@ -76,7 +76,18 @@ bool lookupLoopStep(int soundType, int step, float& outGain, int& outSemitones) 
         case 13: ptr = kArp;     count = sizeof(kArp) / sizeof(kArp[0]); break;
         case 9:
         case 11:
-        case 14: ptr = kMelody;  count = sizeof(kMelody) / sizeof(kMelody[0]); break;
+        case 14:
+        case 16: ptr = kMelody;  count = sizeof(kMelody) / sizeof(kMelody[0]); break;
+        case 15:
+        {
+            static constexpr LoopStepEntry kRiser[] = { { 0, 0.90f, 0 } };
+            ptr = kRiser; count = 1; break;
+        }
+        case 17:
+        {
+            static constexpr LoopStepEntry kTexture[] = { { 0, 0.84f, 0 }, { 8, 0.78f, 0 } };
+            ptr = kTexture; count = 2; break;
+        }
         default: break;
     }
 
@@ -109,13 +120,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneShotForgeAudioProcessor::
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         "soundType", "Type de son",
         juce::StringArray { "Kick", "Snare", "Hi-Hat", "Synth", "Vocal", "Bass", "OpenHat", "Tom",
-                            "Bell", "Flute traversiere", "Harpe", "Violon", "Piano", "Guitare", "Accordeon", "VFX" }, 0));
+                            "Bell", "Flute traversiere", "Harpe", "Violon", "Piano", "Guitare", "Accordeon",
+                            "Riser", "Trompette", "Noise / Texture" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         "genreIndex", "Genre", 0, static_cast<int>(PromptConditioner::getGenres().size()) - 1, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         "lockedKeyIndex", "Tonalite Sub", 0, static_cast<int>(PromptConditioner::getMusicalKeys().size()) - 1, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
-        "durationMs", "Duree One-Shot", 150, 1200, 360));
+        "durationMs", "Duree One-Shot", 150, 3500, 360));
 
     params.push_back(std::make_unique<juce::AudioParameterBool>(
         "loopEnabled", "Boucle 4 Temps", false));
@@ -129,7 +141,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneShotForgeAudioProcessor::
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         "pitchDecayMs", "Pitch Decay", 14, 160, 36));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
-        "bodyDecayMs", "Body Decay", 90, 1150, 252));
+        "bodyDecayMs", "Body Decay", 90, 3200, 252));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
         "transientClickGain", "Click Transitoire", juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 0.42f));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -272,7 +284,7 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     const int channels = juce::jmin(buffer.getNumChannels(), localBuf->getNumChannels());
     const double baseStep = 44100.0 / currentSampleRate;
     const int midiNote = lastMidiNote.load();
-    const bool isPitchTracked = (st == 5 || (st >= 8 && st <= 14));
+    const bool isPitchTracked = (st == 5 || (st >= 8 && st <= 14) || st == 16);
     const int keyIdx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
     const int refNote = (st == 5) ? ((keyIdx > 0) ? (23 + keyIdx) : 36)
                                   : ((keyIdx > 0) ? (47 + keyIdx) : 60);
@@ -1046,11 +1058,11 @@ void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p, i
         int catIdx = 0; // Drums
         if (soundTypeOverride == 5)                                                       catIdx = 1; // Basse
         else if (soundTypeOverride == 10 || soundTypeOverride == 11 || soundTypeOverride == 13) catIdx = 2; // Cordes
-        else if (soundTypeOverride == 9 || soundTypeOverride == 14)                       catIdx = 3; // Vent
+        else if (soundTypeOverride == 9 || soundTypeOverride == 14 || soundTypeOverride == 16) catIdx = 3; // Vent
         else if (soundTypeOverride == 8 || soundTypeOverride == 12)                       catIdx = 4; // Claviers
         else if (soundTypeOverride == 3)                                                  catIdx = 5; // Synth (V.3)
         else if (soundTypeOverride == 4)                                                  catIdx = 6; // Vocals (V.3)
-        else if (soundTypeOverride == 15)                                                 catIdx = 7; // VFX (V.3)
+        else if (soundTypeOverride == 15 || soundTypeOverride == 17)                      catIdx = 7; // VFX
         setParam("category", static_cast<float>(catIdx));
         setParam("soundType", static_cast<float>(soundTypeOverride));
     }

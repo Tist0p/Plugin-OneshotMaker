@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, Check, Download, GripVertical, Loader2, Play, Repeat, Shuffle, Square, Star, Wand2 } from "lucide-react";
+import { ArrowLeftRight, Check, Download, GripVertical, Loader2, Play, Repeat, Settings, Shuffle, Square, Star, Wand2 } from "lucide-react";
 import { blobToBase64, encodeMp3Blob, encodeWavBlob, triggerDownload } from "./audio/exporters";
 import {
   applyPostBufferTransform,
@@ -11,15 +11,16 @@ import { generateLocalKickParams, generateRandomPrompt, MUSICAL_KEYS } from "./a
 import { ParameterRack } from "./components/ParameterRack";
 import { SampleHistoryRack } from "./components/SampleHistoryRack";
 import { WaveformDisplay } from "./components/WaveformDisplay";
-import type {
-  GeneratedSample,
-  KickDspParams,
-  LockableParamKey,
-  LockedParams,
-  NormTargetDb,
-  OutputChannelMode,
-  PluginCategory,
-  SoundType,
+import {
+  CATEGORY_ACCENTS,
+  type GeneratedSample,
+  type KickDspParams,
+  type LockableParamKey,
+  type LockedParams,
+  type NormTargetDb,
+  type OutputChannelMode,
+  type PluginCategory,
+  type SoundType,
 } from "./types/plugin";
 
 const STORAGE_KEY = "oneshot_forge_samples_v0";
@@ -47,7 +48,7 @@ const CATEGORY_TABS: { id: PluginCategory; label: string; isV3?: boolean }[] = [
   { id: "keys", label: "Claviers" },
   { id: "synth", label: "Synth", isV3: true },
   { id: "vocals", label: "Vocals", isV3: true },
-  { id: "vfx", label: "VFX", isV3: true },
+  { id: "vfx", label: "VFX" },
 ];
 
 const CATEGORY_OPTIONS: Record<PluginCategory, { value: SoundType; label: string; available: boolean }[]> = {
@@ -67,6 +68,7 @@ const CATEGORY_OPTIONS: Record<PluginCategory, { value: SoundType; label: string
   wind: [
     { value: "flute", label: "Flûte traversière", available: true },
     { value: "accordion", label: "Accordéon", available: true },
+    { value: "trumpet", label: "Trompette", available: true },
   ],
   keys: [
     { value: "piano", label: "Piano", available: true },
@@ -74,7 +76,10 @@ const CATEGORY_OPTIONS: Record<PluginCategory, { value: SoundType; label: string
   ],
   synth: [{ value: "synth", label: "Synth (V.3)", available: false }],
   vocals: [{ value: "vocal", label: "Vocal (V.3)", available: false }],
-  vfx: [{ value: "vfx", label: "VFX (V.3)", available: false }],
+  vfx: [
+    { value: "riser", label: "Riser", available: true },
+    { value: "noise_texture", label: "Noise / Texture", available: true },
+  ],
 };
 
 const DEFAULT_INITIAL_PROMPT =
@@ -116,9 +121,11 @@ const DEFAULT_DURATION_BY_SOUND: Record<SoundType, number> = {
   piano: 650,
   guitar: 460,
   accordion: 680,
+  trumpet: 620,
+  riser: 1800,
+  noise_texture: 2400,
   synth: 460,
   vocal: 540,
-  vfx: 640,
 };
 
 interface LoopStep {
@@ -203,13 +210,35 @@ function getContextualLoopConfig(soundType: SoundType): { label: string; steps: 
     case "violin":
     case "flute":
     case "accordion":
+    case "trumpet":
       return {
-        label: `Mélodie ${soundType === "flute" ? "Flûte" : soundType === "violin" ? "Violon" : "Accordéon"}`,
+        label: `Mélodie ${
+          soundType === "flute"
+            ? "Flûte"
+            : soundType === "violin"
+            ? "Violon"
+            : soundType === "trumpet"
+            ? "Trompette"
+            : "Accordéon"
+        }`,
         steps: [
           { step: 0, gain: 0.9, semitones: 0 },
           { step: 4, gain: 0.84, semitones: 3 },
           { step: 8, gain: 0.88, semitones: 7 },
           { step: 12, gain: 0.82, semitones: 5 },
+        ],
+      };
+    case "riser":
+      return {
+        label: "Build-up Riser",
+        steps: [{ step: 0, gain: 0.9, semitones: 0 }],
+      };
+    case "noise_texture":
+      return {
+        label: "Nappe Texture",
+        steps: [
+          { step: 0, gain: 0.84, semitones: 0 },
+          { step: 8, gain: 0.78, semitones: 0 },
         ],
       };
     default:
@@ -312,8 +341,10 @@ export default function App() {
   const loopStepRef = useRef<number>(0);
   const cachedWavUrlRef = useRef<string | null>(null);
 
+  const [showModLayer, setShowModLayer] = useState<boolean>(false);
+
   const isKickMode = soundType === "kick";
-  const canGenerate = soundType !== "synth" && soundType !== "vocal" && soundType !== "vfx";
+  const canGenerate = soundType !== "synth" && soundType !== "vocal";
   const loopConfig = useMemo(() => getContextualLoopConfig(soundType), [soundType]);
 
   useEffect(() => {
@@ -356,9 +387,10 @@ export default function App() {
       soundType === "kick"
         ? renderKickOneShot(params, renderSeed)
         : renderPercussionOneShot(
-            soundType as Exclude<SoundType, "kick" | "synth" | "vocal" | "vfx">,
+            soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
             params,
-            renderSeed
+            renderSeed,
+            prompt
           );
 
     renderPromise
@@ -551,9 +583,14 @@ export default function App() {
     });
   }, [params, reverseEnabled, normTargetDb, channelMode]);
 
-  // Global Ctrl+Z / Ctrl+Y shortcuts (disabled while typing inside prompt input)
+  // Global Ctrl+Z / Ctrl+Y / Escape shortcuts (disabled while typing inside prompt input)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && showModLayer) {
+        e.preventDefault();
+        setShowModLayer(false);
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable)) {
         return;
@@ -570,7 +607,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [handleUndo, handleRedo, showModLayer]);
 
   const handleToggleLock = useCallback((key: LockableParamKey) => {
     setLockedParams((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -659,7 +696,7 @@ export default function App() {
     const defaultDur = DEFAULT_DURATION_BY_SOUND[nextSound] ?? 420;
     setDurationMs(defaultDur);
     setXyPos({ x: 0.5, y: 0.5 });
-    if (nextSound !== "synth" && nextSound !== "vocal" && nextSound !== "vfx") {
+    if (nextSound !== "synth" && nextSound !== "vocal") {
       const autoParams = generateLocalKickParams({
         prompt,
         genre,
@@ -746,9 +783,10 @@ export default function App() {
       const rendered = isKickMode
         ? await renderKickOneShot(generatedParams, nextSeed)
         : await renderPercussionOneShot(
-            soundType as Exclude<SoundType, "kick" | "synth" | "vocal" | "vfx">,
+            soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
             generatedParams,
-            nextSeed
+            nextSeed,
+            prompt
           );
       const post = applyPostBufferTransform(
         rendered.audioBuffer,
@@ -845,11 +883,13 @@ export default function App() {
   const handlePlaySample = async (sample: GeneratedSample) => {
     handleLoadSample(sample);
     const rendered =
-      sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal" || sample.soundType === "vfx"
+      sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal"
         ? await renderKickOneShot(sample.params)
         : await renderPercussionOneShot(
-            sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal" | "vfx">,
-            sample.params
+            sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+            sample.params,
+            0,
+            sample.prompt
           );
     const post = applyPostBufferTransform(
       rendered.audioBuffer,
@@ -895,11 +935,13 @@ export default function App() {
 
     try {
       const rendered =
-        sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal" || sample.soundType === "vfx"
+        sample.soundType === "kick" || sample.soundType === "synth" || sample.soundType === "vocal"
           ? await renderKickOneShot(effectiveParams)
           : await renderPercussionOneShot(
-              sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal" | "vfx">,
-              effectiveParams
+              sample.soundType as Exclude<SoundType, "kick" | "synth" | "vocal">,
+              effectiveParams,
+              0,
+              sample.prompt
             );
 
       const wavBlob = encodeWavBlob(rendered.audioBuffer);
@@ -980,6 +1022,9 @@ export default function App() {
       piano: 12,
       guitar: 13,
       accordion: 14,
+      riser: 15,
+      trumpet: 16,
+      noise_texture: 17,
     };
 
     const lines = rated.map((s) =>
@@ -1031,41 +1076,44 @@ export default function App() {
   }, [params, aiBaseParams]);
 
   const currentDropdownOptions = CATEGORY_OPTIONS[category] ?? CATEGORY_OPTIONS.drums;
+  const activeAccent = CATEGORY_ACCENTS[category] ?? CATEGORY_ACCENTS.drums;
+  const rootAccentStyle = {
+    "--hw-accent": activeAccent.accent,
+    "--hw-accent-bright": activeAccent.bright,
+    "--hw-accent-dim": activeAccent.dim,
+  } as React.CSSProperties;
 
   return (
-    <div className="min-h-screen text-[#E2E9F2] flex flex-col">
-      {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
-      <header className="border-b border-[#252d39] bg-[#0e1116]/95 backdrop-blur-sm">
-        <div className="max-w-6xl mx-auto px-6 py-3.5 flex items-center justify-between gap-8">
+    <div className="min-h-screen text-[#DCE4EE] flex flex-col" style={rootAccentStyle}>
+      {/* Top Bar */}
+      <header className="border-b border-[#2B3340] bg-[#161A21]">
+        <div className="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between gap-8">
           <a
             href="#plugin-studio"
-            className="font-display text-lg font-bold tracking-tight text-[#E2E9F2] flex items-center gap-2.5 whitespace-nowrap shrink-0"
+            className="font-display text-lg font-semibold tracking-[-0.03em] text-[#DCE4EE] flex items-center gap-2.5 whitespace-nowrap shrink-0"
           >
             <span
-              className="w-2.5 h-2.5 rounded-full bg-[#B8F5FF]"
-              style={{ boxShadow: "0 0 10px #7EE8FF" }}
+              className="w-2 h-2 rounded-[1px]"
+              style={{ backgroundColor: "var(--hw-accent)" }}
               aria-hidden="true"
             />
             <span>OneShot Forge</span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#7F8C9F]">
-            <a
-              href="#plugin-studio"
-              className="hover:text-[#7EE8FF] transition-colors whitespace-nowrap shrink-0"
-            >
+          <nav className="hidden md:flex items-center gap-6 text-xs font-mono uppercase tracking-[0.08em] text-[#8592A3]">
+            <a href="#plugin-studio" className="hover:text-[var(--hw-accent)] transition-colors whitespace-nowrap shrink-0">
               Générateur
             </a>
-            <a
-              href="#dsp-rack"
-              className="hover:text-[#7EE8FF] transition-colors whitespace-nowrap shrink-0"
+            <button
+              type="button"
+              onClick={() => setShowModLayer((v) => !v)}
+              className={`hover:text-[var(--hw-accent)] transition-colors whitespace-nowrap shrink-0 cursor-pointer uppercase tracking-[0.08em] ${
+                showModLayer ? "text-[var(--hw-accent)]" : ""
+              }`}
             >
-              Synthèse DSP
-            </a>
-            <a
-              href="#sample-rack"
-              className="hover:text-[#7EE8FF] transition-colors whitespace-nowrap shrink-0"
-            >
+              Modification audio
+            </button>
+            <a href="#sample-rack" className="hover:text-[var(--hw-accent)] transition-colors whitespace-nowrap shrink-0">
               Rack Samples
             </a>
           </nav>
@@ -1075,33 +1123,30 @@ export default function App() {
               type="button"
               onClick={handleExportMp3}
               disabled={!audioBuffer}
-              className="hw-btn-3d hw-btn-3d-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
+              className="hw-btn-3d hw-btn-3d-primary px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <Download className="w-3.5 h-3.5 hw-led-icon" />
+              <Download className="w-3.5 h-3.5 hw-led-icon" strokeWidth={1.5} />
               <span>Exporter MP3</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main id="plugin-studio" className="flex-1 max-w-6xl w-full mx-auto px-6 py-8 space-y-8">
-        {/* Main Hardware Rack Chassis */}
+      <main id="plugin-studio" className="flex-1 max-w-6xl w-full mx-auto px-6 py-6 space-y-6">
+        {/* Compact Main Hardware Rack Chassis */}
         <section
           aria-label="Interface du Plugin VST One-Shot"
-          className="hw-chassis overflow-hidden"
+          className="hw-chassis overflow-hidden relative"
         >
           {/* Corner hardware mounting screws */}
-          <span className="hw-screw absolute top-2.5 left-2.5 z-10" aria-hidden="true" />
-          <span className="hw-screw absolute top-2.5 right-2.5 z-10" aria-hidden="true" />
-          <span className="hw-screw absolute bottom-2.5 left-2.5 z-10" aria-hidden="true" />
-          <span className="hw-screw absolute bottom-2.5 right-2.5 z-10" aria-hidden="true" />
+          <span className="hw-screw absolute top-2 left-2 z-20" aria-hidden="true" />
+          <span className="hw-screw absolute top-2 right-2 z-20" aria-hidden="true" />
+          <span className="hw-screw absolute bottom-2 left-2 z-20" aria-hidden="true" />
+          <span className="hw-screw absolute bottom-2 right-2 z-20" aria-hidden="true" />
 
-          {/* Plugin Top Control Bar (2 clean rows):
-              Row 1: Fixed-width recessed analog slide switch (Pro/Style — ZERO shift!) + 7 category tabs
-              Row 2: Son | Genre | Tonalité Sub | Horizontal physical fader Durée with editable readout */}
-          <div className="hw-header-plate px-7 py-4 flex flex-col gap-3 relative">
-            <div className="flex items-center gap-4 min-w-0">
-              {/* Fixed-width heavy-duty analog vertical slide switch */}
+          {/* Plugin Top Control Bar */}
+          <div className="hw-header-plate px-6 py-3 flex flex-col gap-2.5 relative">
+            <div className="flex items-center gap-3.5 min-w-0">
               <button
                 type="button"
                 role="switch"
@@ -1109,7 +1154,7 @@ export default function App() {
                 aria-label={simpleStyleMode ? "Passer en mode technique Pro" : "Passer en mode Style de jeu"}
                 title={simpleStyleMode ? "Revenir aux termes techniques (Pro)" : "Afficher les contrôles Style de Jeu contextuels"}
                 onClick={() => setSimpleStyleMode((prev) => !prev)}
-                className="w-[50px] flex flex-col items-center justify-center gap-1 cursor-pointer shrink-0 select-none focus-visible:outline-2 focus-visible:outline-[#7EE8FF] focus-visible:outline-offset-2 rounded-[2px]"
+                className="w-[50px] flex flex-col items-center justify-center gap-1 cursor-pointer shrink-0 select-none rounded-[2px]"
               >
                 <span className="hw-slide-switch">
                   <span
@@ -1118,13 +1163,12 @@ export default function App() {
                     }`}
                   />
                 </span>
-                <span className="w-[50px] h-[14px] flex items-center justify-center gap-1 bg-[#07090d] border border-[#2a313c] rounded-[1px] text-[9px] font-mono font-bold tracking-[0.06em] text-[#7EE8FF]">
+                <span className="w-[50px] h-[14px] flex items-center justify-center gap-1 bg-[#0E1116] border border-[#2B3340] rounded-[2px] text-[9px] font-mono font-semibold tracking-[0.06em]" style={{ color: "var(--hw-accent)" }}>
                   <span
                     className="w-1.5 h-1.5 rounded-[1px] shrink-0"
                     style={{
-                      backgroundColor: simpleStyleMode ? "#B8F5FF" : "#161d26",
-                      border: "1px solid rgba(126,232,255,0.45)",
-                      boxShadow: simpleStyleMode ? "0 0 5px #7EE8FF" : "none",
+                      backgroundColor: simpleStyleMode ? "var(--hw-accent-bright)" : "#181E27",
+                      border: "1px solid var(--hw-accent)",
                     }}
                     aria-hidden="true"
                   />
@@ -1132,14 +1176,14 @@ export default function App() {
                 </span>
               </button>
 
-              {/* Category Family Tabs (Drums, Basse, Cordes, Vent, Claviers, Synth, Vocals) */}
               <div
                 role="tablist"
                 aria-label="Catégorie d'instrument"
-                className="hw-subpanel flex-1 flex flex-wrap items-center gap-1.5 p-1.5"
+                className="hw-subpanel flex-1 flex flex-wrap items-center gap-1 p-1"
               >
                 {CATEGORY_TABS.map((tab) => {
                   const active = category === tab.id;
+                  const tabAccent = CATEGORY_ACCENTS[tab.id];
                   return (
                     <button
                       key={tab.id}
@@ -1147,14 +1191,29 @@ export default function App() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => handleCategorySwitch(tab.id)}
-                      className={`hw-btn-3d flex-1 min-w-[84px] justify-center px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                      className={`hw-btn-3d flex-1 min-w-[78px] justify-center px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                         active ? "hw-btn-3d-active" : ""
                       } ${tab.isV3 ? "opacity-75" : ""}`}
+                      style={
+                        active
+                          ? {
+                              borderColor: tabAccent.accent,
+                              color: tabAccent.bright,
+                            }
+                          : undefined
+                      }
                     >
-                      <span className="hw-led-pip" aria-hidden="true" />
+                      <span
+                        className="hw-led-pip"
+                        aria-hidden="true"
+                        style={{
+                          backgroundColor: active ? tabAccent.accent : `color-mix(in srgb, ${tabAccent.accent} 58%, #151921)`,
+                          borderColor: active ? tabAccent.bright : tabAccent.accent,
+                        }}
+                      />
                       <span>{tab.label}</span>
                       {tab.isV3 && (
-                        <span className="text-[9px] font-mono text-[#7F8A99]">V3</span>
+                        <span className="text-[9px] font-mono text-[#8592A3]">V3</span>
                       )}
                     </button>
                   );
@@ -1168,7 +1227,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <label
                     htmlFor="sound-type-select"
-                    className="text-[11px] font-mono uppercase tracking-wider text-[#7F8A99] whitespace-nowrap"
+                    className="text-[11px] font-mono uppercase tracking-wider text-[#8592A3] whitespace-nowrap"
                   >
                     Son
                   </label>
@@ -1179,7 +1238,7 @@ export default function App() {
                     className="hw-input text-xs font-medium px-2.5 py-1.5 cursor-pointer"
                   >
                     {currentDropdownOptions.map((opt) => (
-                      <option key={opt.value} value={opt.value} className="bg-[#0e1116]">
+                      <option key={opt.value} value={opt.value} className="bg-[#0E1116]">
                         {opt.label}
                       </option>
                     ))}
@@ -1189,7 +1248,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <label
                     htmlFor="genre-select"
-                    className="text-[11px] font-mono uppercase tracking-wider text-[#7F8A99] whitespace-nowrap"
+                    className="text-[11px] font-mono uppercase tracking-wider text-[#8592A3] whitespace-nowrap"
                   >
                     Genre
                   </label>
@@ -1200,7 +1259,7 @@ export default function App() {
                     className="hw-input text-xs font-medium px-2.5 py-1.5 cursor-pointer"
                   >
                     {GENRES.map((g) => (
-                      <option key={g} value={g} className="bg-[#0e1116]">
+                      <option key={g} value={g} className="bg-[#0E1116]">
                         {g}
                       </option>
                     ))}
@@ -1210,7 +1269,7 @@ export default function App() {
                 <div className="flex items-center gap-2">
                   <label
                     htmlFor="key-lock-select"
-                    className="text-[11px] font-mono uppercase tracking-wider text-[#7F8A99] whitespace-nowrap"
+                    className="text-[11px] font-mono uppercase tracking-wider text-[#8592A3] whitespace-nowrap"
                   >
                     Tonalité Sub
                   </label>
@@ -1219,11 +1278,11 @@ export default function App() {
                     value={lockedKeyId}
                     onChange={(e) => handleKeyLockChange(e.target.value)}
                     className={`hw-input text-xs font-mono px-2.5 py-1.5 cursor-pointer ${
-                      lockedKeyId !== "free" ? "border-[#7EE8FF]/65 text-[#B8F5FF]" : ""
+                      lockedKeyId !== "free" ? "border-[var(--hw-accent)] text-[var(--hw-accent-bright)]" : ""
                     }`}
                   >
                     {MUSICAL_KEYS.map((k) => (
-                      <option key={k.id} value={k.id} className="bg-[#0e1116]">
+                      <option key={k.id} value={k.id} className="bg-[#0E1116]">
                         {k.label}
                       </option>
                     ))}
@@ -1247,7 +1306,7 @@ export default function App() {
                     : "Sortie MONO (L=R centré) — cliquer pour STÉRÉO"
                 }
                 onClick={handleToggleChannelMode}
-                className="w-[56px] flex flex-col items-center justify-center gap-1 cursor-pointer shrink-0 select-none focus-visible:outline-2 focus-visible:outline-[#7EE8FF] focus-visible:outline-offset-2 rounded-[2px]"
+                className="w-[56px] flex flex-col items-center justify-center gap-1 cursor-pointer shrink-0 select-none focus-visible:outline-2 focus-visible:outline-[var(--hw-accent)] focus-visible:outline-offset-2 rounded-[2px]"
               >
                 <span className="hw-slide-switch">
                   <span
@@ -1256,13 +1315,12 @@ export default function App() {
                     }`}
                   />
                 </span>
-                <span className="w-[56px] h-[14px] flex items-center justify-center gap-1 bg-[#07090d] border border-[#2a313c] rounded-[1px] text-[8.5px] font-mono font-bold tracking-[0.04em] text-[#7EE8FF]">
+                <span className="w-[56px] h-[14px] flex items-center justify-center gap-1 bg-[#0E1116] border border-[#2B3340] rounded-[2px] text-[8.5px] font-mono font-semibold tracking-[0.04em]" style={{ color: "var(--hw-accent)" }}>
                   <span
                     className="w-1.5 h-1.5 rounded-[1px] shrink-0"
                     style={{
-                      backgroundColor: channelMode === "stereo" ? "#B8F5FF" : "#161d26",
-                      border: "1px solid rgba(126,232,255,0.45)",
-                      boxShadow: channelMode === "stereo" ? "0 0 5px #7EE8FF" : "none",
+                      backgroundColor: channelMode === "stereo" ? "var(--hw-accent-bright)" : "#181E27",
+                      border: "1px solid var(--hw-accent)",
                     }}
                     aria-hidden="true"
                   />
@@ -1276,7 +1334,7 @@ export default function App() {
               <div className="hw-subpanel px-3.5 py-1.5 flex items-center gap-3">
                 <label
                   htmlFor="duration-range"
-                  className="text-[11px] font-mono uppercase tracking-wider text-[#7F8A99] whitespace-nowrap"
+                  className="text-[11px] font-mono uppercase tracking-wider text-[#8592A3] whitespace-nowrap"
                 >
                   Durée
                 </label>
@@ -1285,7 +1343,7 @@ export default function App() {
                     id="duration-range"
                     type="range"
                     min={150}
-                    max={1200}
+                    max={3500}
                     step={10}
                     value={durationMs}
                     onPointerDown={() => setEditingDuration(false)}
@@ -1312,7 +1370,7 @@ export default function App() {
                       setEditingDuration(false);
                       const v = Number.parseInt(durationDraft.replace(/[^0-9]/g, ""), 10);
                       if (Number.isFinite(v)) {
-                        handleDurationSliderChange(Math.max(150, Math.min(1200, Math.round(v / 10) * 10)));
+                        handleDurationSliderChange(Math.max(150, Math.min(3500, Math.round(v / 10) * 10)));
                       } else {
                         setDurationDraft(String(durationMs));
                       }
@@ -1327,35 +1385,41 @@ export default function App() {
                     }}
                     className="hw-readout-input w-[46px] px-1 py-0.5 text-[11px] text-right"
                   />
-                  <span className="text-[10.5px] font-mono text-[#6e7989]">ms</span>
+                  <span className="text-[10.5px] font-mono text-[#8592A3]">ms</span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Plugin Body */}
-          <div className="p-6 space-y-6">
+          {/* Compact Plugin Body (Modification audio opens as an overlay layer above) */}
+          <div className="p-5 space-y-4 relative min-h-[430px]">
             {/* V.3 Scope Notice when user previews Synth or Vocals */}
             {!canGenerate && (
-              <div className="bg-[#0e1b24] border border-[#7EE8FF]/35 rounded-sm px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+              <div
+                className="rounded-[2px] px-4 py-3 flex flex-wrap items-center justify-between gap-4 border"
+                style={{
+                  backgroundColor: "color-mix(in srgb, var(--hw-accent) 10%, #141921)",
+                  borderColor: "color-mix(in srgb, var(--hw-accent) 45%, #2B3340)",
+                }}
+              >
                 <div>
-                  <h2 className="text-sm font-semibold text-[#B8F5FF]">
-                    {soundType === "vocal" ? "Vocals" : soundType === "vfx" ? "VFX" : "Synth"} réservé à la V.3
+                  <h2 className="text-sm font-semibold tracking-[-0.02em]" style={{ color: "var(--hw-accent-bright)" }}>
+                    {soundType === "vocal" ? "Vocals" : "Synth"} réservé à la V.3
                   </h2>
-                  <p className="text-xs text-[#9AB3C4] mt-1">
-                    La V.1 (Drums) et toute la V.2 (Basse, Harpe, Violon, Guitare, Flûte traversière, Accordéon, Piano, Bell) sont actives et jouables. Le module {soundType.toUpperCase()} arrivera dans la V.3.
+                  <p className="text-xs text-[#9BB0C2] mt-0.5">
+                    Drums, Basse, Cordes, Vent (dont Trompette), Claviers et VFX (Riser, Noise / Texture) sont actifs et jouables.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
-                    setCategory("keys");
-                    setSoundType("piano");
+                    setCategory("vfx");
+                    setSoundType("riser");
                   }}
-                  className="hw-btn-3d hw-btn-3d-primary px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0"
+                  className="hw-btn-3d hw-btn-3d-primary px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0"
                 >
                   <span className="hw-led-pip" aria-hidden="true" />
-                  <span>Essayer le Piano</span>
+                  <span>Essayer Riser</span>
                 </button>
               </div>
             )}
@@ -1369,7 +1433,7 @@ export default function App() {
                 >
                   Prompt de Sound Design (100 % local, sans API)
                 </label>
-                <span className="text-[11px] font-mono text-[#6e7989]">
+                <span className="text-[11px] font-mono text-[#8592A3]">
                   Mots-clés : sec, gras, 808, distordu, cliquant, chaud, lo-fi, punchy, gated…
                 </span>
               </div>
@@ -1381,7 +1445,7 @@ export default function App() {
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   placeholder="Ex : Kick techno industriel très sec avec sub accordé en F1, attaque claquante et saturation analogique..."
-                  className="hw-input flex-1 px-4 py-3 text-sm placeholder:text-[#4e5766] resize-none"
+                  className="hw-input flex-1 px-4 py-2.5 text-sm placeholder:text-[#5C697D] resize-none"
                 />
                 <div className="flex flex-col gap-2.5 shrink-0 min-w-[215px]">
                   <button
@@ -1417,7 +1481,7 @@ export default function App() {
             {generationError && (
               <div
                 role="alert"
-                className="bg-[#2B1618] border border-[#EF4444]/40 text-[#FCA5A5] text-xs rounded-lg px-4 py-3"
+                className="bg-[#26171B] border border-[#9E464C] text-[#E9A9AE] text-xs rounded-[2px] px-4 py-2.5"
               >
                 {generationError}
               </div>
@@ -1427,7 +1491,7 @@ export default function App() {
             {exportStatus && (
               <div
                 role="status"
-                className="bg-[#15251C] border border-[#22C55E]/35 text-[#86EFAC] text-xs rounded-lg px-4 py-2.5"
+                className="bg-[#162620] border border-[#3E8568] text-[#9EDDC1] text-xs rounded-[2px] px-4 py-2"
               >
                 {exportStatus}
               </div>
@@ -1443,6 +1507,7 @@ export default function App() {
                 isPlaying={isPlaying}
                 playProgress={playProgress}
                 filename={params.suggestedFilename}
+                accentColor={activeAccent.accent}
                 onTriggerPlay={() => triggerSingleAudition()}
               />
 
@@ -1505,7 +1570,7 @@ export default function App() {
                         role="group"
                         aria-label="Normalisation crête"
                       >
-                        <span className="text-[9.5px] font-mono uppercase text-[#6e7989] px-1.5">Norm</span>
+                        <span className="text-[9.5px] font-mono uppercase text-[#8592A3] px-1.5">Norm</span>
                         {NORM_OPTIONS.map((db) => {
                           const active = normTargetDb === db;
                           return (
@@ -1529,7 +1594,7 @@ export default function App() {
                     <div className="hw-subpanel px-3 py-1.5 flex items-center gap-2.5">
                       <label
                         htmlFor="loop-bpm-slider"
-                        className="text-[10.5px] font-mono uppercase tracking-wider text-[#7F8A99] whitespace-nowrap"
+                        className="text-[10.5px] font-mono uppercase tracking-wider text-[#8592A3] whitespace-nowrap"
                       >
                         Tempo
                       </label>
@@ -1580,7 +1645,7 @@ export default function App() {
                           }}
                           className="hw-readout-input w-[38px] px-1 py-0.5 text-[11px] text-right"
                         />
-                        <span className="text-[10px] font-mono text-[#6e7989]">BPM</span>
+                        <span className="text-[10px] font-mono text-[#8592A3]">BPM</span>
                       </div>
                     </div>
                   </div>
@@ -1624,28 +1689,28 @@ export default function App() {
               </div>
             </div>
 
-            {/* Local AI Interpretation Summary + Quick 5-Star Rating for Active Sample */}
-            <div className="hw-subpanel px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Local AI Interpretation Summary + Quick 5-Star Rating + Settings Gear slot */}
+            <div className="hw-subpanel px-4 py-2.5 pr-16 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-[#B5BFC9]">
+                <p className="hw-micro-label">
                   Compréhension locale du prompt (hors-ligne, sans API)
                 </p>
-                <p className="text-xs text-[#7F8C9F] mt-0.5 leading-relaxed">
+                <p className="text-xs text-[#8592A3] mt-0.5 leading-relaxed">
                   {params.soundDesignNotes}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#7F8C9F] shrink-0">
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-[#8592A3] shrink-0">
                 <span>
-                  Sub <strong className="text-[#7EE8FF] font-normal">{Number.isInteger(params.endFreqHz) ? params.endFreqHz : params.endFreqHz.toFixed(2)} Hz</strong>
+                  Sub <strong className="font-normal" style={{ color: "var(--hw-accent)" }}>{Number.isInteger(params.endFreqHz) ? params.endFreqHz : params.endFreqHz.toFixed(2)} Hz</strong>
                   {params.lockedKeyId !== "free" ? ` (${params.lockedKeyId})` : ""}
                 </span>
-                <span aria-hidden="true" className="text-[#3C4656]">·</span>
-                <span>Drive <strong className="text-[#7EE8FF] font-normal">{Math.round(params.driveAmount * 100)}%</strong></span>
-                <span aria-hidden="true" className="text-[#3C4656]">·</span>
-                <span>Tail <strong className="text-[#7EE8FF] font-normal uppercase">{params.tailShape}</strong></span>
+                <span aria-hidden="true" className="text-[#3A4556]">·</span>
+                <span>Drive <strong className="font-normal" style={{ color: "var(--hw-accent)" }}>{Math.round(params.driveAmount * 100)}%</strong></span>
+                <span aria-hidden="true" className="text-[#3A4556]">·</span>
+                <span>Tail <strong className="font-normal uppercase" style={{ color: "var(--hw-accent)" }}>{params.tailShape}</strong></span>
 
                 {activeSample && (
-                  <div className="flex items-center gap-2 bg-[#06090d] border border-[#242c38] rounded-md px-2.5 py-1 font-sans shadow-[inset_0_1px_4px_rgba(0,0,0,0.85)]">
+                  <div className="flex items-center gap-2 bg-[#0E1116] border border-[#2B3340] rounded-[2px] px-2 py-1 font-sans">
                     <div className="flex items-center gap-0.5" aria-label="Noter le sample actif sur 5">
                       {[1, 2, 3, 4, 5].map((starValue) => {
                         const active = starValue <= (activeSample.rating ?? 0);
@@ -1655,13 +1720,14 @@ export default function App() {
                             type="button"
                             onClick={() => handleRateSample(activeSample.id, starValue)}
                             aria-label={`Noter ${starValue} sur 5`}
-                            className="p-0.5 cursor-pointer hover:scale-110 transition-transform"
+                            className="p-0.5 cursor-pointer"
                           >
                             <Star
-                              className={`w-3.5 h-3.5 ${
+                              strokeWidth={1.5}
+                              className={`w-3.5 h-3.5 transition-colors duration-[120ms] ${
                                 active
-                                  ? "text-[#7EE8FF] fill-[#7EE8FF] drop-shadow-[0_0_5px_rgba(126,232,255,0.7)]"
-                                  : "text-[#424d5e] hover:text-[#7F8C9F]"
+                                  ? "text-[var(--hw-accent)] fill-[var(--hw-accent)]"
+                                  : "text-[#424F63] hover:text-[#8592A3]"
                               }`}
                             />
                           </button>
@@ -1681,10 +1747,10 @@ export default function App() {
                       }`}
                     >
                       {activeSample.feedbackSubmitting ? (
-                        <Loader2 className="w-3 h-3 animate-spin hw-led-icon" />
+                        <Loader2 className="w-3 h-3 animate-spin hw-led-icon" strokeWidth={1.5} />
                       ) : activeSample.feedbackSubmitted ? (
                         <>
-                          <Check className="w-3 h-3" />
+                          <Check className="w-3 h-3" strokeWidth={1.5} />
                           <span>Envoyé</span>
                         </>
                       ) : (
@@ -1696,32 +1762,59 @@ export default function App() {
               </div>
             </div>
 
-            {/* Divider */}
-            <div className="border-t border-white/[0.08]" />
+            {/* Collapsible "Modification audio" overlay layer (covers the compact body when toggled) */}
+            {showModLayer && (
+              <div
+                id="dsp-rack"
+                role="dialog"
+                aria-modal="false"
+                aria-label="Modification audio"
+                className="hw-mod-overlay absolute inset-0 z-30 p-5 pb-16 overflow-y-auto flex flex-col justify-center"
+              >
+                <ParameterRack
+                  params={params}
+                  soundType={soundType}
+                  simpleStyleMode={simpleStyleMode}
+                  lockedParams={lockedParams}
+                  onToggleLock={handleToggleLock}
+                  xyPos={xyPos}
+                  onXyChange={handleXyChange}
+                  onXyReset={handleXyReset}
+                  canUndo={undoStack.length > 0}
+                  canRedo={redoStack.length > 0}
+                  onUndo={handleUndo}
+                  onRedo={handleRedo}
+                  onChange={(next) => commitParamsWithUndo(next, true)}
+                  onResetToAi={() => {
+                    setXyPos({ x: 0.5, y: 0.5 });
+                    xyBaseParamsRef.current = aiBaseParams;
+                    commitParamsWithUndo(aiBaseParams, false);
+                  }}
+                  hasAiDiff={hasAiDiff}
+                />
+              </div>
+            )}
 
-            {/* Live DSP Tuning Section */}
-            <div id="dsp-rack">
-              <ParameterRack
-                params={params}
-                soundType={soundType}
-                simpleStyleMode={simpleStyleMode}
-                lockedParams={lockedParams}
-                onToggleLock={handleToggleLock}
-                xyPos={xyPos}
-                onXyChange={handleXyChange}
-                onXyReset={handleXyReset}
-                canUndo={undoStack.length > 0}
-                canRedo={redoStack.length > 0}
-                onUndo={handleUndo}
-                onRedo={handleRedo}
-                onChange={(next) => commitParamsWithUndo(next, true)}
-                onResetToAi={() => {
-                  setXyPos({ x: 0.5, y: 0.5 });
-                  xyBaseParamsRef.current = aiBaseParams;
-                  commitParamsWithUndo(aiBaseParams, false);
-                }}
-                hasAiDiff={hasAiDiff}
-              />
+            {/* Settings Gear toggle anchored cleanly in the bottom-right empty corner (stays ABOVE overlay layer!) */}
+            <div className="absolute bottom-5 right-5 z-40">
+              <button
+                type="button"
+                onClick={() => setShowModLayer((prev) => !prev)}
+                aria-expanded={showModLayer}
+                aria-controls="dsp-rack"
+                aria-label={showModLayer ? "Fermer Modification audio" : "Ouvrir Modification audio"}
+                title={showModLayer ? "Fermer Modification audio (Échap)" : "Ouvrir Modification audio"}
+                className={`hw-btn-3d w-9 h-9 ${
+                  showModLayer ? "hw-btn-3d-active" : ""
+                }`}
+              >
+                <Settings
+                  strokeWidth={1.5}
+                  className={`w-4 h-4 hw-led-icon transition-transform duration-[160ms] ${
+                    showModLayer ? "rotate-90" : ""
+                  }`}
+                />
+              </button>
             </div>
           </div>
         </section>
@@ -1730,10 +1823,10 @@ export default function App() {
         <section id="sample-rack" className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold text-[#E2E9F2]">
+              <h2 className="text-base font-semibold text-[#DCE4EE] tracking-[-0.02em]">
                 Rack de Samples de la Session
               </h2>
-              <p className="text-xs text-[#7F8C9F] mt-0.5">
+              <p className="text-xs text-[#8592A3] mt-0.5">
                 Notez chaque génération sur 5 étoiles puis cliquez sur Submit pour sauvegarder la demande, le WAV et les réglages pour ré-entraîner l&apos;IA.
               </p>
             </div>
@@ -1744,11 +1837,11 @@ export default function App() {
                   onClick={handleExportFeedbackJsonl}
                   className="hw-btn-3d px-3 py-1.5 text-xs font-semibold"
                 >
-                  <Download className="w-3.5 h-3.5 hw-led-icon" />
+                  <Download className="w-3.5 h-3.5 hw-led-icon" strokeWidth={1.5} />
                   <span>Exporter feedback (.jsonl)</span>
                 </button>
               )}
-              <span className="text-xs font-mono text-[#7EE8FF]">
+              <span className="text-xs font-mono tabular-nums" style={{ color: "var(--hw-accent)" }}>
                 {samples.length} {samples.length > 1 ? "samples" : "sample"}
               </span>
             </div>

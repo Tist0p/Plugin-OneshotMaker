@@ -1183,3 +1183,61 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
         PluginEditor.h/.cpp (8 onglets, "VFX V3", notice et boutons bloques).
   - Verification : compile_applet et lint_applet OK.
 ================================================================================
+
+[2026-12-20 - Etape 33]
+  - Activation de 3 nouveaux sons (Web & VST3) :
+      * Vent : ajout de Trompette (trumpet, soundType=16) avec synthese physique
+        cuivre (lip-reed harmonique, formant pavillon, chiff, vibrato, pitch-tracking MIDI).
+      * VFX desormais actif (plus de blocage V.3) : Riser (riser, soundType=15) et
+        Noise / Texture (noise_texture, soundType=17) avec synthese DSP dediee.
+      * Seuls Synth V3 (3) et Vocals V3 (4) restent desactives.
+      * Correctifs VST3 : clamp catIdx corrige (0..7 au lieu de 0..6), boucles
+        contextuelles, labels Pro/Style et prompts Random pour 15, 16, 17.
+  - Interface compacte avec calque superpose "Modification audio" (Web & VST3) :
+      * La section basse (Tail Rotary Knob, Lock, Macro XY, Undo/Redo, Reset IA,
+        2x5 faders verticaux) est desormais un calque superpose (overlay) ferme par defaut.
+      * Bouton engrenage vectoriel (1.5px stroke) ancre en bas a droite au-dessus
+        du calque (re-clic ou Echap pour fermer).
+      * Dimensions de base VST3 compactees : 1120x626 (min 672x376, max 1680x939).
+  - Refonte UI anti-slop haute precision (DA bleu-ardoise industriel) :
+      * Suppression complete de #000000, #FFFFFF et des glows neon diffus.
+      * Palette unifiee : fond #101318, surface 1 #161A21, surface 2 #1C212A,
+        puits scope #0E1116, filets #2B3340 / #3A4556, lumiere directionnelle
+        border-top rgba(218,232,245,0.08), texte #DCE4EE / #8592A3, accent #74CBE0
+        (#B5E7F3), ok #6BC9A0.
+      * Rayons vifs (2px-4px), tabular-nums sur toutes les valeurs dynamiques,
+        reperes calibres 0 dB / -6 dB / -12 dB / -24 dB sur l'oscilloscope,
+        micro-interactions cubic-bezier(0.2,0,0,1) 140ms, Shift+drag fin et
+        double-clic reset sur les faders Web.
+  - Verification : compile_applet + lint_applet (0 erreur), grep anti-slop propre,
+    equilibre accolades/parentheses OK sur tous les fichiers C++ plugin-vst3/Source/.
+  - Recompilation locale VST3 : ./pull.sh && ./compile.sh (ou GitHub Actions Windows).
+================================================================================
+
+[2026-12-20 - Etape 34]
+  - Bouton engrenage (reglages "Modification audio") recale en bas a droite :
+      * Web : ui/src/index.css (.hw-* places dans @layer components pour ne plus
+        ecraser les utilitaires Tailwind v4 absolute/right-5) et ui/src/App.tsx
+        (conteneur <div className="absolute bottom-5 right-5 z-40">).
+      * VST3 : deja ancre en bas a droite (kBaseWidth - 60, kBaseHeight - 54)
+        au-dessus de modLayerRoot.
+  - Diversite accrue des VFX / Risers (Web & VST3) :
+      * 6 archetypes de synthese distincts pilotes par mots-cles du prompt ou
+        variationSeed : Whoosh/Jet (0), Shepard/Sirene (1), Braam/Sub quinte (2),
+        Alien FM/Warp (3), Stutter/Chopper rythmique (4), Shimmer/Reverse Cymbal (5).
+      * Durees relevees (durationMs max 3500 ms, bodyDecayMs max 3200 ms ;
+        defauts Riser 1800 ms, Noise/Texture 2400 ms).
+      * Pools de prompts Random enrichis sur les 6 archetypes et 4 palettes.
+  - Noise / Texture plus melodique et sustain 2x-3x plus long (Web & VST3) :
+      * 4 palettes d'accords/drones accordes (Maj7, Min7, Quinte ouverte, Sus2)
+        avec plateau RMS soutenu sur ~84 % de la duree + grain vinyle/air filtre.
+  - Degrade neon bleu -> vert par categorie (Web & VST3) :
+      * 8 accents fixes de gauche a droite (Drums #5CB8FF -> VFX #8CE053)
+        affiches en permanence sur les onglets ; la selection d'une categorie
+        applique dynamiquement sa couleur au reste de l'interface (oscilloscope,
+        faders, curseurs, badges, boutons actifs, engrenage, lock, XY pad, etoiles).
+  - Verification : compile_applet + lint_applet (0 erreur), equilibre
+    accolades/parentheses/crochets OK sur les 16 fichiers plugin-vst3/Source/,
+    grep anti-slop et references C++ propres.
+  - Recompilation locale VST3 : ./pull.sh && ./compile.sh (ou GitHub Actions Windows).
+================================================================================

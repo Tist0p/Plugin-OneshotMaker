@@ -28,6 +28,9 @@ juce::String FeedbackStore::soundTypeToName(int soundType)
         case 12: return "piano";
         case 13: return "guitar";
         case 14: return "accordion";
+        case 15: return "riser";
+        case 16: return "trumpet";
+        case 17: return "noise_texture";
         default: return "kick";
     }
 }

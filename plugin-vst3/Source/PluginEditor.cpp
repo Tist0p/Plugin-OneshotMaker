@@ -2,19 +2,35 @@
 
 namespace
 {
-const juce::Colour kBgCanvas     { 0xff080a0d };
-const juce::Colour kChassisTop   { 0xff181c23 };
-const juce::Colour kChassisBot   { 0xff0e1116 };
-const juce::Colour kHeaderTop    { 0xff1f252f };
-const juce::Colour kHeaderBot    { 0xff141820 };
-const juce::Colour kSubpanelTop  { 0xff0d1015 };
-const juce::Colour kSubpanelBot  { 0xff090c10 };
-const juce::Colour kSurfaceDark  { 0xff070a0f };
-const juce::Colour kNeonBlue     { 0xff7ee8ff };
-const juce::Colour kNeonBright   { 0xffb8f5ff };
-const juce::Colour kTextPrimary  { 0xffe2e9f2 };
-const juce::Colour kTextMuted    { 0xff7f8c9f };
-const juce::Colour kBorderSeam   { 0xff262f3c };
+const juce::Colour kBgCanvas     { 0xff101318 };
+const juce::Colour kChassisTop   { 0xff161a21 };
+const juce::Colour kHeaderTop    { 0xff1c212a };
+const juce::Colour kSubpanelBot  { 0xff101318 };
+const juce::Colour kSurfaceDark  { 0xff0e1116 };
+const juce::Colour kTextPrimary  { 0xffdce4ee };
+const juce::Colour kTextMuted    { 0xff8592a3 };
+const juce::Colour kBorderSeam   { 0xff2b3340 };
+const juce::Colour kBorderStrong { 0xff3a4556 };
+const juce::Colour kTopHighlight { 0x14dae8f5 };
+const juce::Colour kOkGreen      { 0xff6bc9a0 };
+
+struct CategoryAccentPalette
+{
+    juce::Colour accent;
+    juce::Colour bright;
+    juce::Colour dim;
+};
+
+const std::array<CategoryAccentPalette, 8> kCategoryAccents = {{
+    { juce::Colour(0xff5cb8ff), juce::Colour(0xffb3ddff), juce::Colour(0xff2d6c99) }, // 0 Drums
+    { juce::Colour(0xff4ed0f5), juce::Colour(0xffaeebff), juce::Colour(0xff277991) }, // 1 Basse
+    { juce::Colour(0xff45dfdf), juce::Colour(0xffaef5f5), juce::Colour(0xff248080) }, // 2 Cordes
+    { juce::Colour(0xff45e6c4), juce::Colour(0xffb0f7e8), juce::Colour(0xff248570) }, // 3 Vent
+    { juce::Colour(0xff4ee6a3), juce::Colour(0xffb4f7da), juce::Colour(0xff27855c) }, // 4 Claviers
+    { juce::Colour(0xff5ee384), juce::Colour(0xffbbf5cb), juce::Colour(0xff308048) }, // 5 Synth V3
+    { juce::Colour(0xff74e067), juce::Colour(0xffc5f5bf), juce::Colour(0xff3d7f36) }, // 6 Vocals V3
+    { juce::Colour(0xff8ce053), juce::Colour(0xffd0f5b8), juce::Colour(0xff4d822a) }  // 7 VFX
+}};
 
 const std::array<const char*, 10> kDspIds = {
     "startFreqHz", "endFreqHz", "pitchDecayMs", "bodyDecayMs", "transientClickGain",
@@ -65,6 +81,15 @@ std::array<const char*, 10> getContextualStyleLabels(int soundType)
         case 14: // Accordeon
             return { "Soufflet", "Note", "Expression", "Tenue", "Air",
                      "Anche", "Chaleur", "Musette", "Ouverture", "Presence" };
+        case 15: // Riser
+            return { "Montee", "Depart", "Balayage", "Duree", "Impulsion",
+                     "Souffle", "Tension", "Corps", "Ouverture", "Impact" };
+        case 16: // Trompette
+            return { "Attaque", "Note", "Vibrato", "Tenue", "Piston",
+                     "Pavillon", "Cuivre", "Corps", "Brillance", "Presence" };
+        case 17: // Noise / Texture
+            return { "Grain", "Assise", "Mouvement", "Nappe", "Frottement",
+                     "Timbre", "Saturation", "Densite", "Air", "Volume" };
         default: // Kick
             return { "Attaque", "Sub", "Chute", "Tenue", "Clac",
                      "Grain", "Chaleur", "Rondeur", "Ouverture", "Frappe" };
@@ -87,6 +112,9 @@ int getDefaultDurationForSound(int soundType) noexcept
         case 12: return 650; // Piano
         case 13: return 460; // Guitare
         case 14: return 680; // Accordeon
+        case 15: return 1800; // Riser
+        case 16: return 620;  // Trompette
+        case 17: return 2400; // Noise / Texture
         default: return 360; // Kick
     }
 }
@@ -107,6 +135,9 @@ juce::String getContextualLoopButtonText(int soundType)
         case 12: return "Arpege Piano";
         case 13: return "Arpege Guitare";
         case 14: return "Melodie Accordeon";
+        case 15: return "Build-up Riser";
+        case 16: return "Melodie Trompette";
+        case 17: return "Nappe Texture";
         default: return "Boucle Kick";
     }
 }
@@ -116,16 +147,16 @@ static constexpr std::array<const char*, 3> kNormLabels = { "-0.1 dB", "-3 dB", 
 
 void drawChassisScrew(juce::Graphics& g, float cx, float cy, float r)
 {
-    juce::ColourGradient grad(juce::Colour(0xff667285), cx - r * 0.35f, cy - r * 0.35f,
-                              juce::Colour(0xff12151b), cx + r * 0.8f, cy + r * 0.8f, true);
+    juce::ColourGradient grad(juce::Colour(0xff4e596a), cx - r * 0.35f, cy - r * 0.35f,
+                              juce::Colour(0xff101318), cx + r * 0.8f, cy + r * 0.8f, true);
     g.setGradientFill(grad);
     g.fillEllipse(cx - r, cy - r, r * 2.0f, r * 2.0f);
-    g.setColour(juce::Colour(0xff090b0f));
+    g.setColour(juce::Colour(0xff0e1116));
     g.drawEllipse(cx - r, cy - r, r * 2.0f, r * 2.0f, 0.8f);
 
     const float slot = r * 0.62f;
-    g.drawLine(cx - slot, cy - slot * 0.55f, cx + slot, cy + slot * 0.55f, 1.2f);
-    g.drawLine(cx - slot * 0.55f, cy + slot, cx + slot * 0.55f, cy - slot, 1.2f);
+    g.drawLine(cx - slot, cy - slot * 0.55f, cx + slot, cy + slot * 0.55f, 1.1f);
+    g.drawLine(cx - slot * 0.55f, cy + slot, cx + slot * 0.55f, cy - slot, 1.1f);
 }
 
 void drawSubpanelPlate(juce::Graphics& g, const juce::Rectangle<int>& rect, const juce::String& bankTag = {})
@@ -133,23 +164,21 @@ void drawSubpanelPlate(juce::Graphics& g, const juce::Rectangle<int>& rect, cons
     if (rect.isEmpty())
         return;
     const auto f = rect.toFloat();
-    juce::ColourGradient grad(kSubpanelTop, f.getX(), f.getY(),
-                              kSubpanelBot, f.getX(), f.getBottom(), false);
-    g.setGradientFill(grad);
-    g.fillRoundedRectangle(f, 3.0f);
+    g.setColour(kSubpanelBot);
+    g.fillRoundedRectangle(f, 2.0f);
     g.setColour(kBorderSeam);
-    g.drawRoundedRectangle(f.reduced(0.5f), 3.0f, 1.0f);
-    g.setColour(juce::Colours::white.withAlpha(0.035f));
-    g.drawHorizontalLine(static_cast<int>(f.getY() + 1.0f), f.getX() + 4.0f, f.getRight() - 4.0f);
+    g.drawRoundedRectangle(f.reduced(0.5f), 2.0f, 1.0f);
+    g.setColour(kTopHighlight);
+    g.drawHorizontalLine(static_cast<int>(f.getY() + 1.0f), f.getX() + 2.0f, f.getRight() - 2.0f);
 
     if (bankTag.isNotEmpty())
     {
         g.setColour(kTextMuted);
         g.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
         g.drawText(bankTag, rect.reduced(12, 4).removeFromTop(16), juce::Justification::centredLeft);
-        g.setColour(juce::Colour(0xff4c5664));
+        g.setColour(kTextMuted.withAlpha(0.65f));
         g.drawText("5 CH", rect.reduced(12, 4).removeFromTop(16), juce::Justification::centredRight);
-        g.setColour(juce::Colours::white.withAlpha(0.06f));
+        g.setColour(kBorderSeam);
         g.drawHorizontalLine(rect.getY() + 21, f.getX() + 8.0f, f.getRight() - 8.0f);
     }
 }
@@ -158,6 +187,7 @@ void drawSubpanelPlate(juce::Graphics& g, const juce::Rectangle<int>& rect, cons
 OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeAudioProcessor& p)
     : AudioProcessorEditor(&p),
       audioProcessor(p),
+      settingsToggleButton([this] { setModLayerVisible(!modLayerVisible); }),
       uiModeToggle([this](bool isStyle) {
           simpleStyleMode = isStyle;
           updateDspControlLabels();
@@ -208,11 +238,11 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     brandLabel.setText("ONESHOT FORGE", juce::dontSendNotification);
     brandLabel.setJustificationType(juce::Justification::centredLeft);
     brandLabel.setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
-    brandLabel.setColour(juce::Label::textColourId, kNeonBlue);
+    brandLabel.setColour(juce::Label::textColourId, activeAccent);
     contentRoot.addAndMakeVisible(brandLabel);
 
     static constexpr std::array<const char*, 8> kCategoryLabels = {
-        "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth V3", "Vocals V3", "VFX V3"
+        "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth V3", "Vocals V3", "VFX"
     };
     static constexpr std::array<int, 8> kCategoryDefaultSound = {
         0, 5, 10, 9, 12, 3, 4, 15
@@ -222,6 +252,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     {
         auto& btn = categoryTabButtons[i];
         btn.setButtonText(kCategoryLabels[i]);
+        btn.getProperties().set("tabAccentRgb", static_cast<int64_t>(kCategoryAccents[i].accent.getARGB()));
         contentRoot.addAndMakeVisible(btn);
         btn.onClick = [this, &apvts, i]() {
             const int targetSound = kCategoryDefaultSound[i];
@@ -229,7 +260,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
                 st->setValueNotifyingHost(st->convertTo0to1(static_cast<float>(targetSound)));
             if (auto* cat = apvts.getParameter("category"))
                 cat->setValueNotifyingHost(cat->convertTo0to1(static_cast<float>(i)));
-            if (targetSound != 3 && targetSound != 4 && targetSound != 15)
+            if (targetSound != 3 && targetSound != 4)
                 applyDefaultDurationForSound(targetSound);
             updateSoundTypeDropdown();
         };
@@ -245,10 +276,10 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         {
             if (auto* param = apvts.getParameter("soundType"))
                 param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(stIdx)));
-            if (stIdx != 3 && stIdx != 4 && stIdx != 15)
+            if (stIdx != 3 && stIdx != 4)
                 applyDefaultDurationForSound(stIdx);
         }
-        const bool supported = (id > 0 && stIdx != 3 && stIdx != 4 && stIdx != 15);
+        const bool supported = (id > 0 && stIdx != 3 && stIdx != 4);
         const bool wasVisible = v0NoticeLabel.isVisible();
         v0NoticeLabel.setVisible(!supported);
         generateButton.setEnabled(supported);
@@ -289,10 +320,10 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         apvts, "durationMs", durationSlider);
 
     v0NoticeLabel.setText(
-        "Synth, Vocal et VFX sont reportes a la V.3. Utilisez Drums, Basse, Cordes, Vent ou Claviers.",
+        "Synth et Vocal sont reportes a la V.3. Utilisez Drums, Basse, Cordes, Vent, Claviers ou VFX.",
         juce::dontSendNotification);
-    v0NoticeLabel.setColour(juce::Label::textColourId, kNeonBright);
-    v0NoticeLabel.setFont(juce::Font(juce::FontOptions(12.0f)));
+    v0NoticeLabel.setColour(juce::Label::textColourId, activeAccentBright);
+    v0NoticeLabel.setFont(juce::Font(juce::FontOptions(11.5f)));
     v0NoticeLabel.setVisible(false);
     contentRoot.addChildComponent(v0NoticeLabel);
 
@@ -303,7 +334,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     promptEditor.setColour(juce::TextEditor::backgroundColourId, kSurfaceDark);
     promptEditor.setColour(juce::TextEditor::textColourId, kTextPrimary);
     promptEditor.setColour(juce::TextEditor::outlineColourId, kBorderSeam);
-    promptEditor.setColour(juce::TextEditor::focusedOutlineColourId, kNeonBlue);
+    promptEditor.setColour(juce::TextEditor::focusedOutlineColourId, activeAccent);
     promptEditor.onTextChange = [this]() { audioProcessor.setCurrentPrompt(promptEditor.getText()); };
     contentRoot.addAndMakeVisible(promptEditor);
 
@@ -369,7 +400,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     loopButton.setClickingTogglesState(true);
     loopButton.setToggleState(apvts.getRawParameterValue("loopEnabled")->load() >= 0.5f, juce::dontSendNotification);
     loopButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
-    loopButton.setColour(juce::TextButton::textColourOnId, kNeonBright);
+    loopButton.setColour(juce::TextButton::textColourOnId, activeAccentBright);
     contentRoot.addAndMakeVisible(loopButton);
     loopButton.onClick = [this, &apvts]() {
         if (auto* param = apvts.getParameter("loopEnabled"))
@@ -429,7 +460,12 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     };
     contentRoot.addAndMakeVisible(submitFeedbackButton);
 
-    // 10 physical vertical synth faders (laid out in 2 banks of 5)
+    // Collapsible overlay layer for "Modification audio" (rendered above the compact body)
+    modLayerRoot.paintCallback = [this](juce::Graphics& g) { paintModLayer(g); };
+    modLayerRoot.setInterceptsMouseClicks(true, true);
+    contentRoot.addChildComponent(modLayerRoot);
+
+    // 10 physical vertical synth faders (laid out in 2 banks of 5 inside overlay layer)
     for (size_t i = 0; i < dspControls.size(); ++i)
     {
         auto& ctrl = dspControls[i];
@@ -437,22 +473,22 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         ctrl.title = kDspTitles[i];
 
         ctrl.label.setText(ctrl.title, juce::dontSendNotification);
-        ctrl.label.setColour(juce::Label::textColourId, kTextPrimary.withAlpha(0.84f));
-        ctrl.label.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
+        ctrl.label.setColour(juce::Label::textColourId, kTextPrimary.withAlpha(0.88f));
+        ctrl.label.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
         ctrl.label.setJustificationType(juce::Justification::centred);
-        contentRoot.addAndMakeVisible(ctrl.label);
+        modLayerRoot.addAndMakeVisible(ctrl.label);
 
         ctrl.slider.setSliderStyle(juce::Slider::LinearVertical);
         ctrl.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 68, 18);
         ctrl.slider.setTextBoxIsEditable(true);
         ctrl.slider.onDragStart = [this]() { audioProcessor.pushUndoSnapshot(); };
-        contentRoot.addAndMakeVisible(ctrl.slider);
+        modLayerRoot.addAndMakeVisible(ctrl.slider);
 
         ctrl.lockButton = std::make_unique<LockPadlockButton>([this, i](bool locked) {
             audioProcessor.setParamLocked(static_cast<int>(i), locked);
         });
         ctrl.lockButton->setLocked(audioProcessor.isParamLocked(static_cast<int>(i)));
-        contentRoot.addAndMakeVisible(*ctrl.lockButton);
+        modLayerRoot.addAndMakeVisible(*ctrl.lockButton);
 
         ctrl.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
             apvts, ctrl.paramId, ctrl.slider);
@@ -460,49 +496,54 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     // Hidden ComboBox retains exact native APVTS ComboBoxAttachment sync with TailRotaryKnob
     tailShapeBox.addItemList({ "Tight", "Round", "Boomy", "Gated" }, 1);
-    contentRoot.addChildComponent(tailShapeBox);
+    modLayerRoot.addChildComponent(tailShapeBox);
     tailShapeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, "tailShape", tailShapeBox);
 
     tailRotaryKnob.setShapeIndex(juce::roundToInt(apvts.getRawParameterValue("tailShape")->load()));
-    contentRoot.addAndMakeVisible(tailRotaryKnob);
+    modLayerRoot.addAndMakeVisible(tailRotaryKnob);
 
     tailLockButton.setLocked(audioProcessor.isParamLocked(10));
-    contentRoot.addAndMakeVisible(tailLockButton);
+    modLayerRoot.addAndMakeVisible(tailLockButton);
 
-    contentRoot.addAndMakeVisible(macroXyPad);
+    modLayerRoot.addAndMakeVisible(macroXyPad);
 
-    dspTitleLabel.setText("Synthese DSP & Faders Analogiques", juce::dontSendNotification);
+    dspTitleLabel.setText("Modification Audio — DSP & Faders", juce::dontSendNotification);
     dspTitleLabel.setColour(juce::Label::textColourId, kTextPrimary);
-    dspTitleLabel.setFont(juce::Font(juce::FontOptions(15.0f).withStyle("Bold")));
-    contentRoot.addAndMakeVisible(dspTitleLabel);
+    dspTitleLabel.setFont(juce::Font(juce::FontOptions(14.5f).withStyle("Bold")));
+    modLayerRoot.addAndMakeVisible(dspTitleLabel);
 
     dspSubtitleLabel.setText(
         "Cliquez sous un fader pour editer la valeur. Butee mecanique sur Tail entre Tight et Gated.",
         juce::dontSendNotification);
     dspSubtitleLabel.setColour(juce::Label::textColourId, kTextMuted);
     dspSubtitleLabel.setFont(juce::Font(juce::FontOptions(11.0f)));
-    contentRoot.addAndMakeVisible(dspSubtitleLabel);
+    modLayerRoot.addAndMakeVisible(dspSubtitleLabel);
 
     tailShapeLabel.setColour(juce::Label::textColourId, kTextMuted);
     tailShapeLabel.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
-    contentRoot.addAndMakeVisible(tailShapeLabel);
+    modLayerRoot.addAndMakeVisible(tailShapeLabel);
 
     resetAiButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
-    contentRoot.addAndMakeVisible(resetAiButton);
+    modLayerRoot.addAndMakeVisible(resetAiButton);
     resetAiButton.onClick = [this]() { audioProcessor.resetDspToAiBaseline(); };
 
     undoButton.setTooltip("Annuler (Ctrl+Z) - max 20 actions");
     undoButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     undoButton.onClick = [this]() { audioProcessor.undo(); };
     undoButton.setEnabled(audioProcessor.canUndo());
-    contentRoot.addAndMakeVisible(undoButton);
+    modLayerRoot.addAndMakeVisible(undoButton);
 
     redoButton.setTooltip("Retablir (Ctrl+Y) - max 20 actions");
     redoButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     redoButton.onClick = [this]() { audioProcessor.redo(); };
     redoButton.setEnabled(audioProcessor.canRedo());
-    contentRoot.addAndMakeVisible(redoButton);
+    modLayerRoot.addAndMakeVisible(redoButton);
+
+    // Bottom-right gear button pinned ABOVE modLayerRoot so clicking again always closes it
+    contentRoot.addAndMakeVisible(settingsToggleButton);
+    modLayerRoot.toFront(false);
+    settingsToggleButton.toFront(false);
 
     for (const char* id : kDspIds)
         apvts.addParameterListener(id, this);
@@ -515,6 +556,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     refreshHistoryComboBox();
     lastSyncedHistoryRevision = audioProcessor.getHistoryRevision();
     lastSyncedUndoRevision = audioProcessor.getUndoRevision();
+    applyCategoryAccent(juce::roundToInt(apvts.getRawParameterValue("category")->load()));
     updateDspControlLabels();
     refreshOscilloscope();
     startTimerHz(30);
@@ -530,11 +572,11 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         const double fitScale = juce::jmin(1.0, maxFitW / static_cast<double>(kBaseWidth),
                                                 maxFitH / static_cast<double>(kBaseHeight));
         initW = juce::jmax(672, juce::roundToInt(static_cast<double>(kBaseWidth) * fitScale));
-        initH = juce::jmax(559, juce::roundToInt(static_cast<double>(kBaseHeight) * fitScale));
+        initH = juce::jmax(376, juce::roundToInt(static_cast<double>(kBaseHeight) * fitScale));
     }
 
     setResizable(true, true);
-    setResizeLimits(672, 559, 1680, 1398);
+    setResizeLimits(672, 376, 1680, 939);
     if (auto* constrainer = getConstrainer())
         constrainer->setFixedAspectRatio(static_cast<double>(kBaseWidth) / static_cast<double>(kBaseHeight));
 
@@ -578,11 +620,11 @@ void OneShotForgeAudioProcessorEditor::updateDspControlLabels()
         dspControls[i].label.setText(text, juce::dontSendNotification);
         dspControls[i].label.setColour(
             juce::Label::textColourId,
-            simpleStyleMode ? kNeonBlue : kTextPrimary.withAlpha(0.84f));
+            simpleStyleMode ? activeAccent : kTextPrimary.withAlpha(0.84f));
     }
 
     dspTitleLabel.setText(
-        simpleStyleMode ? "Style de Jeu & Micro-Controles" : "Synthese DSP & Faders Analogiques",
+        simpleStyleMode ? "Modification Audio — Style & Controles" : "Modification Audio — DSP & Faders",
         juce::dontSendNotification);
     dspSubtitleLabel.setText(
         simpleStyleMode
@@ -590,9 +632,10 @@ void OneShotForgeAudioProcessorEditor::updateDspControlLabels()
             : "Faders physiques 2x5 et selecteur rotatif Tail : chaque reglage recalcule le one-shot instantanement.",
         juce::dontSendNotification);
     tailShapeLabel.setText(simpleStyleMode ? "STYLE QUEUE" : "COURBE TAIL", juce::dontSendNotification);
-    tailShapeLabel.setColour(juce::Label::textColourId, simpleStyleMode ? kNeonBlue : kTextMuted);
+    tailShapeLabel.setColour(juce::Label::textColourId, simpleStyleMode ? activeAccent : kTextMuted);
     loopButton.setButtonText(getContextualLoopButtonText(curType));
     contentRoot.repaint();
+    modLayerRoot.repaint();
 }
 
 void OneShotForgeAudioProcessorEditor::refreshPostTransformButtons()
@@ -600,8 +643,8 @@ void OneShotForgeAudioProcessorEditor::refreshPostTransformButtons()
     const bool rev = audioProcessor.isReverseEnabled();
     reverseButton.setToggleState(rev, juce::dontSendNotification);
     reverseButton.getProperties().set("ledActive", rev);
-    reverseButton.setColour(juce::TextButton::textColourOffId, rev ? kNeonBright : kTextPrimary);
-    reverseButton.setColour(juce::TextButton::textColourOnId, kNeonBright);
+    reverseButton.setColour(juce::TextButton::textColourOffId, rev ? activeAccentBright : kTextPrimary);
+    reverseButton.setColour(juce::TextButton::textColourOnId, activeAccentBright);
     reverseButton.repaint();
 
     const float curDb = audioProcessor.getNormTargetDb();
@@ -609,7 +652,7 @@ void OneShotForgeAudioProcessorEditor::refreshPostTransformButtons()
     {
         const bool active = std::abs(curDb - kNormTargetsDb[i]) < 0.2f;
         normButtons[i].getProperties().set("ledActive", active);
-        normButtons[i].setColour(juce::TextButton::textColourOffId, active ? kNeonBright : kTextMuted);
+        normButtons[i].setColour(juce::TextButton::textColourOffId, active ? activeAccentBright : kTextMuted);
         normButtons[i].repaint();
     }
 }
@@ -625,6 +668,12 @@ void OneShotForgeAudioProcessorEditor::applyDefaultDurationForSound(int soundTyp
 
 bool OneShotForgeAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
 {
+    if (key.isKeyCode(juce::KeyPress::escapeKey) && modLayerVisible)
+    {
+        setModLayerVisible(false);
+        return true;
+    }
+
     if (promptEditor.hasKeyboardFocus(true))
         return false;
 
@@ -638,15 +687,55 @@ bool OneShotForgeAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
     return false;
 }
 
+void OneShotForgeAudioProcessorEditor::applyCategoryAccent(int catIdx)
+{
+    const int idx = juce::jlimit(0, static_cast<int>(kCategoryAccents.size()) - 1, catIdx);
+    const auto& pal = kCategoryAccents[static_cast<size_t>(idx)];
+    activeAccent       = pal.accent;
+    activeAccentBright = pal.bright;
+    activeAccentDim    = pal.dim;
+
+    studioLookAndFeel.setAccentColour(activeAccent, activeAccentBright, activeAccentDim);
+    waveformView.setAccentColour(activeAccent);
+    uiModeToggle.setAccentColour(activeAccent, activeAccentBright);
+    channelModeToggle.setAccentColour(activeAccent, activeAccentBright);
+    tailRotaryKnob.setAccentColour(activeAccent, activeAccentBright);
+    tailLockButton.setAccentColour(activeAccent, activeAccentBright);
+    macroXyPad.setAccentColour(activeAccent, activeAccentBright);
+    starRatingBar.setAccentColour(activeAccent, activeAccentBright);
+    settingsToggleButton.setAccentColour(activeAccent, activeAccentBright);
+
+    for (auto& ctrl : dspControls)
+    {
+        if (ctrl.lockButton != nullptr)
+            ctrl.lockButton->setAccentColour(activeAccent, activeAccentBright);
+        ctrl.slider.repaint();
+    }
+
+    brandLabel.setColour(juce::Label::textColourId, activeAccent);
+    v0NoticeLabel.setColour(juce::Label::textColourId, activeAccentBright);
+    promptEditor.setColour(juce::TextEditor::focusedOutlineColourId, activeAccent);
+    loopButton.setColour(juce::TextButton::textColourOnId, activeAccentBright);
+
+    refreshPostTransformButtons();
+    refreshFeedbackUi();
+    durationSlider.repaint();
+    loopBpmSlider.repaint();
+    contentRoot.repaint();
+    modLayerRoot.repaint();
+}
+
 void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
 {
     auto& apvts = audioProcessor.getApvts();
-    const int catIdx = juce::jlimit(0, 6, juce::roundToInt(apvts.getRawParameterValue("category")->load()));
+    const int catIdx = juce::jlimit(0, 7, juce::roundToInt(apvts.getRawParameterValue("category")->load()));
     const int currentSoundType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
 
-    auto styleTab = [](juce::TextButton& btn, bool active) {
+    applyCategoryAccent(catIdx);
+
+    auto styleTab = [this](juce::TextButton& btn, bool active) {
         btn.getProperties().set("ledActive", active);
-        btn.setColour(juce::TextButton::textColourOffId, active ? kNeonBright : kTextMuted);
+        btn.setColour(juce::TextButton::textColourOffId, active ? activeAccentBright : kTextMuted);
         btn.repaint();
     };
     for (size_t i = 0; i < categoryTabButtons.size(); ++i)
@@ -663,11 +752,11 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
             case 0: return st == 0 || st == 1 || st == 2 || st == 6 || st == 7;
             case 1: return st == 5;
             case 2: return st == 10 || st == 11 || st == 13;
-            case 3: return st == 9 || st == 14;
+            case 3: return st == 9 || st == 14 || st == 16;
             case 4: return st == 12 || st == 8;
             case 5: return st == 3;
             case 6: return st == 4;
-            case 7: return st == 15;
+            case 7: return st == 15 || st == 17;
             default: return false;
         }
     };
@@ -695,6 +784,7 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
         case 3: // Vent
             soundTypeBox.addItem("Flute traversiere", 10);
             soundTypeBox.addItem("Accordeon", 15);
+            soundTypeBox.addItem("Trompette", 17);
             defaultSound = 9;
             break;
         case 4: // Claviers
@@ -710,9 +800,10 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
             soundTypeBox.addItem("Vocal (V.3)", 5);
             defaultSound = 4;
             break;
-        case 7: // VFX (V.3)
+        case 7: // VFX
         default:
-            soundTypeBox.addItem("VFX (V.3)", 16);
+            soundTypeBox.addItem("Riser", 16);
+            soundTypeBox.addItem("Noise / Texture", 18);
             defaultSound = 15;
             break;
     }
@@ -725,7 +816,7 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
             st->setValueNotifyingHost(st->convertTo0to1(static_cast<float>(defaultSound)));
     }
 
-    const bool supported = (targetSound != 3 && targetSound != 4 && targetSound != 15);
+    const bool supported = (targetSound != 3 && targetSound != 4);
     v0NoticeLabel.setVisible(!supported);
     generateButton.setEnabled(supported);
     randomPromptButton.setEnabled(supported);
@@ -858,12 +949,12 @@ void OneShotForgeAudioProcessorEditor::refreshFeedbackUi()
     if (submitted)
     {
         submitFeedbackButton.setButtonText("Envoye ✓");
-        submitFeedbackButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffa7f3d0));
+        submitFeedbackButton.setColour(juce::TextButton::textColourOffId, kOkGreen);
     }
     else if (rating >= 1)
     {
         submitFeedbackButton.setButtonText("Submit (" + juce::String(rating) + "/5)");
-        submitFeedbackButton.setColour(juce::TextButton::textColourOffId, kNeonBright);
+        submitFeedbackButton.setColour(juce::TextButton::textColourOffId, activeAccentBright);
     }
     else
     {
@@ -991,47 +1082,67 @@ void OneShotForgeAudioProcessorEditor::paint(juce::Graphics& g)
     g.fillAll(kBgCanvas);
 }
 
+void OneShotForgeAudioProcessorEditor::setModLayerVisible(bool visible)
+{
+    modLayerVisible = visible;
+    modLayerRoot.setVisible(visible);
+    settingsToggleButton.setOpen(visible);
+    if (visible)
+    {
+        modLayerRoot.toFront(false);
+        settingsToggleButton.toFront(false);
+        modLayerRoot.repaint();
+    }
+    repaint();
+}
+
 void OneShotForgeAudioProcessorEditor::paintCanvas(juce::Graphics& g)
 {
     g.fillAll(kBgCanvas);
 
-    // Boxy powder-coated matte black hardware rack chassis
-    auto chassis = juce::Rectangle<int>(0, 0, kBaseWidth, kBaseHeight).reduced(12).toFloat();
-    juce::ColourGradient chassisGrad(kChassisTop, chassis.getX(), chassis.getY(),
-                                     kChassisBot, chassis.getX(), chassis.getBottom(), false);
-    g.setGradientFill(chassisGrad);
+    // Powder-coated matte blue-slate rack chassis
+    auto chassis = juce::Rectangle<int>(0, 0, kBaseWidth, kBaseHeight).reduced(10).toFloat();
+    g.setColour(kChassisTop);
     g.fillRoundedRectangle(chassis, 4.0f);
-
-    // Subtle hairline anodized texture
-    g.setColour(juce::Colours::white.withAlpha(0.010f));
-    for (float gy = chassis.getY() + 2.0f; gy < chassis.getBottom() - 2.0f; gy += 3.0f)
-        g.drawHorizontalLine(static_cast<int>(gy), chassis.getX() + 4.0f, chassis.getRight() - 4.0f);
-
-    g.setColour(juce::Colour(0xff303742));
-    g.drawRoundedRectangle(chassis.reduced(0.5f), 4.0f, 1.3f);
+    g.setColour(kTopHighlight);
+    g.drawHorizontalLine(static_cast<int>(chassis.getY() + 1.0f), chassis.getX() + 4.0f, chassis.getRight() - 4.0f);
+    g.setColour(kBorderSeam);
+    g.drawRoundedRectangle(chassis.reduced(0.5f), 4.0f, 1.0f);
 
     // Top control header plate
     if (!headerPlateBounds.isEmpty())
     {
         auto hf = headerPlateBounds.toFloat();
-        juce::ColourGradient hGrad(kHeaderTop, hf.getX(), hf.getY(),
-                                   kHeaderBot, hf.getX(), hf.getBottom(), false);
-        g.setGradientFill(hGrad);
-        g.fillRoundedRectangle(hf, 3.0f);
-        g.setColour(juce::Colour(0xff2e3540));
-        g.drawRoundedRectangle(hf.reduced(0.5f), 3.0f, 1.0f);
+        g.setColour(kHeaderTop);
+        g.fillRoundedRectangle(hf, 2.0f);
+        g.setColour(kTopHighlight);
+        g.drawHorizontalLine(static_cast<int>(hf.getY() + 1.0f), hf.getX() + 2.0f, hf.getRight() - 2.0f);
+        g.setColour(kBorderSeam);
+        g.drawRoundedRectangle(hf.reduced(0.5f), 2.0f, 1.0f);
     }
 
-    // Engraved sub-panel plates (solid flat matte chassis fills between sections)
+    // Flat matte sub-panel plate for prompt input
     drawSubpanelPlate(g, promptPlateBounds);
-    drawSubpanelPlate(g, bankABounds, simpleStyleMode ? "CORPS & ENVELOPPE" : "OSCILLATEUR & ENVELOPPE");
-    drawSubpanelPlate(g, bankBBounds, simpleStyleMode ? "TIMBRE & CARACTERE" : "SATURATION & FILTRE");
 
     // Four machined Phillips corner mounting screws on chassis
-    drawChassisScrew(g, chassis.getX() + 12.0f, chassis.getY() + 12.0f, 4.8f);
-    drawChassisScrew(g, chassis.getRight() - 12.0f, chassis.getY() + 12.0f, 4.8f);
-    drawChassisScrew(g, chassis.getX() + 12.0f, chassis.getBottom() - 12.0f, 4.8f);
-    drawChassisScrew(g, chassis.getRight() - 12.0f, chassis.getBottom() - 12.0f, 4.8f);
+    drawChassisScrew(g, chassis.getX() + 12.0f, chassis.getY() + 12.0f, 4.5f);
+    drawChassisScrew(g, chassis.getRight() - 12.0f, chassis.getY() + 12.0f, 4.5f);
+    drawChassisScrew(g, chassis.getX() + 12.0f, chassis.getBottom() - 12.0f, 4.5f);
+    drawChassisScrew(g, chassis.getRight() - 12.0f, chassis.getBottom() - 12.0f, 4.5f);
+}
+
+void OneShotForgeAudioProcessorEditor::paintModLayer(juce::Graphics& g)
+{
+    const auto f = modLayerRoot.getLocalBounds().toFloat();
+    g.setColour(juce::Colour(0xf2101318));
+    g.fillRoundedRectangle(f, 2.0f);
+    g.setColour(kBorderStrong);
+    g.drawRoundedRectangle(f.reduced(0.5f), 2.0f, 1.0f);
+    g.setColour(kTopHighlight);
+    g.drawHorizontalLine(static_cast<int>(f.getY() + 1.0f), f.getX() + 2.0f, f.getRight() - 2.0f);
+
+    drawSubpanelPlate(g, bankABounds, simpleStyleMode ? "CORPS & ENVELOPPE" : "OSCILLATEUR & ENVELOPPE");
+    drawSubpanelPlate(g, bankBBounds, simpleStyleMode ? "TIMBRE & CARACTERE" : "SATURATION & FILTRE");
 }
 
 void OneShotForgeAudioProcessorEditor::resized()
@@ -1054,7 +1165,7 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
 
     // Top Control Plate (2 clean rows):
     // Left: Fixed-width vertical slide switch (Pro/Style — ZERO shift!)
-    // Row 1: Brand + 8 family category tabs (Drums, Basse, Cordes, Vent, Claviers, Synth V3, Vocals V3, VFX V3)
+    // Row 1: Brand + 8 family category tabs (Drums, Basse, Cordes, Vent, Claviers, Synth V3, Vocals V3, VFX)
     // Row 2: Sound | Genre | Key Lock | Mono/Stereo switch | Duree horizontal fader
     headerPlateBounds = area.removeFromTop(104).expanded(4, 2);
     auto topBar = headerPlateBounds.reduced(14, 8);
@@ -1159,10 +1270,16 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     historyRow.removeFromRight(8);
     historyBox.setBounds(historyRow.reduced(0, 1));
 
-    area.removeFromTop(10);
+    // Compact chassis body ends cleanly after History/Rating row.
+    // Bottom-right corner reserves an uncluttered slot for the gear toggle button.
+    settingsToggleButton.setBounds(kBaseWidth - 60, kBaseHeight - 54, 34, 34);
 
-    // Middle deck: Tail Rotary Knob + Macro XY Pad right beside it + compact title / Undo / Redo / Reset
-    auto tailRow = area.removeFromTop(108);
+    // Collapsible "Modification audio" overlay layer (covers main deck below header)
+    modLayerRoot.setBounds(18, 130, kBaseWidth - 36, kBaseHeight - 146);
+    auto modArea = modLayerRoot.getLocalBounds().reduced(16, 14);
+
+    // Top deck inside overlay: Tail Rotary Knob + Macro XY Pad + title / Undo / Redo / Reset
+    auto tailRow = modArea.removeFromTop(112);
     tailRotaryKnob.setBounds(tailRow.removeFromLeft(238));
     tailRow.removeFromLeft(14);
     macroXyPad.setBounds(tailRow.removeFromLeft(280));
@@ -1182,14 +1299,16 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     actionBtnRow.removeFromLeft(4);
     redoButton.setBounds(actionBtnRow.removeFromLeft(62));
 
-    area.removeFromTop(10);
+    modArea.removeFromTop(12);
+    // Reserve clean bottom-right band so the gear button never collides with Bank B faders
+    modArea.removeFromBottom(44);
 
     // 2 banks of 5 vertical physical synth faders (5 | gap | 5) with tiny Lock padlock beside each label
     const int bankGap = 16;
-    const int bankW = (area.getWidth() - bankGap) / 2;
-    bankABounds = area.removeFromLeft(bankW);
-    area.removeFromLeft(bankGap);
-    bankBBounds = area;
+    const int bankW = (modArea.getWidth() - bankGap) / 2;
+    bankABounds = modArea.removeFromLeft(bankW);
+    modArea.removeFromLeft(bankGap);
+    bankBBounds = modArea;
 
     auto layoutBank = [this](const juce::Rectangle<int>& bankRect, size_t startIndex) {
         auto inner = bankRect.reduced(10, 8);
@@ -1217,4 +1336,7 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
 
     layoutBank(bankABounds, 0);
     layoutBank(bankBBounds, 5);
+
+    modLayerRoot.toFront(false);
+    settingsToggleButton.toFront(false);
 }

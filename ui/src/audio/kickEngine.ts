@@ -10,13 +10,17 @@ export interface RenderedKickResult {
   durationSec: number;
 }
 
-/** Local procedural one-shot renderer for non-kick drums (Snare, Hi-Hat, OpenHat, Tom) and V2 Bass. */
+/** Local procedural one-shot renderer for non-kick drums, V2 instruments, Trumpet, and VFX. */
 export async function renderPercussionOneShot(
-  type: Exclude<SoundType, "kick" | "synth" | "vocal" | "vfx">,
+  type: Exclude<SoundType, "kick" | "synth" | "vocal">,
   params: KickDspParams,
-  variationSeed = 0
+  variationSeed = 0,
+  prompt = ""
 ): Promise<RenderedKickResult> {
-  const durationSec = Math.max(0.15, Math.min(1.25, params.durationMs / 1000));
+  const isVfx = type === "riser" || type === "noise_texture";
+  const maxDurSec = isVfx ? 3.6 : 1.25;
+  const maxBodySec = isVfx ? 3.2 : 1.15;
+  const durationSec = Math.max(0.15, Math.min(maxDurSec, params.durationMs / 1000));
   const length = Math.floor(durationSec * SAMPLE_RATE);
 
   let seed =
@@ -31,7 +35,7 @@ export async function renderPercussionOneShot(
   const vB = nextRand();
   const vC = nextRand();
 
-  const bodySec = Math.max(0.06, Math.min(1.15, params.bodyDecayMs / 1000));
+  const bodySec = Math.max(0.06, Math.min(maxBodySec, params.bodyDecayMs / 1000));
   const clickGain = Math.max(0, Math.min(1, params.transientClickGain));
   const harmLevel = Math.max(0, Math.min(1, params.subHarmonicBoost));
   const drive = Math.max(0, Math.min(1, params.driveAmount));
@@ -382,21 +386,24 @@ export async function renderPercussionOneShot(
     type === "violin" ||
     type === "piano" ||
     type === "guitar" ||
-    type === "accordion"
+    type === "accordion" ||
+    type === "trumpet" ||
+    type === "riser" ||
+    type === "noise_texture"
   ) {
-    // V.2 Melodic physical models: acoustically refined Bell, Flûte traversière, Harpe, Violon, Piano, Guitare, Accordéon
+    // V.2/V.3 physical models: Bell, Flûte, Harpe, Violon, Piano, Guitare, Accordéon, Trompette, Riser, Noise/Texture
     const rawTone = new Float32Array(length);
     const rootSub = Math.max(32.7, Math.min(65.41, params.endFreqHz));
     const octScale =
       type === "guitar"
         ? 3.0
-        : type === "piano" || type === "accordion"
+        : type === "piano" || type === "accordion" || type === "riser"
         ? 4.0
-        : type === "harp"
+        : type === "harp" || type === "trumpet"
         ? 5.0
         : type === "violin"
         ? 6.0
-        : 8.0; // bell & flute
+        : 8.0; // bell, flute, noise_texture
     const f0 = rootSub * octScale * (1 + 0.002 * vA);
     const vibratoDelaySec = Math.max(0.05, Math.min(0.28, params.pitchDecayMs / 500));
 
@@ -697,7 +704,7 @@ export async function renderPercussionOneShot(
         const atk = t < 0.0014 ? t / 0.0014 : 1;
         rawTone[i] = (sum * 0.52 + keyThump + feltImpact + board) * atk;
       }
-    } else {
+    } else if (type === "accordion") {
       // Accordéon musette: zero background white noise! Warm asymmetrical free-reeds + grille formant + valve click
       const detuneAmt = 0.0052 + harmLevel * 0.0068; // wet musette chorus (~9-20 cents)
       const ratios = [1 - detuneAmt, 1.0, 1 + detuneAmt * 1.08];
@@ -738,6 +745,273 @@ export async function renderPercussionOneShot(
         const env = params.tailShape === "gated" ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.25);
         rawTone[i] = voiced * atk * env + valve;
       }
+    } else if (type === "trumpet") {
+      // Brass Trumpet: lip-reed harmonic excitation + velocity-linked brightness filter + bell formant + chiff
+      let phase = 0;
+      let lp1 = 0, lp2 = 0, bellFmt = 0, breathLp = 0;
+      const vibHz = 5.1 + 0.65 * vA;
+      const startLipHz = f0 * (0.985 - 0.015 * Math.max(0, vB));
+      const pitchGlideSec = Math.max(0.012, Math.min(0.045, params.pitchDecayMs / 1000));
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        const glide = 1 + (startLipHz / f0 - 1) * Math.exp(-t / pitchGlideSec);
+        const vibEnv = t > vibratoDelaySec ? Math.min(1, (t - vibratoDelaySec) / 0.24) : 0;
+        const vib = 1 + vibEnv * (0.0042 + harmLevel * 0.0045) * Math.sin(2 * Math.PI * vibHz * t);
+        phase += (2 * Math.PI * f0 * glide * vib) / SAMPLE_RATE;
+
+        // Asymmetric brass lip-buzz harmonic spectrum
+        let brass = 0;
+        const maxH = 12;
+        const brightness = 0.35 + 0.55 * (1 - Math.exp(-t / 0.065)) * Math.exp(-t / Math.max(0.28, bodySec * 1.15));
+        const cutoffH = 2.5 + brightness * (5.5 + clickGain * 3.5);
+        for (let h = 1; h <= maxH; h++) {
+          const tilt = Math.exp(-Math.max(0, h - 1) / cutoffH);
+          brass += (Math.sin(phase * h + h * 0.14) / Math.pow(h, 0.72)) * tilt;
+        }
+        // Subtle brass flare nonlinear saturation
+        const flared = Math.tanh(brass * (0.95 + drive * 0.85)) * 0.72;
+
+        // Brief lip-attack tongue chiff burst (first 22 ms)
+        breathLp = breathLp * 0.72 + nextRand() * 0.28;
+        const chiff =
+          t < 0.024
+            ? clickGain * 0.28 * Math.exp(-t / 0.0075) * breathLp
+            : 0;
+
+        // Trumpet bell formant (~1.1–1.6 kHz vocal brass projection)
+        const alpha = Math.min(0.42, 0.08 + brightness * 0.24 + clickGain * 0.08);
+        lp1 += alpha * (flared + chiff - lp1);
+        lp2 += alpha * (lp1 - lp2);
+        bellFmt += 0.14 * (lp1 - bellFmt);
+        const voiced = 0.54 * lp2 + 0.46 * (lp1 - bellFmt * 0.65);
+
+        const atk = t < 0.022 ? 0.5 - 0.5 * Math.cos((Math.PI * t) / 0.022) : 1;
+        const env = params.tailShape === "gated" ? shapeEnv(t, bodySec) : shapeEnv(t, bodySec * 1.32);
+        rawTone[i] = voiced * atk * env;
+      }
+    } else if (type === "riser") {
+      // VFX Riser: 6 distinct synthesis archetypes selected by prompt cue or variationSeed
+      const normPrompt = `${prompt} ${params.soundDesignNotes || ""}`
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      const hasCue = (kws: string[]) => kws.some((k) => normPrompt.includes(k));
+      let archetype = ((variationSeed >>> 0) + Math.abs(Math.round(vA * 100))) % 6;
+      if (hasCue(["whoosh", "jet", "vent", "wind", "air", "souffle"])) archetype = 0;
+      else if (hasCue(["shepard", "siren", "sirene", "gliss", "octave", "unison"])) archetype = 1;
+      else if (hasCue(["braam", "cinema", "cuivre", "horn", "brass", "sub"])) archetype = 2;
+      else if (hasCue(["alien", "scifi", "sci-fi", "laser", "fm", "warp", "espace"])) archetype = 3;
+      else if (hasCue(["stutter", "chopper", "gate", "pulse", "rythm", "trance"])) archetype = 4;
+      else if (hasCue(["shimmer", "cymbal", "cymbale", "reverse", "invers", "metal"])) archetype = 5;
+
+      const totalDur = Math.max(0.22, durationSec);
+      const curveExp = 1.25 + clickGain * 1.45 + (archetype % 2) * 0.25;
+      const startSweepHz = Math.max(58, f0 * (archetype === 2 ? 0.35 : archetype === 3 ? 0.45 : 0.65));
+      const endSweepHz = Math.min(
+        7600,
+        Math.max(820, params.startFreqHz * (archetype === 2 ? 4.2 : 8.5) + harmLevel * 1900)
+      );
+
+      let p1 = 0, p2 = 0, p3 = 0, pMod = 0;
+      let bpX1 = 0, bpX2 = 0, bpY1 = 0, bpY2 = 0;
+      let bp2X1 = 0, bp2X2 = 0, bp2Y1 = 0, bp2Y2 = 0;
+      let lp = 0;
+      const bellRatios = [1.0, 1.414, 1.98, 2.57, 3.19, 4.13];
+      const bellPhases = new Float64Array(bellRatios.length);
+
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        const u = Math.min(1, t / totalDur);
+        const shaped = Math.pow(u, curveExp);
+        const instHz = startSweepHz * Math.pow(endSweepHz / startSweepHz, shaped);
+        const wn = nextRand();
+        let sample = 0;
+
+        if (archetype === 0) {
+          // 0: Jet / Air Whoosh — dual swept resonant bandpass noise + subtle wind whistle
+          const fc1 = Math.min(SAMPLE_RATE * 0.38, 180 * Math.pow(48, shaped));
+          const fc2 = Math.min(SAMPLE_RATE * 0.42, 420 * Math.pow(24, shaped));
+          const q1 = 2.6 + params.punchBoostDb * 0.48;
+          const q2 = 4.2 + harmLevel * 3.0;
+          const w1 = (2 * Math.PI * fc1) / SAMPLE_RATE;
+          const a1 = Math.sin(w1) / (2 * q1);
+          const n1 = 1 + a1;
+          const y1 = (a1 / n1) * wn - (a1 / n1) * bpX2 - ((-2 * Math.cos(w1)) / n1) * bpY1 - ((1 - a1) / n1) * bpY2;
+          bpX2 = bpX1; bpX1 = wn; bpY2 = bpY1; bpY1 = y1;
+
+          const w2 = (2 * Math.PI * fc2) / SAMPLE_RATE;
+          const a2 = Math.sin(w2) / (2 * q2);
+          const n2 = 1 + a2;
+          const y2 = (a2 / n2) * wn - (a2 / n2) * bp2X2 - ((-2 * Math.cos(w2)) / n2) * bp2Y1 - ((1 - a2) / n2) * bp2Y2;
+          bp2X2 = bp2X1; bp2X1 = wn; bp2Y2 = bp2Y1; bp2Y1 = y2;
+
+          p1 += (2 * Math.PI * fc2 * 0.52) / SAMPLE_RATE;
+          sample = y1 * 0.72 + y2 * 0.42 + Math.sin(p1) * 0.14 * shaped;
+        } else if (archetype === 1) {
+          // 1: Shepard / Detuned Saw Siren Glide — smooth octave-layered rise
+          const octPos = ((u * 2.4 + (vB * 0.5 + 0.5)) % 1);
+          const baseShep = f0 * 0.5;
+          let shep = 0;
+          for (let k = 0; k < 3; k++) {
+            const pos = (octPos + k / 3) % 1;
+            const hz = baseShep * Math.pow(8, pos);
+            const envW = Math.sin(Math.PI * pos);
+            shep += Math.sin(2 * Math.PI * hz * t + k * 0.9) * envW * 0.45;
+          }
+          p1 += (2 * Math.PI * instHz) / SAMPLE_RATE;
+          p2 += (2 * Math.PI * instHz * 1.012) / SAMPLE_RATE;
+          const saw1 = 2 * ((p1 / (2 * Math.PI)) % 1) - 1;
+          const saw2 = 2 * ((p2 / (2 * Math.PI)) % 1) - 1;
+          lp += (0.04 + 0.34 * shaped) * ((saw1 + saw2) * 0.35 - lp);
+          sample = shep * 0.62 + lp * 0.52;
+        } else if (archetype === 2) {
+          // 2: Cinematic Sub / Braam Fifth Swell — low brassy power-chord rise
+          const lowHz = Math.max(42, f0 * (0.25 + 0.5 * shaped));
+          p1 += (2 * Math.PI * lowHz) / SAMPLE_RATE;
+          p2 += (2 * Math.PI * lowHz * 1.498) / SAMPLE_RATE;
+          p3 += (2 * Math.PI * lowHz * 2.006) / SAMPLE_RATE;
+          const s1 = 2 * ((p1 / (2 * Math.PI)) % 1) - 1;
+          const s2 = 2 * ((p2 / (2 * Math.PI)) % 1) - 1;
+          const s3 = 2 * ((p3 / (2 * Math.PI)) % 1) - 1;
+          const raw = Math.tanh((s1 * 0.55 + s2 * 0.42 + s3 * 0.34) * (1.2 + drive * 1.8));
+          lp += (0.03 + 0.28 * shaped) * (raw - lp);
+          sample = lp * 0.85 + Math.sin(p1) * 0.32;
+        } else if (archetype === 3) {
+          // 3: Sci-Fi FM / Alien Warp — nonlinear chirp FM sweep
+          const chirpHz = startSweepHz * Math.pow(Math.max(2, endSweepHz / startSweepHz), Math.pow(u, 1.15));
+          const ratio = 1.618 + (vB * 0.5 + 0.5) * 1.8;
+          pMod += (2 * Math.PI * chirpHz * ratio) / SAMPLE_RATE;
+          const fmIndex = (0.4 + 4.8 * shaped) * (0.7 + clickGain * 0.6);
+          p1 += (2 * Math.PI * chirpHz) / SAMPLE_RATE;
+          const carrier = Math.sin(p1 + Math.sin(pMod) * fmIndex);
+          const sub = Math.sin(p1 * 0.5) * 0.25;
+          sample = carrier * 0.72 + sub + wn * 0.08 * shaped;
+        } else if (archetype === 4) {
+          // 4: Rhythmic Stutter / Chopper Pulse — accelerating gate on rising harmonic chord
+          p1 += (2 * Math.PI * instHz * 0.5) / SAMPLE_RATE;
+          p2 += (2 * Math.PI * instHz * 0.749) / SAMPLE_RATE;
+          p3 += (2 * Math.PI * instHz * 1.004) / SAMPLE_RATE;
+          const chord =
+            (2 * ((p1 / (2 * Math.PI)) % 1) - 1) * 0.34 +
+            (2 * ((p2 / (2 * Math.PI)) % 1) - 1) * 0.30 +
+            (2 * ((p3 / (2 * Math.PI)) % 1) - 1) * 0.30;
+          lp += (0.05 + 0.32 * shaped) * (chord - lp);
+          const gateHz = 2.4 + 24 * Math.pow(u, 1.55);
+          const gatePhase = (gateHz * t) % 1;
+          const gate = gatePhase < 0.52 ? 1.0 : 0.08 + 0.28 * u;
+          sample = (lp * 0.8 + wn * 0.16 * shaped) * gate;
+        } else {
+          // 5: Shimmer / Reverse Cymbal Wash — metallic inharmonic cluster swelling upward
+          let metal = 0;
+          const baseM = Math.max(320, f0 * 1.45);
+          for (let b = 0; b < bellRatios.length; b++) {
+            const hz = baseM * bellRatios[b] * (0.94 + 0.22 * shaped);
+            bellPhases[b] += (2 * Math.PI * hz) / SAMPLE_RATE;
+            metal += Math.sin(bellPhases[b] + Math.sin(bellPhases[b] * 2.1) * 0.45 * shaped);
+          }
+          metal /= bellRatios.length;
+          const fc = Math.min(SAMPLE_RATE * 0.40, 1200 + 6800 * shaped);
+          const w0 = (2 * Math.PI * fc) / SAMPLE_RATE;
+          const alpha = Math.sin(w0) / (2 * (1.2 + harmLevel * 1.5));
+          const a0 = 1 + alpha;
+          const air = (alpha / a0) * wn - (alpha / a0) * bpX2 - ((-2 * Math.cos(w0)) / a0) * bpY1 - ((1 - alpha) / a0) * bpY2;
+          bpX2 = bpX1; bpX1 = wn; bpY2 = bpY1; bpY1 = air;
+          sample = metal * 0.52 + air * 0.62;
+        }
+
+        const amp = Math.pow(u, 1.15);
+        const cutStart = params.tailShape === "gated" ? 0.945 : 0.965;
+        const tailCut = u > cutStart ? Math.max(0, (1 - u) / (1 - cutStart)) : 1;
+        rawTone[i] = sample * amp * tailCut;
+      }
+    } else if (type === "noise_texture") {
+      // VFX Noise / Texture: melodic harmonic pad bed tuned to f0 + high sustained RMS plateau (2x-3x longer) + air/vinyl grain
+      const normPrompt = `${prompt} ${params.soundDesignNotes || ""}`
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+      const hasCue = (kws: string[]) => kws.some((k) => normPrompt.includes(k));
+      let palette = ((variationSeed >>> 0) + Math.abs(Math.round(vB * 100))) % 4;
+      if (hasCue(["maj", "lumineu", "clair", "celeste", "crystal", "cristal"])) palette = 0;
+      else if (hasCue(["min", "sombre", "dark", "melancol", "nocturne"])) palette = 1;
+      else if (hasCue(["drone", "profond", "deep", "sub", "nappe"])) palette = 2;
+      else if (hasCue(["sus", "ether", "space", "espace", "dream", "reve"])) palette = 3;
+
+      const chordRatios =
+        palette === 0
+          ? [0.5, 1.0, 1.26, 1.498, 1.888] // Major 7th warm pad
+          : palette === 1
+          ? [0.5, 1.0, 1.189, 1.498, 1.782] // Minor 7th / atmospheric pad
+          : palette === 2
+          ? [0.5, 1.0, 1.498, 2.0, 2.996] // Open fifth drone
+          : [0.5, 1.0, 1.122, 1.498, 2.245]; // Sus2 / ethereal shimmer
+
+      const vPhases = new Float64Array(chordRatios.length);
+      const vPhasesDet = new Float64Array(chordRatios.length);
+      let pink0 = 0, pink1 = 0, pink2 = 0;
+      let bpX1 = 0, bpX2 = 0, bpY1 = 0, bpY2 = 0;
+      let lp = 0;
+      const baseHz = Math.max(110, Math.min(440, f0 * 0.5));
+      const centerBase = Math.max(320, Math.min(6800, params.transientToneHz * (0.55 + harmLevel * 0.5)));
+      const modRate = 0.28 + (params.pitchDecayMs / 160) * 1.15;
+      const totalDur = Math.max(0.24, durationSec);
+      const attackSec = Math.min(0.16, totalDur * 0.1);
+      const releaseStart = params.tailShape === "tight" ? 0.62 : params.tailShape === "gated" ? 0.88 : 0.84;
+      const crackleProb = hasCue(["vinyle", "vinyl", "dust", "poussier", "pluie", "rain"])
+        ? 0.0012 + clickGain * 0.0028
+        : 0.00025 + clickGain * 0.0012;
+
+      for (let i = 0; i < length; i++) {
+        const t = i / SAMPLE_RATE;
+        const u = Math.min(1, t / totalDur);
+        const wn = nextRand();
+
+        // Tuned harmonic pad voices with slow organic breathing detune
+        let melodicPad = 0;
+        for (let k = 0; k < chordRatios.length; k++) {
+          const drift = 1 + 0.0028 * Math.sin(2 * Math.PI * (0.18 + k * 0.09) * t + k * 1.3 + vA);
+          const hz = baseHz * chordRatios[k] * drift;
+          const det = 1.003 + 0.0025 * (k % 2 === 0 ? 1 : -1) + harmLevel * 0.003;
+          vPhases[k] += (2 * Math.PI * hz) / SAMPLE_RATE;
+          vPhasesDet[k] += (2 * Math.PI * hz * det) / SAMPLE_RATE;
+          const voiceWave =
+            0.55 * Math.sin(vPhases[k]) +
+            0.28 * Math.sin(vPhasesDet[k]) +
+            0.17 * Math.sin(vPhases[k] * 2);
+          const breath = 0.72 + 0.28 * Math.sin(2 * Math.PI * (0.22 + k * 0.11) * t + k * 2.1 + vC);
+          const weight = k === 0 ? 0.85 : k <= 2 ? 1.0 : 0.7;
+          melodicPad += voiceWave * breath * weight;
+        }
+        melodicPad /= chordRatios.length;
+
+        // Warm pink noise air layer + optional vinyl/rain micro-crackle
+        pink0 = 0.997 * pink0 + wn * 0.029;
+        pink1 = 0.985 * pink1 + wn * 0.032;
+        pink2 = 0.950 * pink2 + wn * 0.048;
+        const pink = (pink0 + pink1 + pink2 + wn * 0.08) * 0.62;
+        const crackle = Math.abs(nextRand()) > 1 - crackleProb ? nextRand() * (0.28 + clickGain * 0.35) : 0;
+
+        // Slow resonant formant breathing filter on the air/grain bed
+        const mod = Math.sin(2 * Math.PI * modRate * t + vA * 3.14) * 0.5 + 0.5;
+        const fc = Math.max(220, Math.min(SAMPLE_RATE * 0.36, centerBase * (0.58 + 0.82 * mod)));
+        const q = 0.9 + harmLevel * 2.4;
+        const w0 = (2 * Math.PI * fc) / SAMPLE_RATE;
+        const alpha = Math.sin(w0) / (2 * q);
+        const a0 = 1 + alpha;
+        const bp = (alpha / a0) * pink - (alpha / a0) * bpX2 - ((-2 * Math.cos(w0)) / a0) * bpY1 - ((1 - alpha) / a0) * bpY2;
+        bpX2 = bpX1; bpX1 = pink; bpY2 = bpY1; bpY1 = bp;
+        lp += (0.06 + 0.18 * (1 - drive * 0.35)) * (pink - lp);
+
+        // Melodic harmonic bed carries the main energy (~68%), filtered noise texture enriches (~32%)
+        const airBed = bp * 0.58 + lp * 0.30 + crackle * 0.45;
+        const mixed = melodicPad * 0.92 + airBed * (0.34 + clickGain * 0.24);
+
+        // High sustained RMS plateau across 84% of duration (smooth fade-in/fade-out)
+        const atk = t < attackSec ? 0.5 - 0.5 * Math.cos((Math.PI * t) / attackSec) : 1;
+        const rel = u > releaseStart ? Math.cos(((u - releaseStart) / Math.max(0.01, 1 - releaseStart)) * (Math.PI / 2)) : 1;
+        const swell = 0.90 + 0.10 * Math.sin(2 * Math.PI * (0.35 + vA * 0.1) * t);
+        rawTone[i] = mixed * atk * Math.max(0, rel) * swell;
+      }
     }
 
     const toneBuf = offline.createBuffer(1, length, SAMPLE_RATE);
@@ -747,7 +1021,10 @@ export async function renderPercussionOneShot(
 
     const bodyEq = offline.createBiquadFilter();
     bodyEq.type = "peaking";
-    bodyEq.frequency.value = Math.max(120, Math.min(2400, f0 * (type === "violin" || type === "accordion" ? 1.8 : 1.3)));
+    bodyEq.frequency.value = Math.max(
+      120,
+      Math.min(2400, f0 * (type === "violin" || type === "accordion" || type === "trumpet" ? 1.8 : 1.3))
+    );
     bodyEq.Q.value = 1.0;
     bodyEq.gain.value = Math.max(0, Math.min(9, params.punchBoostDb * 0.55));
 

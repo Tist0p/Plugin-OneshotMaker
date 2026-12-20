@@ -3,16 +3,17 @@ export type PluginCategory = "drums" | "bass" | "strings" | "wind" | "keys" | "s
 export type DrumSoundType = "kick" | "snare" | "hihat" | "openhat" | "tom";
 export type BassSoundType = "bass";
 export type StringSoundType = "harp" | "violin" | "guitar";
-export type WindSoundType = "flute" | "accordion";
+export type WindSoundType = "flute" | "accordion" | "trumpet";
 export type KeysSoundType = "piano" | "bell";
+export type VfxSoundType = "riser" | "noise_texture";
 export type MelodicSoundType =
   | BassSoundType
   | StringSoundType
   | WindSoundType
   | KeysSoundType
+  | VfxSoundType
   | "synth"
-  | "vocal"
-  | "vfx";
+  | "vocal";
 export type SoundType = DrumSoundType | MelodicSoundType;
 
 export type TailShape = "tight" | "round" | "boomy" | "gated";
@@ -74,3 +75,22 @@ export interface GeneratedSample {
   feedbackSubmitting?: boolean;
   feedbackSubmittedAt?: number;
 }
+
+export interface CategoryAccent {
+  accent: string;
+  bright: string;
+  dim: string;
+}
+
+/** Left-to-right blue -> green accent gradient assigned to the 8 instrument categories. */
+export const CATEGORY_ACCENTS: Record<PluginCategory, CategoryAccent> = {
+  drums:   { accent: "#5CB8FF", bright: "#B3DDFF", dim: "#2D6C99" },
+  bass:    { accent: "#4ED0F5", bright: "#AEEBFF", dim: "#277991" },
+  strings: { accent: "#45DFDF", bright: "#AEF5F5", dim: "#248080" },
+  wind:    { accent: "#45E6C4", bright: "#B0F7E8", dim: "#248570" },
+  keys:    { accent: "#4EE6A3", bright: "#B4F7DA", dim: "#27855C" },
+  synth:   { accent: "#5EE384", bright: "#BBF5CB", dim: "#308048" },
+  vocals:  { accent: "#74E067", bright: "#C5F5BF", dim: "#3D7F36" },
+  vfx:     { accent: "#8CE053", bright: "#D0F5B8", dim: "#4D822A" },
+};
+

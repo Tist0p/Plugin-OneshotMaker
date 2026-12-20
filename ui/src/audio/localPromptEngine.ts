@@ -301,7 +301,7 @@ export function generateLocalKickParams(input: {
     .replace(/[\u0300-\u036f]/g, "");
 
   const base = GENRE_PROFILES[input.genre] ?? GENRE_PROFILES["Techno"];
-  const targetDuration = clamp(Math.round(input.durationMs || 380), 150, 1200);
+  const targetDuration = clamp(Math.round(input.durationMs || 380), 150, 3500);
 
   let startFreqHz = base.startFreqHz;
   let endFreqHz = base.endFreqHz;
@@ -458,6 +458,45 @@ export function generateLocalKickParams(input: {
     lowpassCutoffHz = 3600;
     punchBoostDb = 2.8;
     tailShape = "round";
+  } else if (soundType === "trumpet") {
+    // Expressive brass trumpet: bright lip attack + warm bell projection
+    startFreqHz = 285;
+    endFreqHz = 58.27;
+    pitchDecayMs = 34;
+    bodyRatio = 0.84;
+    transientClickGain = 0.52;
+    transientToneHz = 2600;
+    driveAmount = 0.22;
+    subHarmonicBoost = 0.48;
+    lowpassCutoffHz = 6200;
+    punchBoostDb = 3.8;
+    tailShape = "round";
+  } else if (soundType === "riser") {
+    // VFX Riser: dramatic upward sweep & resonant tension noise
+    startFreqHz = 310;
+    endFreqHz = 55;
+    pitchDecayMs = 72;
+    bodyRatio = 0.92;
+    transientClickGain = 0.58;
+    transientToneHz = 3800;
+    driveAmount = 0.28;
+    subHarmonicBoost = 0.64;
+    lowpassCutoffHz = 9200;
+    punchBoostDb = 4.2;
+    tailShape = "gated";
+  } else if (soundType === "noise_texture") {
+    // VFX Noise / Texture: evolving filtered air/tape bed & vinyl crackles
+    startFreqHz = 180;
+    endFreqHz = 49;
+    pitchDecayMs = 56;
+    bodyRatio = 0.9;
+    transientClickGain = 0.36;
+    transientToneHz = 2400;
+    driveAmount = 0.18;
+    subHarmonicBoost = 0.42;
+    lowpassCutoffHz = 6400;
+    punchBoostDb = 2.0;
+    tailShape = "round";
   }
 
   let bodyDecayMs = Math.round(targetDuration * bodyRatio);
@@ -473,7 +512,10 @@ export function generateLocalKickParams(input: {
     soundType === "violin" ||
     soundType === "piano" ||
     soundType === "guitar" ||
-    soundType === "accordion";
+    soundType === "accordion" ||
+    soundType === "trumpet" ||
+    soundType === "riser" ||
+    soundType === "noise_texture";
 
   const detectedCues: string[] = [];
 
@@ -781,7 +823,7 @@ export function generateLocalKickParams(input: {
   startFreqHz = Math.round(clamp(startFreqHz, 110, 460));
   endFreqHz = Number(clamp(endFreqHz, 32, 78).toFixed(2));
   pitchDecayMs = Math.round(clamp(pitchDecayMs, 14, 160));
-  bodyDecayMs = Math.round(clamp(bodyDecayMs, 90, Math.min(1150, targetDuration * 0.92)));
+  bodyDecayMs = Math.round(clamp(bodyDecayMs, 90, Math.min(3200, targetDuration * 0.92)));
   transientClickGain = Number(clamp(transientClickGain, 0, 1).toFixed(2));
   transientToneHz = Math.round(clamp(transientToneHz, 650, 6500));
   driveAmount = Number(clamp(driveAmount, 0, 1).toFixed(2));
@@ -926,6 +968,41 @@ export function generateRandomPrompt(soundType: SoundType): string {
     const bellow = ["attaque de soufflet nette", "mise en vibration souple", "jeu détaché staccato", "pression régulière"];
     const tails = ["anches légèrement désaccordées", "grain boisé naturel", "souffle discret réaliste", "tenue chaleureuse"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(bellow)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "trumpet") {
+    const bases = ["Trompette solo", "Trompette jazz", "Trompette cuivrée", "Trompette fanfare"];
+    const colors = ["brillante et puissante", "feutrée avec sourdine", "chaude vintage", "incisive et lumineuse", "expressive cinéma"];
+    const atk = ["attaque franche de langue", "mise en lèvre douce", "accent staccato net", "souffle nerveux"];
+    const tails = ["vibrato naturel en fin de note", "projection pavillon ouverte", "grain cuivre léger", "tenue noble"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(atk)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "riser") {
+    const bases = [
+      "Riser whoosh jet",
+      "Riser shepard sirène",
+      "Riser braam cinéma",
+      "Riser alien sci-fi FM",
+      "Riser stutter chopper",
+      "Riser shimmer cymbale inversée",
+    ];
+    const colors = ["tendu et filtré", "brillant et nerveux", "sombre industriel", "aérien large", "agressif saturé", "métallique profond"];
+    const motion = ["montée de pitch exponentielle", "balayage résonant progressif", "accélération rythmique trance", "modulation warp en spirale"];
+    const tails = ["coupure nette avant le drop", "tension progressive longue", "fin gated sèche", "impact imminent"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
+  }
+  if (soundType === "noise_texture") {
+    const bases = [
+      "Nappe texture mélodique majeure",
+      "Atmosphère mineure sombre",
+      "Drone profond analogique",
+      "Texture éthérée sus2 spatiale",
+      "Lit sonore vinyle lumineux",
+      "Nappe cristalline pluie fine",
+    ];
+    const colors = ["chaleureuse en bande tape", "poussiéreuse lo-fi", "aérienne filtrée", "soyeuse harmonique", "organique cinéma"];
+    const motion = ["accord tenu et respiration lente", "harmoniques douces et craquements discrets", "mouvement lent de formant", "gonflement progressif homogène"];
+    const tails = ["sustain long et ample", "fondu doux naturel", "plateau volumineux équilibré", "espace immersif"];
+    return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
   }
 
   const bases = ["Kick", "Kick studio", "Gros kick", "Kick club"];
