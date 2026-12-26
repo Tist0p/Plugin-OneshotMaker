@@ -924,6 +924,8 @@ private:
     std::array<juce::TextButton, 8> categoryTabButtons;
     juce::Label soundTypeLabel { {}, "SON" };
     juce::ComboBox soundTypeBox;
+    juce::Label vocalGenderLabel { {}, "VOIX" };
+    juce::ComboBox vocalGenderBox;
     juce::ComboBox genreBox;
     juce::ComboBox keyLockBox;
     VerticalModeToggleButton channelModeToggle;
@@ -994,6 +996,7 @@ private:
     juce::Rectangle<int> bankABounds;
     juce::Rectangle<int> bankBBounds;
 
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> vocalGenderAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> genreAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> keyLockAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> durationAttachment;

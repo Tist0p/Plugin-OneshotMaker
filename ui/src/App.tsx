@@ -21,6 +21,7 @@ import {
   type OutputChannelMode,
   type PluginCategory,
   type SoundType,
+  type VocalGender,
 } from "./types/plugin";
 
 const STORAGE_KEY = "oneshot_forge_samples_v0";
@@ -348,6 +349,7 @@ export default function App() {
   const [durationMs, setDurationMs] = useState<number>(360);
   const [prompt, setPrompt] = useState<string>(DEFAULT_INITIAL_PROMPT);
   const [vocalText, setVocalText] = useState<string>("");
+  const [vocalGender, setVocalGender] = useState<VocalGender>("female");
   const [simpleStyleMode, setSimpleStyleMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem(STYLE_MODE_STORAGE_KEY) === "1";
@@ -776,10 +778,18 @@ export default function App() {
       lockedKeyId,
       soundType: nextSound,
     });
-    const merged = mergeWithLocks(autoParams, params);
+    const merged: KickDspParams = {
+      ...mergeWithLocks(autoParams, params),
+      vocalGender,
+    };
     xyBaseParamsRef.current = merged;
     setAiBaseParams(merged);
     setParams(merged);
+  };
+
+  const handleVocalGenderChange = (nextGender: VocalGender) => {
+    setVocalGender(nextGender);
+    setParams((prev) => ({ ...prev, vocalGender: nextGender }));
   };
 
   const handleCategorySwitch = (nextCat: PluginCategory) => {
@@ -847,7 +857,10 @@ export default function App() {
         lockedKeyId,
         soundType,
       });
-      const generatedParams = mergeWithLocks(rawGenerated, params);
+      const generatedParams: KickDspParams = {
+        ...mergeWithLocks(rawGenerated, params),
+        vocalGender,
+      };
 
       pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb, channelMode });
       const nextSeed = Math.floor(Math.random() * 0x7ffffffe) + 1;
@@ -885,6 +898,7 @@ export default function App() {
         createdAt: Date.now(),
         prompt: prompt.trim(),
         vocalText: isVocalMode ? effectiveVocalText : undefined,
+        vocalGender: isVocalMode ? vocalGender : undefined,
         genre,
         category,
         soundType,
@@ -955,10 +969,12 @@ export default function App() {
     setGenre(sample.genre);
     setPrompt(sample.prompt);
     setVocalText(sample.vocalText ?? "");
+    const nextGender: VocalGender = sample.vocalGender ?? sample.params.vocalGender ?? "female";
+    setVocalGender(nextGender);
     setDurationMs(sample.params.durationMs);
     setLockedKeyId(sample.params.lockedKeyId || "free");
     setAiBaseParams(sample.aiBaseParams ?? sample.params);
-    setParams(sample.params);
+    setParams({ ...sample.params, vocalGender: nextGender });
     setActiveSampleId(sample.id);
   };
 
@@ -1332,6 +1348,31 @@ export default function App() {
                   </select>
                 </div>
 
+                {category === "vocals" && (
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="vocal-gender-select"
+                      className="text-[11px] font-mono uppercase tracking-wider text-[#8592A3] whitespace-nowrap"
+                    >
+                      Voix
+                    </label>
+                    <select
+                      id="vocal-gender-select"
+                      value={vocalGender}
+                      onChange={(e) => handleVocalGenderChange(e.target.value as VocalGender)}
+                      title="V3 entraîne en priorité la voix féminine anglaise. Les 3 autres combinaisons restent utilisables et seront affinées en V4."
+                      className="hw-input text-xs font-medium px-2.5 py-1.5 cursor-pointer"
+                    >
+                      <option value="female" className="bg-[#0E1116]">
+                        {soundType === "vocal_fr" ? "Femme (V4)" : "Femme (V3)"}
+                      </option>
+                      <option value="male" className="bg-[#0E1116]">
+                        Homme (V4)
+                      </option>
+                    </select>
+                  </div>
+                )}
+
                 <div className="flex items-center gap-2">
                   <label
                     htmlFor="genre-select"
@@ -1493,7 +1534,9 @@ export default function App() {
                 </label>
                 <span className="text-[11px] font-mono text-[#8592A3]">
                   {isVocalMode
-                    ? "Voix : grave, femme, robot, vocoder, whisper, choeur, radio, autotune…"
+                    ? soundType === "vocal_en" && vocalGender === "female"
+                      ? "V3 actif : English Female · Timbre : robot, whisper, choeur, radio, autotune…"
+                      : "Actif (affiné en V4) · V3 dédié à English Female · Timbre : robot, whisper, choeur, radio…"
                     : "Mots-clés : sec, gras, 808, distordu, cliquant, chaud, lo-fi, punchy, gated…"}
                 </span>
               </div>

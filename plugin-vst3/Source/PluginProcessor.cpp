@@ -139,6 +139,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneShotForgeAudioProcessor::
                             "Bell", "Flute traversiere", "Harpe", "Violon", "Piano", "Guitare", "Accordeon",
                             "Riser", "Trompette", "Noise / Texture", "Synth Pad", "Synth Stab",
                             "Synth Acid 303", "Synth Brass", "Pluck", "Vocal (FR)" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        "vocalGender", "Genre de voix", juce::StringArray { "Femme", "Homme" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         "genreIndex", "Genre", 0, static_cast<int>(PromptConditioner::getGenres().size()) - 1, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
@@ -725,8 +727,10 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
             return;
         auto rawParsed = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex, soundType);
         rawParsed.vocalText = vocalTextCopy;
+        rawParsed.vocalGender = currentDsp.vocalGender;
         auto parsed = mergeDspWithLocks(rawParsed, currentDsp);
         parsed.vocalText = vocalTextCopy;
+        parsed.vocalGender = currentDsp.vocalGender;
         const bool tryOnnx = onnxEngine.supportsSoundType(soundType);
         auto result = onnxEngine.renderFromDspParams(prompt, genre, parsed, tryOnnx, varSeed, soundType);
 
@@ -1105,6 +1109,7 @@ void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p, i
     setParam("lowpassCutoffHz", static_cast<float>(p.lowpassCutoffHz));
     setParam("punchBoostDb", static_cast<float>(p.punchBoostDb));
     setParam("tailShape", static_cast<float>(static_cast<int>(p.tailShape)));
+    setParam("vocalGender", static_cast<float>(juce::jlimit(0, 1, p.vocalGender)));
 }
 
 void OneShotForgeAudioProcessor::applyDspParamsToApvtsSafe(const KickDspParams& p, int genreIndexOverride, int soundTypeOverride)
@@ -1150,6 +1155,7 @@ KickDspParams OneShotForgeAudioProcessor::readDspParamsFromApvts() const
     p.lowpassCutoffHz = apvts.getRawParameterValue("lowpassCutoffHz")->load();
     p.punchBoostDb = apvts.getRawParameterValue("punchBoostDb")->load();
     p.tailShape = static_cast<TailShape>(juce::roundToInt(apvts.getRawParameterValue("tailShape")->load()));
+    p.vocalGender = juce::jlimit(0, 1, juce::roundToInt(apvts.getRawParameterValue("vocalGender")->load()));
     return p;
 }
 

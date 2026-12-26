@@ -210,13 +210,26 @@ def _normalize_and_pad(sig: np.ndarray, target_peak: float = 0.94, fade_ms: floa
     return padded
 
 
-def _one_pole_lp(x: np.ndarray, cutoff_hz: float) -> np.ndarray:
-    c = float(np.clip(cutoff_hz, 40.0, SAMPLE_RATE * 0.45))
-    alpha = float(np.exp(-2.0 * np.pi * c / SAMPLE_RATE))
+def _one_pole_lp(x: np.ndarray, cutoff_hz: float | np.ndarray) -> np.ndarray:
+    if np.ndim(cutoff_hz) == 0:
+        c = float(np.clip(float(cutoff_hz), 40.0, SAMPLE_RATE * 0.45))
+        alpha = float(np.exp(-2.0 * np.pi * c / SAMPLE_RATE))
+        out = np.empty_like(x)
+        y = 0.0
+        for i in range(len(x)):
+            y = (1.0 - alpha) * x[i] + alpha * y
+            out[i] = y
+        return out
+    c_arr = np.clip(np.asarray(cutoff_hz, dtype=np.float64), 40.0, SAMPLE_RATE * 0.45)
+    alpha_arr = np.exp(-2.0 * np.pi * c_arr / SAMPLE_RATE)
+    n = len(x)
+    if len(alpha_arr) != n:
+        alpha_arr = np.interp(np.linspace(0.0, 1.0, n), np.linspace(0.0, 1.0, len(alpha_arr)), alpha_arr)
     out = np.empty_like(x)
     y = 0.0
-    for i in range(len(x)):
-        y = (1.0 - alpha) * x[i] + alpha * y
+    for i in range(n):
+        a = float(alpha_arr[i])
+        y = (1.0 - a) * x[i] + a * y
         out[i] = y
     return out
 

@@ -39,6 +39,7 @@ struct KickDspParams
     juce::String suggestedFilename { "kick_techno_50hz" };
     juce::String notes;
     juce::String vocalText;
+    int vocalGender = 0; // 0 = Femme (EN Female V3, FR Female V4), 1 = Homme (V4)
 };
 
 struct TextTokenBatch

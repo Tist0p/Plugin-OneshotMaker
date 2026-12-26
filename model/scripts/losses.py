@@ -149,6 +149,97 @@ class HighFreqTiltLoss(nn.Module):
         return hf_match + 0.45 * excess_hf
 
 
+class LogMelSpectrogramLoss(nn.Module):
+    """
+    Perte perceptuelle Log-Mel multi-bandes (80 bandes, 60 Hz – 12 kHz) sans torchaudio.
+    Essentielle pour la fidélité des formants vocaux (250 Hz – 4.5 kHz) et la clarté des consonnes.
+    """
+
+    def __init__(
+        self,
+        sample_rate: int = 44100,
+        n_fft: int = 1024,
+        hop_length: int = 256,
+        n_mels: int = 80,
+        f_min: float = 60.0,
+        f_max: float = 12000.0,
+    ) -> None:
+        super().__init__()
+        self.n_fft = n_fft
+        self.hop_length = hop_length
+        self.register_buffer("window", torch.hann_window(n_fft), persistent=False)
+        self.register_buffer("mel_fb", self._build_mel_filterbank(sample_rate, n_fft, n_mels, f_min, f_max), persistent=False)
+
+        # Pondération accrue sur la zone intelligible des formants humains (250..4500 Hz)
+        mel_min = self._hz_to_mel(f_min)
+        mel_max = self._hz_to_mel(f_max)
+        mel_centers = torch.linspace(mel_min, mel_max, n_mels)
+        hz_centers = 700.0 * (torch.pow(10.0, mel_centers / 2595.0) - 1.0)
+        weights = torch.where((hz_centers >= 250.0) & (hz_centers <= 4500.0), torch.tensor(1.35), torch.tensor(0.90))
+        self.register_buffer("band_weights", weights.view(1, n_mels, 1), persistent=False)
+
+    @staticmethod
+    def _hz_to_mel(hz: float) -> float:
+        import math
+        return 2595.0 * math.log10(1.0 + hz / 700.0)
+
+    @classmethod
+    def _build_mel_filterbank(
+        cls,
+        sr: int,
+        n_fft: int,
+        n_mels: int,
+        f_min: float,
+        f_max: float,
+    ) -> torch.Tensor:
+        n_freqs = n_fft // 2 + 1
+        mel_pts = torch.linspace(cls._hz_to_mel(f_min), cls._hz_to_mel(min(f_max, sr * 0.49)), n_mels + 2)
+        hz_pts = 700.0 * (torch.pow(10.0, mel_pts / 2595.0) - 1.0)
+        fft_freqs = torch.linspace(0.0, sr * 0.5, n_freqs)
+        fb = torch.zeros(n_mels, n_freqs)
+        for m in range(n_mels):
+            f_left, f_center, f_right = hz_pts[m], hz_pts[m + 1], hz_pts[m + 2]
+            up = (fft_freqs - f_left) / (f_center - f_left).clamp_min(1e-6)
+            down = (f_right - fft_freqs) / (f_right - f_center).clamp_min(1e-6)
+            fb[m] = torch.clamp(torch.minimum(up, down), min=0.0)
+        # Normalisation énergétique Slaney-like légère
+        enorm = 2.0 / (hz_pts[2:] - hz_pts[:-2]).clamp_min(1.0)
+        fb = fb * enorm.unsqueeze(1)
+        return fb
+
+    def _log_mel(self, wav: torch.Tensor) -> torch.Tensor:
+        win = self.window.to(wav.device)
+        fb = self.mel_fb.to(wav.device)
+        spec = torch.stft(
+            wav,
+            n_fft=self.n_fft,
+            hop_length=self.hop_length,
+            win_length=self.n_fft,
+            window=win,
+            return_complex=True,
+        )
+        mag = torch.abs(spec).clamp_min(1e-6)
+        mel = torch.matmul(fb, mag)
+        return torch.log(mel.clamp_min(1e-5))
+
+    def forward(
+        self,
+        pred: torch.Tensor,
+        target: torch.Tensor,
+        sample_mask: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        p_mel = self._log_mel(pred)
+        t_mel = self._log_mel(target)
+        bw = self.band_weights.to(pred.device)
+        per_item = (torch.abs(p_mel - t_mel) * bw).mean(dim=(1, 2))
+        if sample_mask is None:
+            return per_item.mean()
+        m = sample_mask.float()
+        if m.sum() < 1e-6:
+            return torch.tensor(0.0, device=pred.device)
+        return (per_item * m).sum() / m.sum().clamp_min(1e-6)
+
+
 def discriminator_adversarial_loss(
     disc_real_outputs: list[torch.Tensor],
     disc_generated_outputs: list[torch.Tensor],

@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
-Génère une banque importante de samples vocaux SECS (FR + EN, 44.1 kHz mono)
-dans model/data/raw_vocals/{en,fr}/ pour entraîner OneShot Forge V3 via ./train.sh.
+Génère une banque étendue de samples vocaux SECS (FR + EN, 44.1 kHz mono)
+dans model/data/raw_vocals/{en,fr}/ avec métadonnées riches (_metadata_vocals.jsonl)
+pour entraîner OneShot Forge V3 via ./train.sh.
 
 Backends supportés (--backend auto par défaut) :
-  1. piper   : TTS neuronal local Piper ONNX (qualité vocale humaine/organique, hors-ligne)
+  1. piper   : TTS neuronal local Piper ONNX multi-voix / multi-locuteurs (qualité organique, hors-ligne)
   2. espeak  : Repli local espeak-ng / espeak si installé
   3. formant : Repli pur stdlib Python (wave + struct + math, aucune dépendance requise)
 
 Usage :
-  python model/scripts/generate_vocal_samples.py --per-lang 180
-  python model/scripts/generate_vocal_samples.py --per-lang 240 --backend piper
+  python model/scripts/generate_vocal_samples.py --per-lang 240
+  python model/scripts/generate_vocal_samples.py --per-lang 320 --backend piper
 """
 
 from __future__ import annotations
@@ -23,14 +24,22 @@ import random
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 import wave
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 TARGET_SR = 44100
 MAX_SEC = 1.18
+
+MALE_VOICE_HINTS = (
+    "ryan", "joe", "tom", "gilles", "danny", "bryce", "norman",
+    "alan", "john", "sam", "arthur", "northern_english_male", "male",
+)
+FEMALE_VOICE_HINTS = (
+    "siwis", "lessac", "alba", "amy", "cori", "jenny", "kristin",
+    "southern_english_female", "female",
+)
 
 ENGLISH_BANK: List[str] = [
     # Phrases signatures & club one-shots
@@ -84,77 +93,28 @@ ENGLISH_BANK: List[str] = [
     "low frequency",
     "after midnight",
     "future sound",
+    "bring it back",
+    "hands up high",
+    "feel the sub",
+    "step inside",
+    "override engaged",
+    "target locked",
+    "launch sequence",
+    "pulse detected",
+    "crystal clear",
+    "ghost in the machine",
     # Mots simples, chops & ad-libs secs
-    "yeah",
-    "hey",
-    "yo",
-    "oh",
-    "ah",
-    "go",
-    "now",
-    "stop",
-    "drop",
-    "bass",
-    "fire",
-    "night",
-    "light",
-    "dark",
-    "dream",
-    "ghost",
-    "shadow",
-    "echo",
-    "pulse",
-    "wave",
-    "void",
-    "space",
-    "time",
-    "mind",
-    "soul",
-    "heart",
-    "voice",
-    "sound",
-    "music",
-    "beat",
-    "kick",
-    "sub",
-    "boom",
-    "wait",
-    "listen",
-    "breathe",
-    "dance",
-    "jump",
-    "rise",
-    "fall",
-    "ready",
-    "again",
-    "forever",
-    "energy",
-    "electric",
-    "digital",
-    "cosmic",
-    "future",
-    "machine",
-    "robot",
-    "alien",
-    "one",
-    "two",
-    "three",
-    "four",
-    "zero",
-    "alpha",
-    "omega",
-    "okay",
-    "alright",
-    "freeze",
-    "ignite",
-    "release",
-    "danger",
-    "warning",
-    "control",
-    "silence",
-    "thunder",
-    "crystal",
-    "mirror",
+    "yeah", "hey", "yo", "oh", "ah", "go", "now", "stop", "drop", "bass",
+    "fire", "night", "light", "dark", "dream", "ghost", "shadow", "echo",
+    "pulse", "wave", "void", "space", "time", "mind", "soul", "heart",
+    "voice", "sound", "music", "beat", "kick", "sub", "boom", "wait",
+    "listen", "breathe", "dance", "jump", "rise", "fall", "ready", "again",
+    "forever", "energy", "electric", "digital", "cosmic", "future",
+    "machine", "robot", "alien", "one", "two", "three", "four", "zero",
+    "alpha", "omega", "okay", "alright", "freeze", "ignite", "release",
+    "danger", "warning", "control", "silence", "thunder", "crystal", "mirror",
+    "voltage", "static", "velocity", "gravity", "horizon", "phantom", "cyber",
+    "nova", "orbit", "echoes", "signal", "impact", "vortex", "drift",
 ]
 
 FRENCH_BANK: List[str] = [
@@ -209,77 +169,27 @@ FRENCH_BANK: List[str] = [
     "ombre noire",
     "rêve lucide",
     "énergie brute",
+    "reste connecté",
+    "fais monter la pression",
+    "attention au choc",
+    "nouvelle phase",
+    "décollage immédiat",
+    "séquence lancée",
+    "battement de coeur",
+    "echo lointain",
+    "horizon sombre",
+    "pulsation pure",
     # Mots simples, chops & ad-libs secs
-    "oui",
-    "non",
-    "hey",
-    "yo",
-    "oh",
-    "ah",
-    "allez",
-    "stop",
-    "maintenant",
-    "basse",
-    "feu",
-    "nuit",
-    "jour",
-    "ombre",
-    "rêve",
-    "écho",
-    "voix",
-    "son",
-    "rythme",
-    "temps",
-    "coeur",
-    "âme",
-    "esprit",
-    "vide",
-    "espace",
-    "futur",
-    "machine",
-    "robot",
-    "libre",
-    "prêt",
-    "encore",
-    "jamais",
-    "toujours",
-    "ici",
-    "écoute",
-    "respire",
-    "danse",
-    "saute",
-    "monte",
-    "tombe",
-    "silence",
-    "alerte",
-    "danger",
-    "contrôle",
-    "puissance",
-    "lumière",
-    "cristal",
-    "miroir",
-    "tonnerre",
-    "chaleur",
-    "froid",
-    "onde",
-    "choc",
-    "bruit",
-    "un",
-    "deux",
-    "trois",
-    "quatre",
-    "zéro",
-    "salut",
-    "merci",
-    "viens",
-    "reste",
-    "pars",
-    "regarde",
-    "parle",
-    "chante",
-    "crie",
-    "souffle",
-    "calme",
+    "oui", "non", "hey", "yo", "oh", "ah", "allez", "stop", "maintenant",
+    "basse", "feu", "nuit", "jour", "ombre", "rêve", "écho", "voix", "son",
+    "rythme", "temps", "coeur", "âme", "esprit", "vide", "espace", "futur",
+    "machine", "robot", "libre", "prêt", "encore", "jamais", "toujours", "ici",
+    "écoute", "respire", "danse", "saute", "monte", "tombe", "silence", "alerte",
+    "danger", "contrôle", "puissance", "lumière", "cristal", "miroir", "tonnerre",
+    "chaleur", "froid", "onde", "choc", "bruit", "un", "deux", "trois", "quatre",
+    "zéro", "salut", "merci", "viens", "reste", "pars", "regarde", "parle",
+    "chante", "crie", "souffle", "calme", "vitesse", "fusion", "onde", "tension",
+    "impact", "dérive", "lueur", "brume", "foudre", "éclat", "vague", "source",
 ]
 
 
@@ -308,7 +218,17 @@ def find_piper_binary() -> Optional[Path]:
     return Path(which_bin) if which_bin else None
 
 
-def find_piper_models(lang: str) -> List[Path]:
+def read_model_num_speakers(model_path: Path) -> int:
+    cfg_path = Path(str(model_path) + ".json")
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        return max(1, int(data.get("num_speakers", 1)))
+    except Exception:
+        return 1
+
+
+def find_piper_voice_entries(lang: str) -> List[Tuple[Path, int, str]]:
+    """Retourne [(model_path, speaker_id, gender_hint), ...] en exploitant le multi-locuteur."""
     env_key = "OSF_PIPER_FR_MODEL" if lang == "fr" else "OSF_PIPER_EN_MODEL"
     env_model = os.environ.get(env_key, "").strip()
     models: List[Path] = []
@@ -330,7 +250,18 @@ def find_piper_models(lang: str) -> List[Path]:
             if Path(str(f) + ".json").is_file() and f not in models:
                 models.append(f)
 
-    return models
+    entries: List[Tuple[Path, int, str]] = []
+    for m in models:
+        stem_low = m.stem.lower()
+        gender = "neutral"
+        if any(h in stem_low for h in MALE_VOICE_HINTS):
+            gender = "male"
+        elif any(h in stem_low for h in FEMALE_VOICE_HINTS):
+            gender = "female"
+        num_spk = min(read_model_num_speakers(m), 6)
+        for spk in range(num_spk):
+            entries.append((m, spk, gender))
+    return entries
 
 
 def find_espeak_binary() -> Optional[Path]:
@@ -361,8 +292,7 @@ def read_wav_mono_float(wav_path: Path) -> Tuple[List[float], int]:
         samples = [(b - 128) / 128.0 for b in raw]
     elif sampwidth == 3:
         samples = []
-        step = 3
-        for i in range(0, len(raw) - 2, step):
+        for i in range(0, len(raw) - 2, 3):
             val = raw[i] | (raw[i + 1] << 8) | (raw[i + 2] << 16)
             if val & 0x800000:
                 val -= 0x1000000
@@ -376,29 +306,56 @@ def read_wav_mono_float(wav_path: Path) -> Tuple[List[float], int]:
         return [], sr
 
     if n_ch > 1:
-        mono = []
         inv_ch = 1.0 / float(n_ch)
-        for i in range(0, len(samples), n_ch):
-            mono.append(sum(samples[i : i + n_ch]) * inv_ch)
-        return mono, sr
+        return [sum(samples[i : i + n_ch]) * inv_ch for i in range(0, len(samples), n_ch)], sr
     return samples, sr
 
 
-def resample_linear(samples: List[float], src_sr: int, dst_sr: int, pitch_ratio: float = 1.0) -> List[float]:
-    if not samples or src_sr <= 0 or dst_sr <= 0:
+def resample_hermite(samples: List[float], src_sr: int, dst_sr: int, pitch_ratio: float = 1.0) -> List[float]:
+    """Rééchantillonnage cubique Hermite (Catmull-Rom) : aigus nettement plus propres que linéaire."""
+    n = len(samples)
+    if n == 0 or src_sr <= 0 or dst_sr <= 0:
         return []
+    if n < 4:
+        return list(samples)
     step = (src_sr / float(dst_sr)) * pitch_ratio
-    out_len = max(1, int(round(len(samples) / step)))
+    out_len = max(1, int(round(n / step)))
     out = [0.0] * out_len
-    max_idx = len(samples) - 1
+    last = n - 1
     for i in range(out_len):
         pos = i * step
         idx = int(pos)
-        if idx >= max_idx:
-            out[i] = samples[-1]
-        else:
-            frac = pos - idx
-            out[i] = samples[idx] + (samples[idx + 1] - samples[idx]) * frac
+        t = pos - idx
+        p0 = samples[idx - 1 if idx > 0 else 0]
+        p1 = samples[idx if idx <= last else last]
+        p2 = samples[idx + 1 if idx + 1 <= last else last]
+        p3 = samples[idx + 2 if idx + 2 <= last else last]
+        a0 = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3
+        a1 = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3
+        a2 = -0.5 * p0 + 0.5 * p2
+        out[i] = ((a0 * t + a1) * t + a2) * t + p1
+    return out
+
+
+def apply_gentle_tilt_eq(samples: List[float], sr: int, tilt_mode: str) -> List[float]:
+    """Légère variation studio sèche (warm / bright / flat) sans dénaturer l'intelligibilité."""
+    if not samples or tilt_mode == "flat":
+        return samples
+    alpha_hp = math.exp(-2.0 * math.pi * 110.0 / sr)
+    alpha_lp = 1.0 - math.exp(-2.0 * math.pi * 3200.0 / sr)
+    lp = 0.0
+    hp = 0.0
+    prev = 0.0
+    out = [0.0] * len(samples)
+    for i, x in enumerate(samples):
+        hp = alpha_hp * (hp + x - prev)
+        prev = x
+        lp += alpha_lp * (hp - lp)
+        hi = hp - lp
+        if tilt_mode == "bright":
+            out[i] = hp + hi * 0.22
+        else:  # warm
+            out[i] = lp * 1.06 + hi * 0.72
     return out
 
 
@@ -423,10 +380,9 @@ def trim_and_normalize(samples: List[float], sr: int, max_sec: float = MAX_SEC) 
 
     max_len = int(sr * max_sec)
     if len(seg) > max_len:
-        # Si légèrement trop long, compresser légèrement dans le temps plutôt que couper brutalement
         if len(seg) <= int(max_len * 1.45):
             ratio = len(seg) / float(max_len)
-            seg = resample_linear(seg, sr, sr, pitch_ratio=ratio)
+            seg = resample_hermite(seg, sr, sr, pitch_ratio=ratio)
         else:
             seg = seg[:max_len]
 
@@ -467,11 +423,67 @@ def write_wav_pcm16(path: Path, samples: List[float], sr: int = TARGET_SR) -> No
         wf.writeframes(packed)
 
 
+def build_voice_prompt(lang: str, gender: str, ls: float, pitch_ratio: float, tilt: str) -> Tuple[str, float]:
+    if lang == "fr":
+        parts = ["voix humaine seche naturelle studio francais"]
+        if gender == "male":
+            parts.append("homme baryton")
+            sub_hz = 115.0
+        elif gender == "female":
+            parts.append("femme claire douce")
+            sub_hz = 215.0
+        else:
+            sub_hz = 155.0
+        if pitch_ratio < 0.93:
+            parts.append("grave profonde")
+            sub_hz *= pitch_ratio
+        elif pitch_ratio > 1.06:
+            parts.append("aigue brillante")
+            sub_hz *= pitch_ratio
+        if ls <= 0.91:
+            parts.append("rapide energique")
+        elif ls >= 1.10:
+            parts.append("lente expressive")
+        if tilt == "warm":
+            parts.append("chaleureuse ronde")
+        elif tilt == "bright":
+            parts.append("presente claire")
+        return " ".join(parts), round(max(45.0, min(320.0, sub_hz)), 1)
+
+    parts = ["natural dry clean studio human voice english"]
+    if gender == "male":
+        parts.append("male baritone")
+        sub_hz = 115.0
+    elif gender == "female":
+        parts.append("female soft clear")
+        sub_hz = 215.0
+    else:
+        sub_hz = 155.0
+    if pitch_ratio < 0.93:
+        parts.append("deep low")
+        sub_hz *= pitch_ratio
+    elif pitch_ratio > 1.06:
+        parts.append("high bright")
+        sub_hz *= pitch_ratio
+    if ls <= 0.91:
+        parts.append("fast energetic")
+    elif ls >= 1.10:
+        parts.append("slow expressive")
+    if tilt == "warm":
+        parts.append("warm smooth")
+    elif tilt == "bright":
+        parts.append("crisp bright")
+    return " ".join(parts), round(max(45.0, min(320.0, sub_hz)), 1)
+
+
 def synthesize_with_piper(
     piper_bin: Path,
     model_path: Path,
+    speaker_id: int,
     text: str,
     length_scale: float,
+    noise_scale: float,
+    noise_w: float,
     tmp_wav: Path,
 ) -> bool:
     cmd = [
@@ -480,9 +492,15 @@ def synthesize_with_piper(
         str(model_path),
         "--length_scale",
         f"{length_scale:.2f}",
+        "--noise_scale",
+        f"{noise_scale:.2f}",
+        "--noise_w",
+        f"{noise_w:.2f}",
         "--output_file",
         str(tmp_wav),
     ]
+    if speaker_id > 0:
+        cmd.extend(["--speaker", str(speaker_id)])
     res = subprocess.run(
         cmd,
         input=(text + "\n").encode("utf-8"),
@@ -505,14 +523,10 @@ def synthesize_with_espeak(
     voice = "fr-fr" if lang == "fr" else "en-us"
     cmd = [
         str(espeak_bin),
-        "-v",
-        voice,
-        "-s",
-        str(speed_wpm),
-        "-p",
-        str(pitch),
-        "-w",
-        str(tmp_wav),
+        "-v", voice,
+        "-s", str(speed_wpm),
+        "-p", str(pitch),
+        "-w", str(tmp_wav),
         text,
     ]
     res = subprocess.run(
@@ -525,25 +539,21 @@ def synthesize_with_espeak(
     return res.returncode == 0 and tmp_wav.is_file() and tmp_wav.stat().st_size > 128
 
 
-def synthesize_formant_stdlib(text: str, lang: str, rng: random.Random) -> List[float]:
-    # Repli léger 100% stdlib Python (sans numpy) : chops syllabiques formantiques secs
+def synthesize_formant_stdlib(text: str, lang: str, rng: random.Random) -> Tuple[List[float], str, float]:
     sr = TARGET_SR
     vowel_formants = [
-        (730.0, 1260.0),  # a
-        (400.0, 2120.0),  # e
-        (290.0, 2260.0),  # i
-        (440.0, 820.0),   # o
-        (320.0, 860.0),   # u
+        (730.0, 1260.0), (400.0, 2120.0), (290.0, 2260.0), (440.0, 820.0), (320.0, 860.0),
     ]
     if lang == "fr":
-        vowel_formants.append((290.0, 1850.0))  # y (u français)
+        vowel_formants.append((290.0, 1850.0))
 
     words = [w for w in text.split() if w]
     syllables = max(1, min(6, len(words) + sum(1 for c in text.lower() if c in "aeiouyéèêàù") // 3))
     syl_dur = rng.uniform(0.11, 0.17)
     total_sec = min(1.08, syllables * syl_dur + 0.08)
     n = int(total_sec * sr)
-    base_f0 = rng.uniform(105.0, 255.0)
+    base_f0 = rng.uniform(100.0, 260.0)
+    gender = "female" if base_f0 > 185.0 else ("male" if base_f0 < 135.0 else "neutral")
     out = [0.0] * n
     two_pi = 2.0 * math.pi
 
@@ -567,7 +577,7 @@ def synthesize_formant_stdlib(text: str, lang: str, rng: random.Random) -> List[
             + math.sin(two_pi * (f2 / sr) * i) * 0.20
         )
         out[i] = exc * env * 0.72
-    return out
+    return out, gender, base_f0
 
 
 def generate_language_bank(
@@ -576,7 +586,7 @@ def generate_language_bank(
     out_root: Path,
     backend: str,
     seed: int,
-) -> Tuple[int, str]:
+) -> Tuple[int, str, Dict[str, int]]:
     rng = random.Random(seed + (101 if lang == "fr" else 0))
     phrases = FRENCH_BANK if lang == "fr" else ENGLISH_BANK
     lang_dir = out_root / lang
@@ -584,29 +594,34 @@ def generate_language_bank(
     meta_path = lang_dir / "_metadata_vocals.jsonl"
 
     piper_bin = find_piper_binary()
-    piper_models = find_piper_models(lang)
+    voice_entries = find_piper_voice_entries(lang)
     espeak_bin = find_espeak_binary()
 
     chosen = backend
     if chosen == "auto":
-        if piper_bin and piper_models:
+        if piper_bin and voice_entries:
             chosen = "piper"
         elif espeak_bin:
             chosen = "espeak"
         else:
             chosen = "formant"
 
-    if chosen == "piper" and not (piper_bin and piper_models):
+    if chosen == "piper" and not (piper_bin and voice_entries):
         print(f"[Vocal Bank] Piper indisponible pour '{lang}', repli auto.")
         chosen = "espeak" if espeak_bin else "formant"
     if chosen == "espeak" and not espeak_bin:
         print(f"[Vocal Bank] espeak-ng indisponible pour '{lang}', repli formant stdlib.")
         chosen = "formant"
 
-    length_scales = [1.0, 0.88, 1.12]
-    pitch_variants = [1.0, 0.87, 1.10]
+    length_scales = [1.0, 0.88, 1.12, 0.94]
+    pitch_variants = [1.0, 0.88, 1.09, 0.95]
+    noise_scales = [0.62, 0.72, 0.56]
+    noise_ws = [0.78, 0.88, 0.70]
+    tilt_modes = ["flat", "warm", "bright"]
+
     created = 0
     meta_lines: List[str] = []
+    voice_stats: Dict[str, int] = {}
 
     with tempfile.TemporaryDirectory(prefix="osf_vocal_bank_") as tmp_dir:
         tmp_wav = Path(tmp_dir) / "raw.wav"
@@ -616,28 +631,35 @@ def generate_language_bank(
             cycle = idx // len(phrases)
             ls = length_scales[cycle % len(length_scales)]
             pitch_ratio = 1.0 if cycle == 0 else pitch_variants[(idx + cycle) % len(pitch_variants)]
+            tilt = "flat" if cycle == 0 else tilt_modes[(idx + cycle) % len(tilt_modes)]
             model_name = "builtin_formant"
+            gender = "neutral"
             samples: List[float] = []
 
-            if chosen == "piper" and piper_bin and piper_models:
-                model_file = piper_models[(idx + cycle) % len(piper_models)]
-                model_name = model_file.stem
-                ok = synthesize_with_piper(piper_bin, model_file, text, ls, tmp_wav)
+            if chosen == "piper" and piper_bin and voice_entries:
+                model_file, spk_id, gender = voice_entries[(idx + cycle) % len(voice_entries)]
+                model_name = f"{model_file.stem}:spk{spk_id}" if spk_id > 0 else model_file.stem
+                ns = noise_scales[(idx + cycle) % len(noise_scales)]
+                nw = noise_ws[(idx + cycle) % len(noise_ws)]
+                ok = synthesize_with_piper(piper_bin, model_file, spk_id, text, ls, ns, nw, tmp_wav)
                 if ok:
                     raw, sr = read_wav_mono_float(tmp_wav)
-                    samples = resample_linear(raw, sr, TARGET_SR, pitch_ratio=pitch_ratio)
+                    samples = resample_hermite(raw, sr, TARGET_SR, pitch_ratio=pitch_ratio)
+                    samples = apply_gentle_tilt_eq(samples, TARGET_SR, tilt)
                     tmp_wav.unlink(missing_ok=True)
             elif chosen == "espeak" and espeak_bin:
                 model_name = espeak_bin.name
                 wpm = [155, 180, 132][cycle % 3]
                 pitch_val = [48, 38, 62][(idx + cycle) % 3]
+                gender = "male" if pitch_val < 44 else ("female" if pitch_val > 56 else "neutral")
                 ok = synthesize_with_espeak(espeak_bin, lang, text, wpm, pitch_val, tmp_wav)
                 if ok:
                     raw, sr = read_wav_mono_float(tmp_wav)
-                    samples = resample_linear(raw, sr, TARGET_SR, pitch_ratio=1.0)
+                    samples = resample_hermite(raw, sr, TARGET_SR, pitch_ratio=1.0)
+                    samples = apply_gentle_tilt_eq(samples, TARGET_SR, tilt)
                     tmp_wav.unlink(missing_ok=True)
             else:
-                samples = synthesize_formant_stdlib(text, lang, rng)
+                samples, gender, _ = synthesize_formant_stdlib(text, lang, rng)
 
             clean = trim_and_normalize(samples, TARGET_SR, MAX_SEC)
             if not clean:
@@ -646,25 +668,31 @@ def generate_language_bank(
             fname = f"{chosen}_{lang}_{created:04d}.wav"
             dst = lang_dir / fname
             write_wav_pcm16(dst, clean, TARGET_SR)
+            prompt_desc, est_sub_hz = build_voice_prompt(lang, gender, ls, pitch_ratio, tilt)
             meta_lines.append(
                 json.dumps(
                     {
                         "file": fname,
                         "lang": lang,
                         "text": text,
+                        "prompt": prompt_desc,
+                        "sub_hz": est_sub_hz,
+                        "gender": gender,
                         "backend": chosen,
                         "voice": model_name,
                         "length_scale": ls,
                         "pitch_ratio": round(pitch_ratio, 3),
+                        "tilt": tilt,
                         "duration_ms": int(round(len(clean) * 1000.0 / TARGET_SR)),
                     },
                     ensure_ascii=False,
                 )
             )
+            voice_stats[model_name] = voice_stats.get(model_name, 0) + 1
             created += 1
 
     meta_path.write_text("\n".join(meta_lines) + ("\n" if meta_lines else ""), encoding="utf-8")
-    return created, chosen
+    return created, chosen, voice_stats
 
 
 def main() -> int:
@@ -674,8 +702,8 @@ def main() -> int:
     parser.add_argument(
         "--per-lang",
         type=int,
-        default=180,
-        help="Nombre de samples secs à générer par langue (FR et EN). Défaut: 180.",
+        default=240,
+        help="Nombre de samples secs à générer par langue (FR et EN). Défaut: 240.",
     )
     parser.add_argument(
         "--out-dir",
@@ -706,9 +734,9 @@ def main() -> int:
 
     total = 0
     for lang in langs:
-        count, used = generate_language_bank(lang, max(1, args.per_lang), out_root, args.backend, args.seed)
+        count, used, stats = generate_language_bank(lang, max(1, args.per_lang), out_root, args.backend, args.seed)
         total += count
-        print(f"[Vocal Bank] {lang.upper()} : {count} samples secs générés ({used}) -> {out_root / lang}")
+        print(f"[Vocal Bank] {lang.upper()} : {count} samples secs ({used}) | voix={stats} -> {out_root / lang}")
 
     print(f"[Vocal Bank] Terminé ({total} samples au total). Prêt pour ./train.sh !")
     return 0

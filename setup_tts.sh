@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Installe le moteur TTS local Piper ONNX + modèles officiels FR/EN (100% hors-ligne
-# ensuite dans le VST3) ET génère une grande banque de samples vocaux secs dans
-# model/data/raw_vocals/{en,fr}/ prêts pour ./train.sh.
+# Installe le moteur TTS local Piper ONNX + plusieurs voix officielles FR/EN (homme + femme,
+# 100% hors-ligne ensuite dans le VST3) ET génère une grande banque de samples vocaux secs
+# avec métadonnées riches dans model/data/raw_vocals/{en,fr}/ prêts pour ./train.sh.
 #
 # Usage :
-#   ./setup_tts.sh                      -> Installe Piper + voix FR/EN + génère 360 WAV secs (180 EN + 180 FR)
-#   ./setup_tts.sh --samples-per-lang 250 -> Génère 250 WAV secs par langue (500 au total)
-#   ./setup_tts.sh --no-samples         -> Installe uniquement Piper + les modèles ONNX pour le VST3
-#   ./setup_tts.sh --models-only        -> Télécharge uniquement les modèles ONNX dans ~/Documents/OneShotForge/models/tts/
+#   ./setup_tts.sh                        -> Installe Piper + voix FR/EN + génère 480 WAV secs (240 EN + 240 FR)
+#   ./setup_tts.sh --samples-per-lang 360 -> Génère 360 WAV secs par langue (720 au total)
+#   ./setup_tts.sh --no-samples           -> Installe uniquement Piper + les modèles ONNX pour le VST3
+#   ./setup_tts.sh --models-only          -> Télécharge uniquement les modèles ONNX dans ~/Documents/OneShotForge/models/tts/
 
-SAMPLES_PER_LANG=180
+SAMPLES_PER_LANG=240
 GEN_SAMPLES=1
 MODELS_ONLY=0
 
@@ -27,7 +27,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --samples-per-lang)
-      SAMPLES_PER_LANG="${2:-180}"
+      SAMPLES_PER_LANG="${2:-240}"
       shift 2
       ;;
     -h|--help)
@@ -108,17 +108,29 @@ fi
 
 HF_BASE="https://huggingface.co/rhasspy/piper-voices/resolve/main"
 
-# Voix françaises (1 principale + 1 secondaire optionnelle pour plus de diversité)
+# Voix françaises (féminine claire + multi-locuteur + voix masculine pour sélection auto par prompt)
 download_file "$HF_BASE/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx"      "$FR_DIR/fr_FR-siwis-medium.onnx"      0
 download_file "$HF_BASE/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json" "$FR_DIR/fr_FR-siwis-medium.onnx.json" 0
 download_file "$HF_BASE/fr/fr_FR/upmc/medium/fr_FR-upmc-medium.onnx"        "$FR_DIR/fr_FR-upmc-medium.onnx"        1
 download_file "$HF_BASE/fr/fr_FR/upmc/medium/fr_FR-upmc-medium.onnx.json"   "$FR_DIR/fr_FR-upmc-medium.onnx.json"   1
+download_file "$HF_BASE/fr/fr_FR/tom/medium/fr_FR-tom-medium.onnx"          "$FR_DIR/fr_FR-tom-medium.onnx"          1
+download_file "$HF_BASE/fr/fr_FR/tom/medium/fr_FR-tom-medium.onnx.json"     "$FR_DIR/fr_FR-tom-medium.onnx.json"     1
+download_file "$HF_BASE/fr/fr_FR/gilles/low/fr_FR-gilles-low.onnx"          "$FR_DIR/fr_FR-gilles-low.onnx"          1
+download_file "$HF_BASE/fr/fr_FR/gilles/low/fr_FR-gilles-low.onnx.json"     "$FR_DIR/fr_FR-gilles-low.onnx.json"     1
 
-# Voix anglaises (1 féminine principale + 1 masculine secondaire pour diversité)
+# Voix anglaises (féminine US + masculine US + féminine UK + masculine grave)
 download_file "$HF_BASE/en/en_US/lessac/medium/en_US-lessac-medium.onnx"      "$EN_DIR/en_US-lessac-medium.onnx"      0
 download_file "$HF_BASE/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json" "$EN_DIR/en_US-lessac-medium.onnx.json" 0
 download_file "$HF_BASE/en/en_US/ryan/medium/en_US-ryan-medium.onnx"          "$EN_DIR/en_US-ryan-medium.onnx"          1
 download_file "$HF_BASE/en/en_US/ryan/medium/en_US-ryan-medium.onnx.json"     "$EN_DIR/en_US-ryan-medium.onnx.json"     1
+download_file "$HF_BASE/en/en_GB/alba/medium/en_GB-alba-medium.onnx"          "$EN_DIR/en_GB-alba-medium.onnx"          1
+download_file "$HF_BASE/en/en_GB/alba/medium/en_GB-alba-medium.onnx.json"     "$EN_DIR/en_GB-alba-medium.onnx.json"     1
+download_file "$HF_BASE/en/en_US/amy/medium/en_US-amy-medium.onnx"            "$EN_DIR/en_US-amy-medium.onnx"            1
+download_file "$HF_BASE/en/en_US/amy/medium/en_US-amy-medium.onnx.json"       "$EN_DIR/en_US-amy-medium.onnx.json"       1
+download_file "$HF_BASE/en/en_US/kristin/medium/en_US-kristin-medium.onnx"    "$EN_DIR/en_US-kristin-medium.onnx"    1
+download_file "$HF_BASE/en/en_US/kristin/medium/en_US-kristin-medium.onnx.json" "$EN_DIR/en_US-kristin-medium.onnx.json" 1
+download_file "$HF_BASE/en/en_US/joe/medium/en_US-joe-medium.onnx"            "$EN_DIR/en_US-joe-medium.onnx"            1
+download_file "$HF_BASE/en/en_US/joe/medium/en_US-joe-medium.onnx.json"       "$EN_DIR/en_US-joe-medium.onnx.json"       1
 
 echo "[TTS] Modèles installés dans : $TTS_ROOT"
 echo "  - FR : $(find "$FR_DIR" -maxdepth 1 -name '*.onnx' -printf '%f ' 2>/dev/null || ls "$FR_DIR"/*.onnx 2>/dev/null || true)"
@@ -132,5 +144,5 @@ if [[ "$GEN_SAMPLES" -eq 1 ]]; then
     --backend auto
 fi
 
-echo "[TTS] Terminé ! Le VST3 détectera automatiquement Piper en mode 100% hors-ligne."
+echo "[TTS] Terminé ! Le VST3 détectera automatiquement Piper (sélection auto homme/femme + multi-locuteurs) hors-ligne."
 echo "[TTS] Prochaine étape pour entraîner l'IA vocale : ./train.sh"

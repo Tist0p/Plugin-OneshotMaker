@@ -52,35 +52,38 @@ SYNTH_LIST="synth_lead,synth_pad,synth_stab,synth_acid,synth_brass,pluck"
 VOCAL_LIST="vocal_en,vocal_fr"
 if [[ "$MODE" == "fast" ]]; then
   ARCH="compact"
-  EPOCHS=14
+  EPOCHS=16
   WARMUP=0
   VOCAL_COUNT=180
   SYNTH_COUNT=120
   PRIORITY_WEIGHT="6.0"
   DIV_EVERY=1
   BATCH_SIZE=4
+  MEL_WEIGHT="1.4"
   CKPT_PATH="checkpoints/v3_fast_compact.pt"
   OUT_DIR="exported/v3_fast"
 elif [[ "$MODE" == "vocals" ]]; then
   ARCH="gan"
-  EPOCHS=18
-  WARMUP=4
+  EPOCHS=24
+  WARMUP=5
   VOCAL_COUNT=360
   SYNTH_COUNT=0
   PRIORITY_WEIGHT="1.0"
   DIV_EVERY=2
   BATCH_SIZE=4
+  MEL_WEIGHT="1.7"
   CKPT_PATH="checkpoints/v3_vocals_only.pt"
   OUT_DIR="exported/v3_vocals"
 else
   ARCH="gan"
-  EPOCHS=18
-  WARMUP=4
+  EPOCHS=22
+  WARMUP=5
   VOCAL_COUNT=280
   SYNTH_COUNT=180
-  PRIORITY_WEIGHT="5.0"
+  PRIORITY_WEIGHT="5.5"
   DIV_EVERY=2
   BATCH_SIZE=4
+  MEL_WEIGHT="1.5"
   CKPT_PATH="checkpoints/v3_vocals_synth.pt"
   OUT_DIR="exported/v3"
 fi
@@ -93,13 +96,21 @@ MERGED_MANIFEST="data/manifest_v3.jsonl"
 
 mkdir -p "$SEED_DIR" checkpoints "$OUT_DIR" data/raw_vocals/en data/raw_vocals/fr
 
-if [[ "$FORCE_REGEN" -eq 1 || ! -s "$VOCAL_MANIFEST" ]]; then
-  echo "[OneShot Forge V3] Génération seed Voix FR/EN (${VOCAL_COUNT} samples)..."
-  python scripts/generate_synthetic_seed_dataset.py \
-    --count "$VOCAL_COUNT" \
-    --instruments "$VOCAL_LIST" \
-    --out-dir "$SEED_DIR" \
-    --manifest "$VOCAL_MANIFEST"
+REAL_EN_COUNT=$(find data/raw_vocals/en -maxdepth 1 -name '*.wav' 2>/dev/null | wc -l | tr -d ' ')
+REAL_FR_COUNT=$(find data/raw_vocals/fr -maxdepth 1 -name '*.wav' 2>/dev/null | wc -l | tr -d ' ')
+if [[ "$REAL_EN_COUNT" -lt 40 || "$REAL_FR_COUNT" -lt 40 ]]; then
+  echo "[OneShot Forge V3] Astuce : seulement ${REAL_EN_COUNT} WAV EN / ${REAL_FR_COUNT} WAV FR détectés dans data/raw_vocals/."
+  echo "  Lancez './setup_tts.sh' (sans 'chmod' devant !) pour installer Piper et générer 480 voix humaines sèches !"
+  if [[ "$FORCE_REGEN" -eq 1 || ! -s "$VOCAL_MANIFEST" ]]; then
+    echo "[OneShot Forge V3] Génération seed Voix FR/EN (${VOCAL_COUNT} samples)..."
+    python scripts/generate_synthetic_seed_dataset.py \
+      --count "$VOCAL_COUNT" \
+      --instruments "$VOCAL_LIST" \
+      --out-dir "$SEED_DIR" \
+      --manifest "$VOCAL_MANIFEST"
+  fi
+else
+  echo "[OneShot Forge V3] ${REAL_EN_COUNT} WAV EN + ${REAL_FR_COUNT} WAV FR réels/Piper détectés -> priorité totale sur les vraies voix !"
 fi
 
 if [[ "$SYNTH_COUNT" -gt 0 && ( "$FORCE_REGEN" -eq 1 || ! -s "$SYNTH_MANIFEST" ) ]]; then
@@ -111,7 +122,7 @@ if [[ "$SYNTH_COUNT" -gt 0 && ( "$FORCE_REGEN" -eq 1 || ! -s "$SYNTH_MANIFEST" )
     --manifest "$SYNTH_MANIFEST"
 fi
 
-# Assemblage du manifest + ingestion automatique de vrais samples vocaux s'il y en a
+# Assemblage du manifest + ingestion riche des vrais/Piper samples vocaux + métadonnées
 python - "$VOCAL_MANIFEST" "$SYNTH_MANIFEST" "$MERGED_MANIFEST" "$SYNTH_COUNT" <<'PY'
 import json
 import sys
@@ -127,16 +138,11 @@ synth_count = int(sys.argv[4])
 SAMPLE_RATE = 44100
 FIXED_SAMPLES = int(1.20 * SAMPLE_RATE)
 
-lines = []
-if vocal_manifest.exists():
-    lines.extend([l for l in vocal_manifest.read_text(encoding="utf-8").splitlines() if l.strip()])
-if synth_count > 0 and synth_manifest.exists():
-    lines.extend([l for l in synth_manifest.read_text(encoding="utf-8").splitlines() if l.strip()])
-
 real_dir = Path("data/raw_vocals")
 prep_dir = Path("data/processed_real_vocals")
 prep_dir.mkdir(parents=True, exist_ok=True)
-real_added = 0
+real_lines = []
+real_counts = {"en": 0, "fr": 0}
 
 for lang, st_name, default_prompt in (
     ("en", "vocal_en", "natural real recorded human voice dry clean english"),
@@ -145,6 +151,20 @@ for lang, st_name, default_prompt in (
     lang_dir = real_dir / lang
     if not lang_dir.exists():
         continue
+    # Lecture optionnelle des prompts/pitch exacts générés par generate_vocal_samples.py
+    meta_by_file = {}
+    meta_path = lang_dir / "_metadata_vocals.jsonl"
+    if meta_path.exists():
+        for raw_line in meta_path.read_text(encoding="utf-8").splitlines():
+            if not raw_line.strip():
+                continue
+            try:
+                rec = json.loads(raw_line)
+                if rec.get("file"):
+                    meta_by_file[rec["file"]] = rec
+            except Exception:
+                pass
+
     for wav_path in sorted(lang_dir.glob("*.wav")):
         try:
             audio, sr = sf.read(wav_path, dtype="float32", always_2d=False)
@@ -163,24 +183,40 @@ for lang, st_name, default_prompt in (
             padded = np.zeros(FIXED_SAMPLES, dtype=np.float32)
             copy_n = min(len(audio), FIXED_SAMPLES)
             padded[:copy_n] = audio[:copy_n]
-            dst = prep_dir / f"real_{lang}_{real_added:04d}.wav"
+            idx = real_counts[lang]
+            dst = prep_dir / f"real_{lang}_{idx:04d}.wav"
             sf.write(dst, padded, SAMPLE_RATE, subtype="PCM_24")
-            lines.append(json.dumps({
+            meta = meta_by_file.get(wav_path.name, {})
+            prompt_str = str(meta.get("prompt") or default_prompt)
+            sub_hz = float(meta.get("sub_hz", 145.0))
+            real_lines.append(json.dumps({
                 "file": str(dst),
                 "source_name": wav_path.name,
-                "duration_ms": dur_ms,
-                "sub_hz": 55.0,
+                "duration_ms": int(meta.get("duration_ms", dur_ms)),
+                "sub_hz": sub_hz,
                 "genre": "Techno",
-                "prompt": default_prompt,
+                "prompt": prompt_str,
                 "category": "vocal",
                 "sound_type": st_name,
             }, ensure_ascii=False))
-            real_added += 1
+            real_counts[lang] += 1
         except Exception as exc:
             print(f"[Avertissement] Impossible de lire {wav_path}: {exc}")
 
+lines = []
+# Si on a déjà une banque solide de voix réelles/Piper (>= 40 par langue), on ne pollue PAS avec les seeds formantiques synthétiques !
+if real_counts["en"] >= 40 and real_counts["fr"] >= 40:
+    print(f"[OneShot Forge V3] Seeds formantiques ignores (remplaces par {real_counts['en']} EN + {real_counts['fr']} FR reels/Piper).")
+elif vocal_manifest.exists():
+    lines.extend([l for l in vocal_manifest.read_text(encoding="utf-8").splitlines() if l.strip()])
+
+lines.extend(real_lines)
+if synth_count > 0 and synth_manifest.exists():
+    lines.extend([l for l in synth_manifest.read_text(encoding="utf-8").splitlines() if l.strip()])
+
 out_manifest.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
-print(f"[OneShot Forge V3] Manifest pret : {len(lines)} samples (dont {real_added} vrais WAV vocaux) -> {out_manifest}")
+total_real = real_counts["en"] + real_counts["fr"]
+print(f"[OneShot Forge V3] Manifest pret : {len(lines)} samples (dont {total_real} WAV vocaux reels/Piper avec prompts riches) -> {out_manifest}")
 PY
 
 # Collecte des feedbacks humains uniquement pour les instruments V3 (sans polluer avec le Kick)
@@ -230,6 +266,7 @@ TRAIN_ARGS=(
   --warmup-epochs "$WARMUP"
   --batch-size "$BATCH_SIZE"
   --div-every "$DIV_EVERY"
+  --mel-weight "$MEL_WEIGHT"
 )
 if [[ "$SYNTH_COUNT" -gt 0 ]]; then
   TRAIN_ARGS+=(--priority-types "4,23" --priority-weight "$PRIORITY_WEIGHT")
@@ -239,7 +276,7 @@ if [[ -f "$CKPT_PATH" ]]; then
 fi
 
 echo "================================================================="
-echo "[OneShot Forge V3] Mode=$MODE | Arch=$ARCH | Epochs=$EPOCHS | DivEvery=$DIV_EVERY"
+echo "[OneShot Forge V3] Mode=$MODE | Arch=$ARCH | Epochs=$EPOCHS | MelW=$MEL_WEIGHT | DivEvery=$DIV_EVERY"
 echo "[OneShot Forge V3] Checkpoint=$CKPT_PATH (le modèle Kick existant reste intact)"
 echo "================================================================="
 

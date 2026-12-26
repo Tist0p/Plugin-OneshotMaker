@@ -433,65 +433,134 @@ juce::File findLocalPiperBinary()
     return {};
 }
 
-juce::File findOnnxModelInDir(const juce::File& dir)
+bool isMaleVoiceFile(const juce::File& f)
 {
-    if (!dir.isDirectory())
-        return {};
-    juce::Array<juce::File> files = dir.findChildFiles(juce::File::findFiles, false, "*.onnx");
-    files.sort();
-    for (const auto& f : files)
-    {
-        const juce::File jsonCfg(f.getFullPathName() + ".json");
-        if (f.existsAsFile() && jsonCfg.existsAsFile())
-            return f;
-    }
-    return {};
+    const auto name = f.getFileNameWithoutExtension().toLowerCase();
+    static const char* kMale[] = {
+        "ryan", "joe", "tom", "gilles", "danny", "bryce", "norman",
+        "alan", "john", "sam", "arthur", "northern_english_male", "male"
+    };
+    for (const char* hint : kMale)
+        if (name.contains(hint)) return true;
+    return false;
 }
 
-juce::File findLocalPiperModel(bool isFrench)
+bool isFemaleVoiceFile(const juce::File& f)
 {
+    const auto name = f.getFileNameWithoutExtension().toLowerCase();
+    static const char* kFemale[] = {
+        "siwis", "lessac", "alba", "amy", "cori", "jenny", "kristin",
+        "southern_english_female", "female"
+    };
+    for (const char* hint : kFemale)
+        if (name.contains(hint)) return true;
+    return false;
+}
+
+int readModelNumSpeakers(const juce::File& modelFile)
+{
+    const juce::File cfgFile(modelFile.getFullPathName() + ".json");
+    if (!cfgFile.existsAsFile() || cfgFile.getSize() > 512 * 1024)
+        return 1;
+    const auto parsed = juce::JSON::parse(cfgFile);
+    if (auto* obj = parsed.getDynamicObject())
+    {
+        const int n = static_cast<int>(obj->getProperty("num_speakers"));
+        return juce::jlimit(1, 32, n > 0 ? n : 1);
+    }
+    return 1;
+}
+
+std::vector<juce::File> findAllLocalPiperModels(bool isFrench)
+{
+    std::vector<juce::File> results;
+    auto pushUnique = [&results](const juce::File& f) {
+        if (!f.existsAsFile() || !juce::File(f.getFullPathName() + ".json").existsAsFile())
+            return;
+        for (const auto& existing : results)
+            if (existing.getFullPathName() == f.getFullPathName())
+                return;
+        results.push_back(f);
+    };
+
     const juce::String envKey = isFrench ? "OSF_PIPER_FR_MODEL" : "OSF_PIPER_EN_MODEL";
     const juce::String envModel = juce::SystemStats::getEnvironmentVariable(envKey, {}).trim();
     if (envModel.isNotEmpty())
-    {
-        const juce::File f(envModel);
-        if (f.existsAsFile() && juce::File(f.getFullPathName() + ".json").existsAsFile())
-            return f;
-    }
+        pushUnique(juce::File(envModel));
 
     const juce::String sub = isFrench ? "fr" : "en";
     const auto docsTts = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
                              .getChildFile("OneShotForge/models/tts/" + sub);
     const auto exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
 
-    const std::array<juce::File, 4> dirs = {
+    const std::array<juce::File, 3> dirs = {
         docsTts,
         exeDir.getChildFile("tts/" + sub),
-        exeDir.getChildFile("Resources/tts/" + sub),
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
-            .getChildFile("OneShotForge/models/tts")
+        exeDir.getChildFile("Resources/tts/" + sub)
     };
-    for (size_t i = 0; i < dirs.size(); ++i)
+    for (const auto& d : dirs)
     {
-        if (i == 3)
+        if (!d.isDirectory()) continue;
+        juce::Array<juce::File> files = d.findChildFiles(juce::File::findFiles, false, "*.onnx");
+        files.sort();
+        for (const auto& f : files)
+            pushUnique(f);
+    }
+
+    if (results.empty())
+    {
+        const auto rootDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+                                 .getChildFile("OneShotForge/models/tts");
+        if (rootDir.isDirectory())
         {
-            if (!dirs[i].isDirectory())
-                continue;
             const juce::String prefix = isFrench ? "fr_" : "en_";
-            juce::Array<juce::File> files = dirs[i].findChildFiles(juce::File::findFiles, false, prefix + "*.onnx");
+            juce::Array<juce::File> files = rootDir.findChildFiles(juce::File::findFiles, false, prefix + "*.onnx");
             files.sort();
             for (const auto& f : files)
-                if (juce::File(f.getFullPathName() + ".json").existsAsFile())
-                    return f;
-        }
-        else
-        {
-            const auto found = findOnnxModelInDir(dirs[i]);
-            if (found.existsAsFile())
-                return found;
+                pushUnique(f);
         }
     }
-    return {};
+    return results;
+}
+
+juce::File findLocalPiperModel(bool isFrench)
+{
+    const auto all = findAllLocalPiperModels(isFrench);
+    return all.empty() ? juce::File() : all.front();
+}
+
+struct SelectedPiperVoice
+{
+    juce::File modelFile;
+    int speakerId = 0;
+    bool matchedGender = false;
+};
+
+SelectedPiperVoice selectBestPiperVoice(bool isFrench, bool wantMale, bool wantFemale, uint64_t variationSeed)
+{
+    const auto models = findAllLocalPiperModels(isFrench);
+    if (models.empty())
+        return {};
+
+    std::vector<juce::File> preferred;
+    if (wantMale)
+    {
+        for (const auto& m : models)
+            if (isMaleVoiceFile(m)) preferred.push_back(m);
+    }
+    else if (wantFemale)
+    {
+        for (const auto& m : models)
+            if (isFemaleVoiceFile(m)) preferred.push_back(m);
+    }
+
+    const bool matched = !preferred.empty();
+    const auto& pool = matched ? preferred : models;
+    const size_t idx = static_cast<size_t>(variationSeed % static_cast<uint64_t>(pool.size()));
+    const juce::File chosen = pool[idx];
+    const int numSpk = readModelNumSpeakers(chosen);
+    const int spkId = (numSpk > 1) ? static_cast<int>((variationSeed / 7ull) % static_cast<uint64_t>(numSpk)) : 0;
+    return { chosen, spkId, matched };
 }
 
 juce::String sanitizeSpokenForPiper(const juce::String& input)
@@ -516,37 +585,82 @@ juce::String sanitizeSpokenForPiper(const juce::String& input)
     return clean.trim();
 }
 
-std::vector<float> resampleMonoLinear(const std::vector<float>& src, double ratio)
+std::vector<float> resampleMonoHermite(const std::vector<float>& src, double ratio)
 {
     if (src.empty() || ratio <= 0.0)
         return {};
+    if (src.size() < 4)
+        return src;
     const size_t outLen = juce::jmax<size_t>(1, static_cast<size_t>(std::llround(static_cast<double>(src.size()) / ratio)));
     std::vector<float> dst(outLen, 0.0f);
+    const size_t last = src.size() - 1;
     for (size_t i = 0; i < outLen; ++i)
     {
         const double pos = static_cast<double>(i) * ratio;
         const size_t idx = static_cast<size_t>(pos);
-        if (idx >= src.size() - 1)
-        {
-            dst[i] = src.back();
-        }
-        else
-        {
-            const float frac = static_cast<float>(pos - static_cast<double>(idx));
-            dst[i] = src[idx] + (src[idx + 1] - src[idx]) * frac;
-        }
+        const float t = static_cast<float>(pos - static_cast<double>(idx));
+        const float p0 = src[idx > 0 ? idx - 1 : 0];
+        const float p1 = src[idx <= last ? idx : last];
+        const float p2 = src[idx + 1 <= last ? idx + 1 : last];
+        const float p3 = src[idx + 2 <= last ? idx + 2 : last];
+        const float a0 = -0.5f * p0 + 1.5f * p1 - 1.5f * p2 + 0.5f * p3;
+        const float a1 = p0 - 2.5f * p1 + 2.0f * p2 - 0.5f * p3;
+        const float a2 = -0.5f * p0 + 0.5f * p2;
+        dst[i] = ((a0 * t + a1) * t + a2) * t + p1;
     }
     return dst;
+}
+
+void applyStudioVocalMastering(std::vector<float>& buf,
+                               double sampleRate,
+                               bool radio,
+                               bool gritty,
+                               bool darkTone)
+{
+    if (buf.empty())
+        return;
+
+    // Gentle de-mud dip (~260 Hz) + presence/air lift (~3.6 kHz)
+    BiquadBP mudFlt, airFlt;
+    mudFlt.update(sampleRate, 260.0, 220.0);
+    airFlt.update(sampleRate, 3600.0, 2800.0);
+    const double mudCut = radio ? 0.10 : 0.18;
+    const double airBoost = (radio || darkTone) ? 0.04 : (gritty ? 0.24 : 0.20);
+
+    // Transparent soft vocal compressor (levels quiet consonants and peaks)
+    double env = 0.0;
+    const double att = 1.0 - std::exp(-1.0 / (sampleRate * 0.004));
+    const double rel = 1.0 - std::exp(-1.0 / (sampleRate * 0.085));
+    constexpr double thresh = 0.30;
+
+    for (size_t i = 0; i < buf.size(); ++i)
+    {
+        double s = buf[i];
+        s = s - mudFlt.tick(s) * mudCut + airFlt.tick(s) * airBoost;
+
+        const double absS = std::abs(s);
+        env += (absS - env) * (absS > env ? att : rel);
+        double gain = 1.0;
+        if (env > thresh)
+        {
+            const double over = env / thresh;
+            gain = std::pow(over, -0.45); // ~2.2:1 soft ratio
+        }
+        buf[i] = static_cast<float>(s * gain * 1.12);
+    }
 }
 
 bool trySynthesizeWithLocalPiper(bool isFrench,
                                   const juce::String& spoken,
                                   double lengthScale,
+                                  double noiseScale,
+                                  double noiseW,
+                                  const SelectedPiperVoice& voice,
                                   double targetSampleRate,
                                   std::vector<float>& outMono)
 {
     const auto piperBin = findLocalPiperBinary();
-    const auto modelFile = findLocalPiperModel(isFrench);
+    const auto& modelFile = voice.modelFile;
     if (!piperBin.existsAsFile() || !modelFile.existsAsFile())
         return false;
 
@@ -569,6 +683,10 @@ bool trySynthesizeWithLocalPiper(bool isFrench,
         return false;
 
     const juce::String lsStr(juce::jlimit(0.65, 1.55, lengthScale), 2);
+    const juce::String nsStr(juce::jlimit(0.20, 0.95, noiseScale), 2);
+    const juce::String nwStr(juce::jlimit(0.20, 1.05, noiseW), 2);
+    const bool useSpeaker = voice.speakerId > 0;
+    const juce::String spkStr(voice.speakerId);
     juce::ChildProcess proc;
     bool started = false;
 
@@ -580,24 +698,34 @@ bool trySynthesizeWithLocalPiper(bool isFrench,
     if (!isSafeWindowsPath(pBin) || !isSafeWindowsPath(pMod)
         || !isSafeWindowsPath(pWav) || !isSafeWindowsPath(pTxt))
         return false;
+    const juce::String spkArg = useSpeaker ? (" --speaker " + spkStr) : juce::String();
     const juce::String cmd = "cmd.exe /d /s /c \"\""
-        + pBin + "\" --model \"" + pMod + "\" --length_scale " + lsStr
+        + pBin + "\" --model \"" + pMod + "\"" + spkArg
+        + " --length_scale " + lsStr + " --noise_scale " + nsStr + " --noise_w " + nwStr
         + " --output_file \"" + pWav + "\" < \"" + pTxt + "\"\"";
     started = proc.start(cmd);
 #else
     juce::StringArray args;
     args.add("/bin/sh");
     args.add("-c");
-    args.add("exec \"$1\" --model \"$2\" --length_scale \"$3\" --output_file \"$4\" < \"$5\"");
+    if (useSpeaker)
+        args.add("exec \"$1\" --model \"$2\" --speaker \"$3\" --length_scale \"$4\" --noise_scale \"$5\" --noise_w \"$6\" --output_file \"$7\" < \"$8\"");
+    else
+        args.add("exec \"$1\" --model \"$2\" --length_scale \"$3\" --noise_scale \"$4\" --noise_w \"$5\" --output_file \"$6\" < \"$7\"");
     args.add("_");
     args.add(piperBin.getFullPathName());
     args.add(modelFile.getFullPathName());
+    if (useSpeaker)
+        args.add(spkStr);
     args.add(lsStr);
+    args.add(nsStr);
+    args.add(nwStr);
     args.add(wavFile.getFullPathName());
     args.add(txtFile.getFullPathName());
     started = proc.start(args, 0);
 #endif
 
+    juce::ignoreUnused(isFrench);
     if (!started)
         return false;
 
@@ -636,9 +764,9 @@ bool trySynthesizeWithLocalPiper(bool isFrench,
             rawMono[static_cast<size_t>(i)] += p[i] * chScale;
     }
 
-    // Resample from Piper native rate (e.g. 22050 Hz) to engine rate (44100 Hz)
+    // Cubic Hermite resample from Piper native rate (e.g. 22050 Hz) to engine rate (44100 Hz)
     const double srRatio = reader->sampleRate / targetSampleRate;
-    outMono = resampleMonoLinear(rawMono, srRatio);
+    outMono = resampleMonoHermite(rawMono, srRatio);
     if (outMono.empty())
         return false;
 
@@ -692,17 +820,15 @@ void synthesizePhysicalVocal(bool isFrench,
         return false;
     };
 
-    double baseF0 = 148.0;
-    double formantScale = 1.0;
+    const bool selectedMale = (params.vocalGender == 1);
+    const bool selectedFemale = !selectedMale;
+    double baseF0 = selectedFemale ? 228.0 : 108.0;
+    double formantScale = selectedFemale ? 1.17 : 0.93;
     double speedMul = 1.0;
     double breathAmt = 0.08 + juce::jlimit(0.0, 1.0, params.transientClickGain) * 0.14;
     double satBoost = 0.0;
 
-    if (hasCue({ "femme", "female", "woman", "fille", "girl", "soprano", "diva" }))
-    {
-        baseF0 = 228.0; formantScale = 1.17;
-    }
-    else if (hasCue({ "enfant", "child", "kid", "chipmunk", "helium" }))
+    if (hasCue({ "enfant", "child", "kid", "chipmunk", "helium" }))
     {
         baseF0 = 315.0; formantScale = 1.32;
     }
@@ -710,13 +836,15 @@ void synthesizePhysicalVocal(bool isFrench,
     {
         baseF0 = 78.0; formantScale = 0.84; satBoost += 0.35;
     }
-    else if (hasCue({ "homme", "male", "man", "grave", "deep", "baryton", "baritone" }))
-    {
-        baseF0 = 108.0; formantScale = 0.93;
-    }
     else if (hasCue({ "aigu", "high", "sharp", "bright", "clair" }))
     {
-        baseF0 = 210.0; formantScale = 1.12;
+        baseF0 = selectedFemale ? 255.0 : 148.0;
+        formantScale = selectedFemale ? 1.22 : 1.02;
+    }
+    else if (hasCue({ "grave", "deep", "baryton", "baritone" }))
+    {
+        baseF0 = selectedFemale ? 192.0 : 94.0;
+        formantScale = selectedFemale ? 1.09 : 0.89;
     }
 
     if (params.lockedKeyIndex > 0 && params.endFreqHz > 25.0)
@@ -746,23 +874,36 @@ void synthesizePhysicalVocal(bool isFrench,
     const double speed = juce::jlimit(0.58, 1.65, speedMul * decayPace);
     const double twoPi = juce::MathConstants<double>::twoPi;
 
-    // 1) Preferred path: 100% local offline Piper ONNX TTS with full voice-profile DSP shaping
-    std::vector<float> piperMono;
+    // 1) Preferred path: 100% local offline Piper ONNX TTS with smart multi-voice selection & studio mastering
+    const bool wantFemale = selectedFemale;
+    const bool wantMale = selectedMale;
+    const bool darkTone = hasCue({ "sombre", "dark", "muffled", "warm", "chaud", "feutr" });
+    const bool expressive = hasCue({ "express", "dramat", "epic", "energi", "soul", "opera", "chant", "emo" });
+
+    const auto selectedVoice = selectBestPiperVoice(isFrench, wantMale, wantFemale, variationSeed);
     const double piperLengthScale = juce::jlimit(0.68, 1.45, 1.0 / speed);
-    if (trySynthesizeWithLocalPiper(isFrench, spoken, piperLengthScale, sampleRate, piperMono))
+    const double piperNoiseScale = robot ? 0.34 : (expressive ? 0.78 : (whisper ? 0.85 : 0.64));
+    const double piperNoiseW = robot ? 0.42 : (expressive ? 0.90 : 0.78);
+
+    std::vector<float> piperMono;
+    if (selectedVoice.modelFile.existsAsFile()
+        && trySynthesizeWithLocalPiper(isFrench, spoken, piperLengthScale, piperNoiseScale, piperNoiseW, selectedVoice, sampleRate, piperMono))
     {
+        // Only apply strong pitch-shift if explicit character cue OR no matching male/female model installed
         double pitchRatio = 1.0;
         if (hasCue({ "demon", "monstre", "monster", "evil", "ogre", "abyss" }))
-            pitchRatio = 0.68;
+            pitchRatio = selectedVoice.matchedGender ? 0.78 : 0.68;
         else if (hasCue({ "enfant", "child", "kid", "chipmunk", "helium" }))
-            pitchRatio = 1.24;
-        else if (hasCue({ "homme", "male", "man", "grave", "deep", "baryton", "baritone" }))
+            pitchRatio = 1.22;
+        else if (wantMale && !selectedVoice.matchedGender)
             pitchRatio = 0.86;
-        else if (hasCue({ "aigu", "high", "sharp", "bright", "clair" }))
+        else if (wantFemale && !selectedVoice.matchedGender)
             pitchRatio = 1.12;
+        else if (hasCue({ "aigu", "high", "sharp", "bright" }) && !wantFemale)
+            pitchRatio = 1.09;
 
         if (std::abs(pitchRatio - 1.0) > 0.01)
-            piperMono = resampleMonoLinear(piperMono, pitchRatio);
+            piperMono = resampleMonoHermite(piperMono, pitchRatio);
 
         const double targetDur = juce::jlimit(0.35, 3.6, params.durationMs / 1000.0);
         const size_t targetN = static_cast<size_t>(targetDur * sampleRate);
@@ -784,7 +925,7 @@ void synthesizePhysicalVocal(bool isFrench,
             const std::array<size_t, 3> offsets = { static_cast<size_t>(sampleRate * 0.012), 0, static_cast<size_t>(sampleRate * 0.020) };
             for (size_t v = 0; v < 3; ++v)
             {
-                const auto voiceBuf = (v == 1) ? piperMono : resampleMonoLinear(piperMono, ratios[v]);
+                const auto voiceBuf = (v == 1) ? piperMono : resampleMonoHermite(piperMono, ratios[v]);
                 const size_t off = offsets[v];
                 for (size_t i = 0; i < voiceBuf.size() && i + off < n; ++i)
                     out[i + off] += voiceBuf[i] * gains[v];
@@ -796,11 +937,14 @@ void synthesizePhysicalVocal(bool isFrench,
                 out[i] = piperMono[i];
         }
 
+        // Studio vocal de-mud + presence EQ + transparent leveling compressor
+        applyStudioVocalMastering(out, sampleRate, radio, gritty, darkTone);
+
         // Apply voice-character effects (whisper, robot, radio, LP/HP, drive, fades, normalize)
         const double lpCutoff = radio
             ? juce::jlimit(2200.0, 3400.0, params.lowpassCutoffHz)
             : juce::jlimit(1100.0, 16000.0, params.lowpassCutoffHz);
-        const double drive = 1.0 + juce::jlimit(0.0, 1.0, params.driveAmount) * 2.6 + satBoost * 2.2;
+        const double drive = 1.0 + juce::jlimit(0.0, 1.0, params.driveAmount) * 2.4 + satBoost * 2.1;
         const double normDrive = std::tanh(drive);
         const double lpAlpha = 1.0 - std::exp((-twoPi * lpCutoff) / sampleRate);
         const double hpAlpha = std::exp((-twoPi * (radio ? 380.0 : 55.0)) / sampleRate);
@@ -853,7 +997,7 @@ void synthesizePhysicalVocal(bool isFrench,
 
         if (peak > 1e-5f)
         {
-            const float g = 0.89f / peak;
+            const float g = 0.90f / peak;
             for (auto& v : out) v *= g;
         }
         if (usedPiperOut != nullptr)
@@ -996,6 +1140,7 @@ void synthesizePhysicalVocal(bool isFrench,
             }
 
             const double sentU = juce::jlimit(0.0, 1.0, t / juce::jmax(0.2, naturalLen * timeFit));
+            const double wn = nextRand();
             double f0 = baseF0 * detune;
             if (!robot)
             {
@@ -1004,7 +1149,8 @@ void synthesizePhysicalVocal(bool isFrench,
                 const double qLift = (isQuestion && sentU > 0.72) ? (sentU - 0.72) * 0.95 : 0.0;
                 const double stress = d.isVowel ? std::sin(localU * pi) * 0.045 : 0.0;
                 const double vib = std::sin(twoPi * 5.4 * t) * vibratoDepth;
-                f0 *= decl + arch + qLift + stress + vib;
+                const double jitter = 1.0 + wn * 0.0028;
+                f0 *= (decl + arch + qLift + stress + vib) * jitter;
             }
             if (autotune)
             {
@@ -1033,14 +1179,15 @@ void synthesizePhysicalVocal(bool isFrench,
                     const double u = (phase - openEnd) / (1.0 - openEnd);
                     glottal = -0.38 * std::exp(-u * 6.5);
                 }
+                // Subtle natural shimmer prevents static buzzing in fallback vowels
+                glottal *= (1.0 + wn * 0.025);
                 if (gritty) glottal = std::tanh(glottal * 2.4);
             }
 
-            const double wn = nextRand();
-            const double exc = glottal * curVoiced + wn * (whisper ? 0.55 : breathAmt * 0.32 * curVoiced);
-            const double voicedOut = flt1.tick(exc) * 1.08 + flt2.tick(exc) * 0.78 + flt3.tick(exc) * 0.42
+            const double exc = glottal * curVoiced + wn * (whisper ? 0.55 : breathAmt * 0.34 * curVoiced);
+            const double voicedOut = flt1.tick(exc) * 1.08 + flt2.tick(exc) * 0.78 + flt3.tick(exc) * 0.46
                 + (d.isNasal ? chestFlt.tick(exc) * 0.38 : 0.0);
-            const double consOut = noiseFlt.tick(wn) * curNoise * 0.85;
+            const double consOut = noiseFlt.tick(wn) * curNoise * 0.92;
 
             double s = (voicedOut + consOut) * curAmp * voiceGain;
             if (robot)
@@ -1049,9 +1196,12 @@ void synthesizePhysicalVocal(bool isFrench,
         }
     }
 
+    // Apply the same de-mud / presence EQ + soft vocal compressor to the fallback voice
+    applyStudioVocalMastering(out, sampleRate, radio, gritty, darkTone);
+
     const double lpCutoff = radio
         ? juce::jlimit(2200.0, 3400.0, params.lowpassCutoffHz)
-        : juce::jlimit(950.0, 11500.0, params.lowpassCutoffHz);
+        : juce::jlimit(950.0, 12500.0, params.lowpassCutoffHz);
     const double drive = 1.0 + juce::jlimit(0.0, 1.0, params.driveAmount) * 2.8 + satBoost * 2.2;
     const double normDrive = std::tanh(drive);
     const double subWarmth = juce::jlimit(0.0, 1.0, params.subHarmonicBoost) * 0.25;

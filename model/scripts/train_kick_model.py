@@ -23,6 +23,7 @@ from discriminators import MultiPeriodDiscriminator, MultiScaleDiscriminator
 from losses import (
     EnvelopeLoss,
     HighFreqTiltLoss,
+    LogMelSpectrogramLoss,
     MultiResolutionSTFTLoss,
     SubBassEnergyLoss,
     discriminator_adversarial_loss,
@@ -375,6 +376,7 @@ def main() -> None:
     parser.add_argument("--priority-types", type=str, default="", help="Liste d'IDs sound_type prioritaires (ex: 4,23 pour Vocals EN/FR)")
     parser.add_argument("--priority-weight", type=float, default=1.0, help="Multiplicateur de probabilite pour --priority-types (defaut: 1.0)")
     parser.add_argument("--div-every", type=int, default=1, help="Calcule la perte de diversite z1/z2 tous les N batches (ex: 2 pour ~30%% plus rapide)")
+    parser.add_argument("--mel-weight", type=float, default=1.2, help="Poids de la perte Log-Mel formantique (renforcee sur les voix EN/FR)")
     parser.add_argument("--out-ckpt", type=Path, default=Path("checkpoints/kick_gen.pt"))
     args = parser.parse_args()
 
@@ -490,6 +492,7 @@ def main() -> None:
 
     l1_loss = nn.L1Loss()
     stft_loss = MultiResolutionSTFTLoss().to(device)
+    mel_loss = LogMelSpectrogramLoss().to(device)
     sub_loss = SubBassEnergyLoss().to(device)
     env_loss = EnvelopeLoss().to(device)
     hf_tilt_loss = HighFreqTiltLoss().to(device)
@@ -513,10 +516,13 @@ def main() -> None:
                 if torch.any(pos_mask):
                     p_pos, w_pos, wt_pos, st_pos = pred[pos_mask], wav[pos_mask], sample_weight[pos_mask], st_ids[pos_mask]
                     low_end_mask = (st_pos == 0) | (st_pos == 5) | (st_pos == 7)
+                    vocal_mask = (st_pos == 4) | (st_pos == 23)
                     l1_w = torch.where(low_end_mask, wt_pos * 0.55, wt_pos * 0.08)
                     loss = (
                         weighted_l1_loss(p_pos, w_pos, l1_w)
                         + 1.6 * stft_loss(p_pos, w_pos)
+                        + args.mel_weight * 0.9 * mel_loss(p_pos, w_pos)
+                        + args.mel_weight * 1.1 * mel_loss(p_pos, w_pos, sample_mask=vocal_mask)
                         + 0.35 * sub_loss(p_pos, w_pos, sample_mask=low_end_mask)
                     )
                 neg_mask = sample_weight < 0.0
@@ -623,14 +629,17 @@ def main() -> None:
                 st_pos = st_ids[pos_mask]
                 kick_mask = st_pos == 0
                 low_end_mask = (st_pos == 0) | (st_pos == 5) | (st_pos == 7)
-                # Raw time-domain L1 kept light on melodic/cymbal sounds so high frequencies aren't averaged out
-                l1_weights = torch.where(low_end_mask, wt_pos * 0.65, wt_pos * 0.08)
+                vocal_mask = (st_pos == 4) | (st_pos == 23)
+                # Raw time-domain L1 kept light on melodic/vocal sounds so formants and high frequencies aren't averaged out
+                l1_weights = torch.where(low_end_mask, wt_pos * 0.65, wt_pos * 0.06)
                 mean_w = wt_pos.mean().clamp(0.35, 1.6)
                 loss_recon = (
                     weighted_l1_loss(p_pos, w_pos, l1_weights)
                     + mean_w
                     * (
                         2.1 * stft_loss(p_pos, w_pos)
+                        + args.mel_weight * 0.85 * mel_loss(p_pos, w_pos)
+                        + args.mel_weight * 1.25 * mel_loss(p_pos, w_pos, sample_mask=vocal_mask)
                         + 0.50 * sub_loss(p_pos, w_pos, sample_mask=low_end_mask)
                         + 0.85 * env_loss(p_pos, w_pos)
                         + 0.80 * hf_tilt_loss(p_pos, w_pos, kick_mask=kick_mask)

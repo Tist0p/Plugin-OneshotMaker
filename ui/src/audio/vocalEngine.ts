@@ -522,28 +522,26 @@ interface VoiceStyle {
 
 function parseVoiceStyle(promptText: string, params: KickDspParams): VoiceStyle {
   const p = stripAccents(promptText || "");
-  let baseF0 = 148;
-  let formantScale = 1.0;
+  const isFemale = params.vocalGender !== "male";
+  let baseF0 = isFemale ? 228 : 108;
+  let formantScale = isFemale ? 1.17 : 0.93;
   let speedMul = 1.0;
   let breathAmt = 0.08 + Math.max(0, Math.min(1, params.transientClickGain)) * 0.14;
   let satBoost = 0;
 
-  if (/(femme|female|woman|fille|girl|soprano|diva)/.test(p)) {
-    baseF0 = 228;
-    formantScale = 1.17;
-  } else if (/(enfant|child|kid|chipmunk|helium)/.test(p)) {
+  if (/(enfant|child|kid|chipmunk|helium)/.test(p)) {
     baseF0 = 315;
     formantScale = 1.32;
-  } else if (/(demon|monstre|monster|dark|evil|ogre|abyss|sub)/.test(p)) {
+  } else if (/(demon|monstre|monster|evil|ogre|abyss)/.test(p)) {
     baseF0 = 78;
     formantScale = 0.84;
     satBoost += 0.35;
-  } else if (/(homme|male|man|grave|deep|baryton|baritone|bass)/.test(p)) {
-    baseF0 = 108;
-    formantScale = 0.93;
   } else if (/(aigu|high|sharp|bright|clair)/.test(p)) {
-    baseF0 = 210;
-    formantScale = 1.12;
+    baseF0 = isFemale ? 255 : 148;
+    formantScale = isFemale ? 1.22 : 1.02;
+  } else if (/(grave|deep|baryton|baritone|sub)/.test(p)) {
+    baseF0 = isFemale ? 192 : 94;
+    formantScale = isFemale ? 1.09 : 0.89;
   }
 
   // Respect locked musical pitch if user explicitly chose a key (transpose into comfortable vocal range)
@@ -735,7 +733,8 @@ export function synthesizeVocalSpeech(
         updateBP(noiseFlt, sampleRate, nf, Math.max(120, nf / nq));
       }
 
-      // Natural sentence prosody contour
+      // Natural sentence prosody contour with subtle organic jitter
+      const rawNoise = nextRand();
       const sentProgress = Math.max(0, Math.min(1, t / Math.max(0.2, naturalLenSec * timeFitScale)));
       let f0 = style.baseF0 * detune;
       if (!style.robot) {
@@ -744,10 +743,8 @@ export function synthesizeVocalSpeech(
         const qLift = isQuestion && sentProgress > 0.72 ? (sentProgress - 0.72) * 0.95 : 0;
         const sylStress = seg.def.isVowel ? Math.sin(localU * Math.PI) * 0.045 : 0;
         const vib = Math.sin(2 * Math.PI * 5.4 * t) * style.vibratoDepth;
-        f0 *= declination + arch + qLift + sylStress + vib;
-      } else {
-        // Quantized robotic monotone step
-        f0 *= 1.0;
+        const jitter = 1 + rawNoise * 0.0028;
+        f0 *= (declination + arch + qLift + sylStress + vib) * jitter;
       }
 
       if (style.autotune) {
@@ -773,23 +770,22 @@ export function synthesizeVocalSpeech(
           const u = (phase - openEnd) / (1 - openEnd);
           glottal = -0.38 * Math.exp(-u * 6.5);
         }
-        // Subtle glottal rasp when gritty
+        glottal *= 1 + rawNoise * 0.025;
         if (style.gritty) {
           glottal = Math.tanh(glottal * 2.4);
         }
       }
 
-      const rawNoise = nextRand();
-      const excitation = glottal * curVoiced + rawNoise * (style.whisper ? 0.55 : style.breathAmt * 0.32 * curVoiced);
+      const excitation = glottal * curVoiced + rawNoise * (style.whisper ? 0.55 : style.breathAmt * 0.34 * curVoiced);
 
       // Parallel weighted 3-formant bank for intelligibility
       const y1 = tickBP(flt1, excitation) * 1.08;
       const y2 = tickBP(flt2, excitation) * 0.78;
-      const y3 = tickBP(flt3, excitation) * 0.42;
+      const y3 = tickBP(flt3, excitation) * 0.46;
       const voicedOut = y1 + y2 + y3 + (seg.def.isNasal ? tickBP(chestFlt, excitation) * 0.38 : 0);
 
       // Consonant frication & burst noise
-      const consOut = tickBP(noiseFlt, rawNoise) * curNoise * 0.85;
+      const consOut = tickBP(noiseFlt, rawNoise) * curNoise * 0.92;
 
       let sample = (voicedOut + consOut) * curAmp * voiceGain;
 
@@ -801,12 +797,18 @@ export function synthesizeVocalSpeech(
     }
   }
 
-  // Global shaping: radio band-limit, drive/saturation, lowpass tone, chest warmth
+  // Global shaping: de-mud (~260 Hz), presence/air (~3.6 kHz), soft compressor, radio band-limit, drive, lowpass
+  const mudFlt = makeBP(sampleRate, 260, 220);
+  const airFlt = makeBP(sampleRate, 3600, 2800);
+  const mudCut = style.radio ? 0.1 : 0.18;
+  const airBoost = style.radio ? 0.04 : (style.gritty ? 0.24 : 0.2);
+  let compEnv = 0;
+  const compAtt = 1 - Math.exp(-1 / (sampleRate * 0.004));
+  const compRel = 1 - Math.exp(-1 / (sampleRate * 0.085));
+
   const lpCutoff = style.radio
     ? Math.min(3400, Math.max(2200, params.lowpassCutoffHz))
-    : Math.max(950, Math.min(11500, params.lowpassCutoffHz));
-  const toneFlt = makeBP(sampleRate, 1800, 1800);
-  void toneFlt;
+    : Math.max(950, Math.min(12500, params.lowpassCutoffHz));
   const drive = 1.0 + Math.max(0, Math.min(1, params.driveAmount)) * 2.8 + style.satBoost * 2.2;
   const normDrive = Math.tanh(drive);
   const subWarmth = Math.max(0, Math.min(1, params.subHarmonicBoost)) * 0.25;
@@ -820,6 +822,12 @@ export function synthesizeVocalSpeech(
 
   for (let i = 0; i < totalSamples; i++) {
     let s = out[i];
+    s = s - tickBP(mudFlt, s) * mudCut + tickBP(airFlt, s) * airBoost;
+    const absS = Math.abs(s);
+    compEnv += (absS - compEnv) * (absS > compEnv ? compAtt : compRel);
+    if (compEnv > 0.30) {
+      s *= Math.pow(compEnv / 0.30, -0.45);
+    }
     if (subWarmth > 0.001) {
       s = s * (1 + subWarmth * 0.22);
     }

@@ -1323,3 +1323,59 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
   - Limite honnete sandbox : pas de piper/torch/numpy ni de voix humaines pre-packees dans git ;
     les vrais samples vocaux secs sont generes localement via ./setup_tts.sh (model/data/ est gitignore).
 ================================================================================
+
+[2026-12-23 - Etape 38] Correctif crash synth_brass + refonte qualite du modele vocal (ML, dataset, Piper multi-voix & mastering) :
+  - Correctif crash generate_synthetic_seed_dataset.py :
+      * _one_pole_lp accepte desormais un cutoff scalaire OU un tableau numpy 1D
+        (resout TypeError dans synthesize_synth_brass:843 et active le vrai filtre dynamique bloom).
+  - Pipeline ML vocal nettement renforce (model/scripts/losses.py & train_kick_model.py) :
+      * Ajout de LogMelSpectrogramLoss (80 bandes Mel 60 Hz - 12 kHz, sans torchaudio)
+        avec ponderation renforcee sur les formants humains (250 - 4500 Hz).
+      * Nouvelle option --mel-weight (1.5 par defaut dans train.sh, 1.7 en --vocals-only)
+        et reduction de la L1 temporelle brute sur les voix (evite de lisser les formants).
+  - Banque vocale seche & setup_tts.sh ameliores :
+      * /setup_tts.sh : ajout de voix Piper officielles multi-genres FR (siwis, upmc, tom, gilles)
+        et EN (lessac, ryan, alba, joe), defaut porte a 480 WAV secs (240 EN + 240 FR).
+      * /model/scripts/generate_vocal_samples.py : support multi-locuteurs (--speaker depuis .onnx.json),
+        reechantillonnage cubique Hermite, EQ tilt doux (flat/warm/bright), variation --noise_scale/--noise_w,
+        et prompts descriptifs riches + sub_hz ecris dans _metadata_vocals.jsonl.
+      * /train.sh : lecture de _metadata_vocals.jsonl pour conditionner chaque WAV vocal avec son vrai
+        prompt/pitch ; remplacement automatique des seeds formantiques synthetiques des que >= 40 WAV
+        reels/Piper par langue sont presents ; epochs releves (22 par defaut, 24 en --vocals-only).
+  - Moteurs vocaux temps reel VST3 & Web (VocalSynth.cpp & vocalEngine.ts) :
+      * Piper VST3 : selection auto de la voix homme/femme correspondant au prompt + multi-locuteurs
+        via variationSeed, parametres --noise_scale/--noise_w expressifs, reechantillonnage cubique Hermite,
+        changement de pitch reduit si la voix correspond deja au genre demande.
+      * Chaine mastering studio appliquee aux voix Piper ET repli formantique : de-mud (~260 Hz),
+        presence/air (~3.6 kHz) et compresseur vocal doux (~2.2:1) ; jitter/shimmer subtils en repli.
+  - Verification : compile_applet + lint_applet (tsc --noEmit) OK, py_compile OK, bash -n OK,
+    smoke test generate_vocal_samples.py OK (metadonnees riches verifiees), equilibre C++ OK (18 fichiers, 0 erreur).
+================================================================================
+
+[2026-12-26 - Etape 39] Selecteur Homme/Femme (Web & VST3) + Pipeline dedie Voix Feminine Anglaise (V3) & report V4 des 3 autres voix :
+  - Perimetre vocal clarifie :
+      * V3 (priorite actuelle) : English Female (vocal_en + vocalGender=0/"female").
+      * V4 (a affiner plus tard, mais 100 % utilisables des maintenant) :
+        English Male, Francais Female, Francais Male.
+  - UI Web (ui/src/types/plugin.ts, vocalEngine.ts, App.tsx) :
+      * Ajout de VocalGender ("female" | "male") et du selecteur compact VOIX a cote de LANGUE
+        (EN : "Femme (V3)" / "Homme (V4)" ; FR : "Femme (V4)" / "Homme (V4)").
+      * Sauvegarde/restauration dans l'historique localStorage et respect explicite de
+        vocalGender dans parseVoiceStyle() (avec conservation des cues enfant/demon).
+  - VST3 C++ (PromptConditioner.h, PluginProcessor.cpp, VocalSynth.cpp, PluginEditor.{h,cpp}) :
+      * Ajout du parametre APVTS vocalGender ("Femme", "Homme", defaut 0) persiste en XML/.flp.
+      * Ajout de vocalGenderLabel + vocalGenderBox (visibles uniquement en categorie Vocals,
+        recalcul layoutContent() sans chevauchement).
+      * VocalSynth.cpp respecte directement vocalGender pour la selection du modele Piper
+        (wantFemale/wantMale) ET pour le repli formantique (baseF0/formantScale).
+  - Grand dataset vocal EN Female & entrainement dedie :
+      * /model/scripts/download_en_female_vocals.py : telecharge LJSpeech-1.1 (13 100 vrais
+        enregistrements studio femme EN domaine public + metadata.csv) et/ou synthetise via
+        4 voix Piper EN Female (lessac, alba, amy, kristin) en 44.1 kHz mono sec (0.26-1.18s),
+        avec transcriptions exactes et transcript_scope dans _metadata_vocals.jsonl.
+      * /train_vocal_en_female.sh : pipeline 100 % EN Female (checkpoints/v3_vocal_en_female.pt
+        -> exported/v3_vocal_en_female/), zero pollution formantique, MelW=1.8, et generation
+        d'un tts_dataset_manifest.jsonl pret pour un futur fine-tuning TTS/VITS en V4.
+      * /setup_tts.sh : ajout optionnel de en_US-amy-medium et en_US-kristin-medium.
+================================================================================
+

@@ -333,6 +333,20 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         updateDspControlLabels();
         layoutContent();
     };
+    vocalGenderLabel.setColour(juce::Label::textColourId, kTextMuted);
+    vocalGenderLabel.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+    vocalGenderLabel.setJustificationType(juce::Justification::centredRight);
+    vocalGenderLabel.setVisible(false);
+    contentRoot.addChildComponent(vocalGenderLabel);
+
+    vocalGenderBox.addItem("Femme (V3)", 1);
+    vocalGenderBox.addItem("Homme (V4)", 2);
+    vocalGenderBox.setTooltip("V3 entraine en priorite la voix feminine anglaise. Les 3 autres combinaisons restent utilisables (V4).");
+    vocalGenderBox.setVisible(false);
+    contentRoot.addChildComponent(vocalGenderBox);
+    vocalGenderAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        apvts, "vocalGender", vocalGenderBox);
+
     updateSoundTypeDropdown();
 
     const auto& genres = PromptConditioner::getGenres();
@@ -913,10 +927,14 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
     randomPromptButton.setEnabled(true);
 
     promptLabel.setVisible(isVocalCat);
+    vocalGenderLabel.setVisible(isVocalCat);
+    vocalGenderBox.setVisible(isVocalCat);
     vocalTextLabel.setVisible(isVocalCat);
     vocalTextEditor.setVisible(isVocalCat);
     if (isVocalCat)
     {
+        vocalGenderBox.changeItemText(1, targetSound == 23 ? "Femme (V4)" : "Femme (V3)");
+        vocalGenderBox.changeItemText(2, "Homme (V4)");
         promptEditor.setTextToShowWhenEmpty(
             targetSound == 23
                 ? juce::String::fromUTF8("Voix grave, robotique, femme douce...")
@@ -1308,17 +1326,38 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     auto row2 = topBar.removeFromTop(48);
     soundTypeLabel.setBounds(row2.removeFromLeft(50).withSizeKeepingCentre(50, 28));
     row2.removeFromLeft(4);
-    soundTypeBox.setBounds(row2.removeFromLeft(156).withSizeKeepingCentre(156, 28));
-    row2.removeFromLeft(8);
-    genreBox.setBounds(row2.removeFromLeft(166).withSizeKeepingCentre(166, 28));
-    row2.removeFromLeft(8);
-    keyLockBox.setBounds(row2.removeFromLeft(168).withSizeKeepingCentre(168, 28));
-    row2.removeFromLeft(10);
-    channelModeToggle.setBounds(row2.removeFromLeft(56).withSizeKeepingCentre(56, 46));
-    row2.removeFromLeft(10);
-    durationLabel.setBounds(row2.removeFromLeft(46).withSizeKeepingCentre(46, 28));
-    row2.removeFromLeft(4);
-    durationSlider.setBounds(row2.withSizeKeepingCentre(row2.getWidth(), 28));
+    if (vocalGenderBox.isVisible())
+    {
+        soundTypeBox.setBounds(row2.removeFromLeft(104).withSizeKeepingCentre(104, 28));
+        row2.removeFromLeft(6);
+        vocalGenderLabel.setBounds(row2.removeFromLeft(34).withSizeKeepingCentre(34, 28));
+        row2.removeFromLeft(4);
+        vocalGenderBox.setBounds(row2.removeFromLeft(108).withSizeKeepingCentre(108, 28));
+        row2.removeFromLeft(6);
+        genreBox.setBounds(row2.removeFromLeft(144).withSizeKeepingCentre(144, 28));
+        row2.removeFromLeft(6);
+        keyLockBox.setBounds(row2.removeFromLeft(148).withSizeKeepingCentre(148, 28));
+        row2.removeFromLeft(8);
+        channelModeToggle.setBounds(row2.removeFromLeft(56).withSizeKeepingCentre(56, 46));
+        row2.removeFromLeft(8);
+        durationLabel.setBounds(row2.removeFromLeft(44).withSizeKeepingCentre(44, 28));
+        row2.removeFromLeft(4);
+        durationSlider.setBounds(row2.withSizeKeepingCentre(row2.getWidth(), 28));
+    }
+    else
+    {
+        soundTypeBox.setBounds(row2.removeFromLeft(156).withSizeKeepingCentre(156, 28));
+        row2.removeFromLeft(8);
+        genreBox.setBounds(row2.removeFromLeft(166).withSizeKeepingCentre(166, 28));
+        row2.removeFromLeft(8);
+        keyLockBox.setBounds(row2.removeFromLeft(168).withSizeKeepingCentre(168, 28));
+        row2.removeFromLeft(10);
+        channelModeToggle.setBounds(row2.removeFromLeft(56).withSizeKeepingCentre(56, 46));
+        row2.removeFromLeft(10);
+        durationLabel.setBounds(row2.removeFromLeft(46).withSizeKeepingCentre(46, 28));
+        row2.removeFromLeft(4);
+        durationSlider.setBounds(row2.withSizeKeepingCentre(row2.getWidth(), 28));
+    }
 
     area.removeFromTop(10);
 

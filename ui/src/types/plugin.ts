@@ -21,6 +21,7 @@ export type SoundType = DrumSoundType | MelodicSoundType;
 export type TailShape = "tight" | "round" | "boomy" | "gated";
 export type NormTargetDb = -0.1 | -3 | -6;
 export type OutputChannelMode = "mono" | "stereo";
+export type VocalGender = "female" | "male";
 
 export type LockableParamKey =
   | "startFreqHz"
@@ -59,6 +60,7 @@ export interface KickDspParams {
   suggestedFilename: string;
   soundDesignNotes: string;
   durationMs: number;
+  vocalGender?: VocalGender;
 }
 
 export interface GeneratedSample {
@@ -66,6 +68,7 @@ export interface GeneratedSample {
   createdAt: number;
   prompt: string;
   vocalText?: string;
+  vocalGender?: VocalGender;
   genre: string;
   category: PluginCategory;
   soundType: SoundType;

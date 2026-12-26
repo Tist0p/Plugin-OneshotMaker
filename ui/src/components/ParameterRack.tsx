@@ -97,7 +97,7 @@ const TAIL_ARC_STOPS: { value: TailShape; label: string; angleDeg: number }[] = 
   { value: "gated", label: "Gated", angleDeg: 124 },
 ];
 
-function getStyleLabels(soundType: SoundType): Record<keyof KickDspParams, string> {
+function getStyleLabels(soundType: SoundType): Partial<Record<keyof KickDspParams, string>> {
   if (soundType === "snare") {
     return {
       startFreqHz: "Tension", endFreqHz: "Corps", pitchDecayMs: "Snap", bodyDecayMs: "Ressort",
