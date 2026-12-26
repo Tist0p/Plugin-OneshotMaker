@@ -835,14 +835,20 @@ export function synthesizeVocalSpeech(
     }
   }
 
-  // Global shaping: de-mud (~260 Hz), presence/air (~3.6 kHz), soft compressor, radio band-limit, drive, lowpass
-  const mudFlt = makeBP(sampleRate, 260, 220);
-  const airFlt = makeBP(sampleRate, 3600, 2800);
-  const mudCut = style.radio ? 0.1 : 0.18;
-  const airBoost = style.radio ? 0.04 : (style.gritty ? 0.24 : 0.2);
+  // Global shaping: de-mud (~255 Hz), de-esser (~6.4 kHz), presence (~3.4 kHz), silky air (~9.2 kHz), soft compressor, radio band-limit, drive, lowpass
+  const mudFlt = makeBP(sampleRate, 255, 210);
+  const airFlt = makeBP(sampleRate, 3400, 2600);
+  const sheenFlt = makeBP(sampleRate, Math.min(9200, sampleRate * 0.40), 4200);
+  const sibFlt = makeBP(sampleRate, 6400, 2600);
+  const mudCut = style.radio ? 0.1 : 0.16;
+  const airBoost = style.radio ? 0.04 : (style.gritty ? 0.22 : 0.18);
+  const sheenBoost = style.radio ? 0.0 : (style.gritty ? 0.10 : 0.14);
   let compEnv = 0;
+  let sibEnv = 0;
   const compAtt = 1 - Math.exp(-1 / (sampleRate * 0.004));
-  const compRel = 1 - Math.exp(-1 / (sampleRate * 0.085));
+  const compRel = 1 - Math.exp(-1 / (sampleRate * 0.095));
+  const sibAtt = 1 - Math.exp(-1 / (sampleRate * 0.0015));
+  const sibRel = 1 - Math.exp(-1 / (sampleRate * 0.045));
 
   const lpCutoff = style.radio
     ? Math.min(3400, Math.max(2200, params.lowpassCutoffHz))
@@ -860,11 +866,18 @@ export function synthesizeVocalSpeech(
 
   for (let i = 0; i < totalSamples; i++) {
     let s = out[i];
-    s = s - tickBP(mudFlt, s) * mudCut + tickBP(airFlt, s) * airBoost;
+    const sibBand = tickBP(sibFlt, s);
+    const absSib = Math.abs(sibBand);
+    sibEnv += (absSib - sibEnv) * (absSib > sibEnv ? sibAtt : sibRel);
+    if (sibEnv > 0.10) {
+      const red = Math.max(0, Math.min(0.55, (sibEnv - 0.10) / (sibEnv + 1e-6)));
+      s -= sibBand * red;
+    }
+    s = s - tickBP(mudFlt, s) * mudCut + tickBP(airFlt, s) * airBoost + tickBP(sheenFlt, s) * sheenBoost;
     const absS = Math.abs(s);
     compEnv += (absS - compEnv) * (absS > compEnv ? compAtt : compRel);
-    if (compEnv > 0.30) {
-      s *= Math.pow(compEnv / 0.30, -0.45);
+    if (compEnv > 0.28) {
+      s *= Math.pow(compEnv / 0.28, -0.44);
     }
     if (subWarmth > 0.001) {
       s = s * (1 + subWarmth * 0.22);

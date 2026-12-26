@@ -1418,3 +1418,23 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
     ./train_v4_tts.sh, ./scripts/run_pluginval.sh et ./scripts/release_linux.sh.
 ================================================================================
 
+[2026-12-26 - Etape 41] Integration Kokoro-82M ONNX (Apache 2.0) + Style Blending + Mastering Vocal Studio :
+  - Priorite vocale VST3 (plugin-vst3/Source/VocalSynth.cpp) :
+      #1 Kokoro-82M ONNX (auto-detecte, cache LRU 24 + cache disque cache/kokoro/, max 40 WAV)
+      #2 Piper ONNX (repli)
+      #3 Moteur formantique legato integre (repli instantane sans dependance)
+  - Synthetiseur hors-ligne /model/scripts/kokoro_synthesize.py :
+      Melange vectoriel de styles (style blending) pilote par le prompt et variationSeed :
+      whisper (af_nicole + af_bella), warm (af_sarah + af_heart), bright (af_sky + af_nova),
+      british/cinematic (bf_emma + af_heart/af_sarah), rotation EN Female/Male + ff_siwis FR.
+  - Installateur cle-en-main /setup_kokoro.sh (uv Python 3.12, option --int8, telechargement
+      officiel thewh1teagle/kokoro-onnx v1.0, copie script vers ~/Documents/OneShotForge/scripts/,
+      pointeur python_bin.txt, smoke-test audio immediat kokoro_smoke_test.wav).
+  - Chaine mastering vocale studio ameloree (VocalSynth.cpp + vocalEngine.ts) :
+      de-mud 255 Hz, de-esser dynamique 6.4 kHz, presence 3.4 kHz, air soyeux 9.2-9.5 kHz,
+      compresseur optique doux et micro-piece precoce (11.5 ms / 18.5 ms, 6.5% wet en VST3).
+  - Whisper VST3 : overlay de souffle reduit sur Kokoro (0.14) car af_nicole est deja intime.
+  - Verification sandbox : compile_applet + lint_applet (tsc --noEmit), bash -n,
+      py_compile + --help de kokoro_synthesize.py et equilibre C++ OK.
+================================================================================
+

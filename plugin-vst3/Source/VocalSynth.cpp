@@ -624,23 +624,48 @@ void applyStudioVocalMastering(std::vector<float>& buf,
     if (buf.empty())
         return;
 
-    // Gentle de-mud dip (~260 Hz) + presence/air lift (~3.6 kHz)
-    BiquadBP mudFlt, airFlt;
-    mudFlt.update(sampleRate, 260.0, 220.0);
-    airFlt.update(sampleRate, 3600.0, 2800.0);
-    const double mudCut = radio ? 0.10 : 0.18;
-    const double airBoost = (radio || darkTone) ? 0.04 : (gritty ? 0.24 : 0.20);
+    // 1) Gentle de-mud (~255 Hz) + presence (~3.4 kHz) + silky air (~9.5 kHz)
+    BiquadBP mudFlt, airFlt, sheenFlt, sibFlt;
+    mudFlt.update(sampleRate, 255.0, 210.0);
+    airFlt.update(sampleRate, 3400.0, 2600.0);
+    sheenFlt.update(sampleRate, juce::jmin(9500.0, sampleRate * 0.40), 4200.0);
+    sibFlt.update(sampleRate, 6400.0, 2600.0); // De-esser detection & attenuation band
 
-    // Transparent soft vocal compressor (levels quiet consonants and peaks)
+    const double mudCut = radio ? 0.10 : 0.16;
+    const double airBoost = (radio || darkTone) ? 0.04 : (gritty ? 0.22 : 0.18);
+    const double sheenBoost = (radio || darkTone) ? 0.0 : (gritty ? 0.10 : 0.14);
+
+    // 2) Transparent optical-style compressor + dynamic de-esser
     double env = 0.0;
+    double sibEnv = 0.0;
     const double att = 1.0 - std::exp(-1.0 / (sampleRate * 0.004));
-    const double rel = 1.0 - std::exp(-1.0 / (sampleRate * 0.085));
-    constexpr double thresh = 0.30;
+    const double rel = 1.0 - std::exp(-1.0 / (sampleRate * 0.095));
+    const double sibAtt = 1.0 - std::exp(-1.0 / (sampleRate * 0.0015));
+    const double sibRel = 1.0 - std::exp(-1.0 / (sampleRate * 0.045));
+    constexpr double thresh = 0.28;
+    constexpr double sibThresh = 0.10;
+
+    // 3) Subtle condenser micro-room early reflections (11.5 ms & 18.5 ms) for natural studio depth
+    const size_t d1 = juce::jmax<size_t>(1, static_cast<size_t>(sampleRate * 0.0115));
+    const size_t d2 = juce::jmax<size_t>(1, static_cast<size_t>(sampleRate * 0.0185));
+    std::vector<double> erBuf(d2 + 1, 0.0);
+    size_t erPos = 0;
+    double erLp = 0.0;
+    const double erWet = radio ? 0.0 : 0.065;
 
     for (size_t i = 0; i < buf.size(); ++i)
     {
         double s = buf[i];
-        s = s - mudFlt.tick(s) * mudCut + airFlt.tick(s) * airBoost;
+        const double sibBand = sibFlt.tick(s);
+        const double absSib = std::abs(sibBand);
+        sibEnv += (absSib - sibEnv) * (absSib > sibEnv ? sibAtt : sibRel);
+        if (sibEnv > sibThresh)
+        {
+            const double reduction = juce::jlimit(0.0, 0.58, (sibEnv - sibThresh) / (sibEnv + 1e-6));
+            s -= sibBand * reduction;
+        }
+
+        s = s - mudFlt.tick(s) * mudCut + airFlt.tick(s) * airBoost + sheenFlt.tick(s) * sheenBoost;
 
         const double absS = std::abs(s);
         env += (absS - env) * (absS > env ? att : rel);
@@ -648,9 +673,22 @@ void applyStudioVocalMastering(std::vector<float>& buf,
         if (env > thresh)
         {
             const double over = env / thresh;
-            gain = std::pow(over, -0.45); // ~2.2:1 soft ratio
+            gain = std::pow(over, -0.44); // ~2.2:1 soft optical ratio
         }
-        buf[i] = static_cast<float>(s * gain * 1.12);
+        s *= gain * 1.10;
+
+        if (erWet > 0.0)
+        {
+            const size_t p1 = (erPos + erBuf.size() - d1) % erBuf.size();
+            const size_t p2 = (erPos + erBuf.size() - d2) % erBuf.size();
+            const double ref = 0.62 * erBuf[p1] + 0.38 * erBuf[p2];
+            erLp += 0.28 * (ref - erLp);
+            erBuf[erPos] = s;
+            erPos = (erPos + 1) % erBuf.size();
+            s += erLp * erWet;
+        }
+
+        buf[i] = static_cast<float>(s);
     }
 }
 
@@ -1115,6 +1153,177 @@ bool trySynthesizeWithLocalPiper(bool isFrench,
     }
     return !outMono.empty();
 }
+
+// --- Priority #1 Local Neural TTS: Kokoro-82M ONNX (Apache 2.0) with style blending ---
+struct KokoroInstall
+{
+    juce::File pythonBin;
+    juce::File scriptFile;
+    juce::File modelFile;
+    juce::File voicesFile;
+    bool valid() const noexcept
+    {
+        return pythonBin.existsAsFile() && scriptFile.existsAsFile()
+            && modelFile.existsAsFile() && voicesFile.existsAsFile();
+    }
+};
+
+juce::File getKokoroCacheDir()
+{
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+        .getChildFile("OneShotForge")
+        .getChildFile("cache")
+        .getChildFile("kokoro");
+}
+
+KokoroInstall findLocalKokoroInstall()
+{
+    KokoroInstall out;
+    const auto userDocs = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+                              .getChildFile("OneShotForge");
+    const auto cwd = juce::File::getCurrentWorkingDirectory();
+    const auto envDir = juce::SystemStats::getEnvironmentVariable("ONESHOT_KOKORO_DIR", "");
+
+    juce::Array<juce::File> searchDirs;
+    if (envDir.isNotEmpty())
+        searchDirs.add(juce::File(envDir));
+    searchDirs.add(userDocs.getChildFile("models").getChildFile("kokoro"));
+    searchDirs.add(cwd.getChildFile("model").getChildFile("models").getChildFile("kokoro"));
+    searchDirs.add(cwd.getChildFile("models").getChildFile("kokoro"));
+
+    for (const auto& dir : searchDirs)
+    {
+        const auto voices = dir.getChildFile("voices-v1.0.bin");
+        if (!voices.existsAsFile())
+            continue;
+        const auto fullModel = dir.getChildFile("kokoro-v1.0.onnx");
+        const auto int8Model = dir.getChildFile("kokoro-v1.0.int8.onnx");
+        const auto model = fullModel.existsAsFile() ? fullModel : int8Model;
+        if (!model.existsAsFile())
+            continue;
+        out.modelFile = model;
+        out.voicesFile = voices;
+
+        const auto pyHint = dir.getChildFile("python_bin.txt");
+        if (pyHint.existsAsFile())
+        {
+            const auto hintPath = pyHint.loadFileAsString().trim();
+            if (hintPath.isNotEmpty() && juce::File(hintPath).existsAsFile())
+                out.pythonBin = juce::File(hintPath);
+        }
+        break;
+    }
+
+    if (!out.pythonBin.existsAsFile())
+    {
+        const juce::Array<juce::File> pyCandidates = {
+            cwd.getChildFile("model/.venv_kokoro/bin/python"),
+            cwd.getChildFile("model/.venv_tts/bin/python"),
+            cwd.getChildFile("model/.venv/bin/python"),
+            juce::File("/usr/bin/python3"),
+        };
+        for (const auto& py : pyCandidates)
+            if (py.existsAsFile()) { out.pythonBin = py; break; }
+    }
+
+    const juce::Array<juce::File> scriptCandidates = {
+        userDocs.getChildFile("scripts").getChildFile("kokoro_synthesize.py"),
+        cwd.getChildFile("model/scripts/kokoro_synthesize.py"),
+        cwd.getParentDirectory().getChildFile("model/scripts/kokoro_synthesize.py"),
+    };
+    for (const auto& sc : scriptCandidates)
+        if (sc.existsAsFile()) { out.scriptFile = sc; break; }
+
+    return out;
+}
+
+bool trySynthesizeWithLocalKokoro(bool isFrench,
+                                    bool wantMale,
+                                    const juce::String& styleCue,
+                                    const juce::String& spoken,
+                                    double speed,
+                                    uint64_t variationSeed,
+                                    double targetSampleRate,
+                                    std::vector<float>& outMono)
+{
+    const auto install = findLocalKokoroInstall();
+    if (!install.valid())
+        return false;
+
+    const juce::String cleanText = sanitizeSpokenForPiper(spoken);
+    if (cleanText.isEmpty())
+        return false;
+
+    const juce::String langArg = isFrench ? "fr-fr" : ((styleCue == "british" || styleCue == "cinematic") ? "en-gb" : "en-us");
+    const juce::String genderArg = wantMale ? "male" : "female";
+    const int seedBucket = static_cast<int>(variationSeed % 6ull);
+    const juce::String speedStr(juce::jlimit(0.68, 1.42, speed), 2);
+
+    std::string cacheKey = "kokoro|" + langArg.toStdString()
+        + "|" + genderArg.toStdString()
+        + "|" + styleCue.toStdString()
+        + "|s=" + std::to_string(seedBucket)
+        + "|spd=" + speedStr.toStdString()
+        + "|txt=" + cleanText.toStdString();
+
+    if (lookupPiperMemCache(cacheKey, outMono))
+        return true;
+
+    const uint64_t hash = fnv1a64(cacheKey);
+    const juce::File diskCacheFile = getKokoroCacheDir().getChildFile(
+        "k_" + juce::String::toHexString(static_cast<juce::int64>(hash)) + ".wav");
+    if (loadWavMonoAtRate(diskCacheFile, targetSampleRate, outMono))
+    {
+        storePiperMemCache(cacheKey, outMono);
+        return true;
+    }
+
+    const auto tempDir = juce::File::getSpecialLocation(juce::File::tempDirectory);
+    const juce::String tag = juce::Uuid().toDashedString();
+    const auto txtFile = tempDir.getChildFile("osf_kokoro_" + tag + ".txt");
+    const auto wavFile = tempDir.getChildFile("osf_kokoro_" + tag + ".wav");
+
+    struct Cleanup
+    {
+        juce::File a, b;
+        ~Cleanup() { a.deleteFile(); b.deleteFile(); }
+    } cleanup { txtFile, wavFile };
+
+    if (!txtFile.replaceWithText(cleanText + "\n", false, false, "\n"))
+        return false;
+
+    juce::StringArray args;
+    args.add(install.pythonBin.getFullPathName());
+    args.add(install.scriptFile.getFullPathName());
+    args.add("--model");       args.add(install.modelFile.getFullPathName());
+    args.add("--voices");      args.add(install.voicesFile.getFullPathName());
+    args.add("--text-file");   args.add(txtFile.getFullPathName());
+    args.add("--output");      args.add(wavFile.getFullPathName());
+    args.add("--lang");        args.add(langArg);
+    args.add("--gender");      args.add(genderArg);
+    args.add("--style");       args.add(styleCue);
+    args.add("--seed");        args.add(juce::String(seedBucket));
+    args.add("--speed");       args.add(speedStr);
+    args.add("--sample-rate"); args.add(juce::String(static_cast<int>(std::llround(targetSampleRate))));
+
+    juce::ChildProcess proc;
+    if (!proc.start(args, 0))
+        return false;
+    if (!proc.waitForProcessToFinish(15000))
+    {
+        proc.kill();
+        return false;
+    }
+    if (proc.getExitCode() != 0 || !loadWavMonoAtRate(wavFile, targetSampleRate, outMono))
+        return false;
+
+    if (!outMono.empty())
+    {
+        storePiperMemCache(cacheKey, outMono);
+        savePiperDiskCache(diskCacheFile, outMono, targetSampleRate);
+    }
+    return !outMono.empty();
+}
 } // namespace
 
 bool isLocalPiperAvailable(bool isFrench)
@@ -1216,19 +1425,42 @@ void synthesizePhysicalVocal(bool isFrench,
     const double piperNoiseScale = robot ? 0.34 : (expressive ? 0.78 : (whisper ? 0.70 : 0.64));
     const double piperNoiseW = robot ? 0.42 : (expressive ? 0.90 : 0.78);
 
+    // Resolve prompt-driven style cue for Kokoro-82M voice blending
+    juce::String kokoroStyle = "default";
+    if (whisper)
+        kokoroStyle = "whisper";
+    else if (hasCue({ "british", "uk", "london", "bbc", "royal", "posh" }))
+        kokoroStyle = "british";
+    else if (hasCue({ "cinemat", "epic", "dramat", "majest", "dark", "sombre", "myst" }))
+        kokoroStyle = "cinematic";
+    else if (hasCue({ "warm", "chaud", "doux", "soft", "feutr", "soul", "calm" }))
+        kokoroStyle = "warm";
+    else if (hasCue({ "bright", "clair", "sharp", "aigu", "pop", "sunny" }))
+        kokoroStyle = "bright";
+    else if (hasCue({ "energi", "punch", "fast", "rap", "hype", "urgent" }))
+        kokoroStyle = "energetic";
+
+    // 1) Priority #1: Kokoro-82M ONNX (studio neural voice + style blending + LRU/disk cache)
+    //    Priority #2: Local Piper ONNX TTS
     std::vector<float> piperMono;
-    if (selectedVoice.modelFile.existsAsFile()
-        && trySynthesizeWithLocalPiper(isFrench, spoken, piperLengthScale, piperNoiseScale, piperNoiseW, selectedVoice, sampleRate, piperMono))
+    bool usedKokoro = false;
+    if (trySynthesizeWithLocalKokoro(isFrench, wantMale, kokoroStyle, spoken, speed, variationSeed, sampleRate, piperMono))
+    {
+        usedKokoro = true;
+    }
+    if (usedKokoro
+        || (selectedVoice.modelFile.existsAsFile()
+            && trySynthesizeWithLocalPiper(isFrench, spoken, piperLengthScale, piperNoiseScale, piperNoiseW, selectedVoice, sampleRate, piperMono)))
     {
         // Only apply strong pitch-shift if explicit character cue OR no matching male/female model installed
         double pitchRatio = 1.0;
         if (hasCue({ "demon", "monstre", "monster", "evil", "ogre", "abyss" }))
-            pitchRatio = selectedVoice.matchedGender ? 0.78 : 0.68;
+            pitchRatio = (usedKokoro || selectedVoice.matchedGender) ? 0.78 : 0.68;
         else if (hasCue({ "enfant", "child", "kid", "chipmunk", "helium" }))
             pitchRatio = 1.22;
-        else if (wantMale && !selectedVoice.matchedGender)
+        else if (!usedKokoro && wantMale && !selectedVoice.matchedGender)
             pitchRatio = 0.86;
-        else if (wantFemale && !selectedVoice.matchedGender)
+        else if (!usedKokoro && wantFemale && !selectedVoice.matchedGender)
             pitchRatio = 1.12;
         else if (hasCue({ "aigu", "high", "sharp", "bright" }) && !wantFemale)
             pitchRatio = 1.09;
@@ -1240,8 +1472,8 @@ void synthesizePhysicalVocal(bool isFrench,
         if (melodyMode > 0)
             piperMono = applyMelodicContourToMono(piperMono, melodyMode, sampleRate);
 
-        // Compact overly long internal silence pauses between words for tighter legato flow
-        if (piperMono.size() > static_cast<size_t>(sampleRate * 0.25))
+        // Compact overly long internal silence pauses between words for tighter legato flow (Piper only; Kokoro cadence is already natural)
+        if (!usedKokoro && piperMono.size() > static_cast<size_t>(sampleRate * 0.25))
         {
             const size_t maxGap = static_cast<size_t>(sampleRate * 0.042);
             const size_t keepEdge = static_cast<size_t>(sampleRate * 0.018);
@@ -1360,10 +1592,12 @@ void synthesizePhysicalVocal(bool isFrench,
 
             if (whisper)
             {
-                // Intimate studio breathy voice: keep primary voice clear & strictly gate breath to voice envelope (no hiss floor)
-                const double breathGain = juce::jlimit(0.0, 0.42, envFollow * 1.15);
+                // Kokoro already blends soft af_nicole for natural breath; keep overlay ultra-subtle
+                const double wBlend = usedKokoro ? 0.14 : 0.30;
+                const double vKeep = usedKokoro ? 0.92 : 0.78;
+                const double breathGain = juce::jlimit(0.0, 0.38, envFollow * (usedKokoro ? 0.72 : 1.15));
                 const double wNoise = whisperFlt.tick(nextRand()) * breathGain;
-                s = s * 0.78 + wNoise * 0.30;
+                s = s * vKeep + wNoise * wBlend;
             }
             if (robot)
             {
