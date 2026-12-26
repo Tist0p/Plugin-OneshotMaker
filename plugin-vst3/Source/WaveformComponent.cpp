@@ -24,6 +24,20 @@ void WaveformComponent::setWaveformData(std::vector<float> bins, int durationMs,
     repaint();
 }
 
+void WaveformComponent::setStructureMarkers(int pitchDecayMs, int bodyDecayMs, float subHz, const juce::String& loopLabel, bool looping)
+{
+    if (markerPitchDecayMs != pitchDecayMs || markerBodyDecayMs != bodyDecayMs
+        || std::abs(markerSubHz - subHz) > 0.1f || markerLoopLabel != loopLabel || markerLooping != looping)
+    {
+        markerPitchDecayMs = pitchDecayMs;
+        markerBodyDecayMs = bodyDecayMs;
+        markerSubHz = subHz;
+        markerLoopLabel = loopLabel;
+        markerLooping = looping;
+        repaint();
+    }
+}
+
 void WaveformComponent::setPlayhead(bool playing, float progress)
 {
     if (isPlaying != playing || std::abs(playheadProgress - progress) > 0.005f)
@@ -198,6 +212,68 @@ void WaveformComponent::paint(juce::Graphics& g)
         g.setColour(accentColour);
         g.strokePath(topTrace, juce::PathStrokeType(1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.strokePath(botTrace, juce::PathStrokeType(1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // Subtle CRT structural markers: transient end (TR), body end (CORPS), sub peak diamond (PK) & loop label
+    if (currentDurationMs > 0)
+    {
+        g.setFont(juce::Font(juce::FontOptions(8.2f)));
+        if (markerPitchDecayMs > 0 && markerPitchDecayMs < currentDurationMs)
+        {
+            const float xTr = plotX + (static_cast<float>(markerPitchDecayMs) / static_cast<float>(currentDurationMs)) * plotW;
+            const float dashLengths[2] = { 3.0f, 3.0f };
+            g.setColour(accentColour.withAlpha(0.24f));
+            g.drawDashedLine(juce::Line<float>(xTr, screen.getY() + 2.0f, xTr, screen.getBottom() - 2.0f), dashLengths, 2, 0.8f);
+            g.setColour(accentColour.withAlpha(0.42f));
+            g.drawText("TR " + juce::String(markerPitchDecayMs) + "ms",
+                       juce::Rectangle<float>(xTr + 3.0f, screen.getY() + 3.0f, 56.0f, 11.0f),
+                       juce::Justification::centredLeft, false);
+        }
+        if (markerBodyDecayMs > 0 && markerBodyDecayMs <= currentDurationMs)
+        {
+            const float xBody = plotX + (static_cast<float>(markerBodyDecayMs) / static_cast<float>(currentDurationMs)) * plotW;
+            const float dashLengths[2] = { 4.0f, 4.0f };
+            g.setColour(kTextMuted.withAlpha(0.22f));
+            g.drawDashedLine(juce::Line<float>(xBody, screen.getY() + 2.0f, xBody, screen.getBottom() - 2.0f), dashLengths, 2, 0.8f);
+            g.setColour(kTextMuted.withAlpha(0.42f));
+            g.drawText("CORPS " + juce::String(markerBodyDecayMs) + "ms",
+                       juce::Rectangle<float>(xBody - 68.0f, screen.getBottom() - 13.0f, 65.0f, 11.0f),
+                       juce::Justification::centredRight, false);
+        }
+        if (!waveformBins.empty())
+        {
+            size_t peakIdx = 0;
+            float peakVal = 0.0f;
+            for (size_t i = 0; i < waveformBins.size(); ++i)
+            {
+                if (waveformBins[i] > peakVal) { peakVal = waveformBins[i]; peakIdx = i; }
+            }
+            const float xPk = plotX + (static_cast<float>(peakIdx) / static_cast<float>(juce::jmax<size_t>(1, waveformBins.size() - 1))) * plotW;
+            const float yPk = midY - peakVal * maxAmp;
+            juce::Path diamond;
+            diamond.startNewSubPath(xPk, yPk - 3.5f);
+            diamond.lineTo(xPk + 3.5f, yPk);
+            diamond.lineTo(xPk, yPk + 3.5f);
+            diamond.lineTo(xPk - 3.5f, yPk);
+            diamond.closeSubPath();
+            g.setColour(accentColour.withAlpha(0.45f));
+            g.fillPath(diamond);
+            if (markerSubHz > 10.0f)
+            {
+                g.setColour(kTextPrimary.withAlpha(0.36f));
+                g.drawText("PK " + juce::String(std::round(markerSubHz), 0) + "Hz",
+                           juce::Rectangle<float>(xPk + 5.0f, juce::jmax(screen.getY() + 2.0f, yPk - 6.0f), 64.0f, 11.0f),
+                           juce::Justification::centredLeft, false);
+            }
+        }
+        if (markerLoopLabel.isNotEmpty())
+        {
+            g.setColour(markerLooping ? accentColour.withAlpha(0.50f) : kTextMuted.withAlpha(0.28f));
+            const juce::String prefix = markerLooping ? "LOOP · " : "";
+            g.drawText(prefix + markerLoopLabel,
+                       juce::Rectangle<float>(screen.getRight() - 180.0f, screen.getY() + 3.0f, 172.0f, 11.0f),
+                       juce::Justification::centredRight, false);
+        }
     }
 
     // Crisp playhead cursor beam

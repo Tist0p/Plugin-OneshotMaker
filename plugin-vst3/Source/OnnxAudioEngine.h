@@ -73,6 +73,10 @@ public:
     juce::File writeTempWavForDragDrop(const juce::AudioBuffer<float>& buffer,
                                        const juce::String& baseName);
 
+    juce::File writeTempFileForDragDrop(const juce::AudioBuffer<float>& buffer,
+                                        const juce::String& baseName,
+                                        bool asMp3);
+
     bool exportWavToFile(const juce::AudioBuffer<float>& buffer,
                          const juce::File& targetFile,
                          int bitDepth = 24);

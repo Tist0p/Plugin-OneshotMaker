@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, Check, Download, GripVertical, Loader2, Play, Repeat, Settings, Shuffle, Square, Star, Wand2 } from "lucide-react";
+import { ArrowLeftRight, BookOpen, Check, Download, GripVertical, Layers, Loader2, Play, Repeat, Settings, Shuffle, Square, Star, Wand2 } from "lucide-react";
 import { blobToBase64, encodeMp3Blob, encodeWavBlob, triggerDownload } from "./audio/exporters";
 import {
   applyPostBufferTransform,
@@ -13,6 +13,7 @@ import { SampleHistoryRack } from "./components/SampleHistoryRack";
 import { WaveformDisplay } from "./components/WaveformDisplay";
 import {
   CATEGORY_ACCENTS,
+  type DragExportFormat,
   type GeneratedSample,
   type KickDspParams,
   type LockableParamKey,
@@ -22,6 +23,7 @@ import {
   type PluginCategory,
   type SoundType,
   type VocalGender,
+  type VocalMelodyMode,
 } from "./types/plugin";
 
 const STORAGE_KEY = "oneshot_forge_samples_v0";
@@ -40,6 +42,70 @@ const GENRES = [
 
 const STYLE_MODE_STORAGE_KEY = "oneshot_forge_style_mode_v1";
 const CHANNEL_MODE_STORAGE_KEY = "oneshot_forge_channel_mode_v1";
+const FILENAME_TEMPLATE_STORAGE_KEY = "oneshot_forge_filename_template_v1";
+const DRAG_FORMAT_STORAGE_KEY = "oneshot_forge_drag_format_v1";
+const BATCH_PREF_STORAGE_KEY = "oneshot_forge_batch_prefs_v1";
+
+const DEFAULT_FILENAME_TEMPLATE = "{sound}_{genre}_{key}_{bpm}_{date}";
+
+const VOCAL_MELODY_OPTIONS: { value: VocalMelodyMode; label: string }[] = [
+  { value: "spoken", label: "Parlé" },
+  { value: "rising", label: "Montant" },
+  { value: "falling", label: "Descendant" },
+  { value: "arch", label: "Arche" },
+  { value: "trap_chop", label: "Trap Chop" },
+  { value: "adlib", label: "Ad-lib Vibrato" },
+];
+
+interface BatchTakeItem {
+  label: "A" | "B" | "C" | "D";
+  seed: number;
+  params: KickDspParams;
+  audioBuffer: AudioBuffer;
+  waveform: Float32Array;
+  peakDb: number;
+  rmsDb: number;
+  wavUrl: string;
+}
+
+function sanitizeFilenameSlug(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function formatSmartFilename(
+  template: string,
+  meta: {
+    cat: string;
+    sound: string;
+    genre: string;
+    keyId: string;
+    bpm: number;
+    seed: number;
+  }
+): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const dateStr = `${y}${m}${d}`;
+  const keyClean = meta.keyId && meta.keyId !== "free" ? meta.keyId : "free";
+  const raw = (template || DEFAULT_FILENAME_TEMPLATE)
+    .replace(/\{cat\}/gi, sanitizeFilenameSlug(meta.cat))
+    .replace(/\{sound\}/gi, sanitizeFilenameSlug(meta.sound))
+    .replace(/\{genre\}/gi, sanitizeFilenameSlug(meta.genre))
+    .replace(/\{key\}/gi, sanitizeFilenameSlug(keyClean))
+    .replace(/\{bpm\}/gi, String(Math.round(meta.bpm)))
+    .replace(/\{date\}/gi, dateStr)
+    .replace(/\{seed\}/gi, String(Math.abs(meta.seed) % 10000));
+  const cleaned = sanitizeFilenameSlug(raw).slice(0, 80);
+  return cleaned || "oneshot_forge";
+}
 
 const CATEGORY_TABS: { id: PluginCategory; label: string }[] = [
   { id: "drums", label: "Drums" },
@@ -350,6 +416,8 @@ export default function App() {
   const [prompt, setPrompt] = useState<string>(DEFAULT_INITIAL_PROMPT);
   const [vocalText, setVocalText] = useState<string>("");
   const [vocalGender, setVocalGender] = useState<VocalGender>("female");
+  const [vocalFormantShift, setVocalFormantShift] = useState<number>(0);
+  const [vocalMelodyMode, setVocalMelodyMode] = useState<VocalMelodyMode>("spoken");
   const [simpleStyleMode, setSimpleStyleMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem(STYLE_MODE_STORAGE_KEY) === "1";
@@ -390,6 +458,30 @@ export default function App() {
   const [peakDb, setPeakDb] = useState<number>(-0.1);
   const [rmsDb, setRmsDb] = useState<number>(-9.2);
   const [cachedWavUrl, setCachedWavUrl] = useState<string | null>(null);
+  const [cachedMp3Url, setCachedMp3Url] = useState<string | null>(null);
+
+  // Batch Generate x4 (A/B/C/D) state
+  const [batchTakes, setBatchTakes] = useState<BatchTakeItem[]>([]);
+  const [activeBatchIdx, setActiveBatchIdx] = useState<number | null>(null);
+  const [batchPrefSaved, setBatchPrefSaved] = useState<boolean>(false);
+  const batchIdRef = useRef<string>("");
+  const batchUrlsRef = useRef<string[]>([]);
+
+  // Export format & smart filename template
+  const [filenameTemplate, setFilenameTemplate] = useState<string>(() => {
+    try {
+      return localStorage.getItem(FILENAME_TEMPLATE_STORAGE_KEY) || DEFAULT_FILENAME_TEMPLATE;
+    } catch {
+      return DEFAULT_FILENAME_TEMPLATE;
+    }
+  });
+  const [dragExportFormat, setDragExportFormat] = useState<DragExportFormat>(() => {
+    try {
+      return localStorage.getItem(DRAG_FORMAT_STORAGE_KEY) === "mp3" ? "mp3" : "wav";
+    } catch {
+      return "wav";
+    }
+  });
 
   // Playback & Contextual Loop state
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -410,8 +502,10 @@ export default function App() {
   const loopTimerRef = useRef<number | null>(null);
   const loopStepRef = useRef<number>(0);
   const cachedWavUrlRef = useRef<string | null>(null);
+  const cachedMp3UrlRef = useRef<string | null>(null);
 
   const [showModLayer, setShowModLayer] = useState<boolean>(false);
+  const [showManualLayer, setShowManualLayer] = useState<boolean>(false);
 
   const isKickMode = soundType === "kick";
   const isVocalMode = category === "vocals" || soundType === "vocal_en" || soundType === "vocal_fr";
@@ -433,6 +527,22 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [channelMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FILENAME_TEMPLATE_STORAGE_KEY, filenameTemplate);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [filenameTemplate]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRAG_FORMAT_STORAGE_KEY, dragExportFormat);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [dragExportFormat]);
 
   // Sync localStorage
   useEffect(() => {
@@ -487,6 +597,16 @@ export default function App() {
         }
         cachedWavUrlRef.current = nextUrl;
         setCachedWavUrl(nextUrl);
+
+        if (dragExportFormat === "mp3") {
+          const mp3Blob = encodeMp3Blob(post.audioBuffer, 320);
+          const nextMp3Url = URL.createObjectURL(mp3Blob);
+          if (cachedMp3UrlRef.current) {
+            URL.revokeObjectURL(cachedMp3UrlRef.current);
+          }
+          cachedMp3UrlRef.current = nextMp3Url;
+          setCachedMp3Url(nextMp3Url);
+        }
       })
       .catch((err) => {
         console.error("Erreur synthèse Web Audio:", err);
@@ -494,7 +614,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [params, category, soundType, renderSeed, canGenerate, reverseEnabled, normTargetDb, channelMode]);
+  }, [params, category, soundType, renderSeed, canGenerate, reverseEnabled, normTargetDb, channelMode, dragExportFormat]);
 
   const stopPlayheadAnim = useCallback(() => {
     if (rafRef.current !== null) {
@@ -577,6 +697,10 @@ export default function App() {
       if (cachedWavUrlRef.current) {
         URL.revokeObjectURL(cachedWavUrlRef.current);
       }
+      if (cachedMp3UrlRef.current) {
+        URL.revokeObjectURL(cachedMp3UrlRef.current);
+      }
+      batchUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
     };
   }, [stopPlayheadAnim]);
 
@@ -655,31 +779,67 @@ export default function App() {
     });
   }, [params, reverseEnabled, normTargetDb, channelMode]);
 
-  // Global Ctrl+Z / Ctrl+Y / Escape shortcuts (disabled while typing inside prompt input)
+  // Global keyboard shortcuts (Space, G, R, M, Ctrl+Z/Y, Escape — disabled while typing)
+  const shortcutHandlersRef = useRef({
+    play: () => {},
+    generate: () => {},
+    random: () => {},
+  });
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && showModLayer) {
-        e.preventDefault();
-        setShowModLayer(false);
-        return;
+      if (e.key === "Escape") {
+        if (showManualLayer) {
+          e.preventDefault();
+          setShowManualLayer(false);
+          return;
+        }
+        if (showModLayer) {
+          e.preventDefault();
+          setShowModLayer(false);
+          return;
+        }
       }
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable)) {
+      if (
+        target &&
+        (target.tagName === "TEXTAREA" ||
+          target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
         return;
       }
       const mod = e.ctrlKey || e.metaKey;
-      if (!mod) return;
-      if (e.key.toLowerCase() === "z" && !e.shiftKey) {
+      const keyLower = e.key.toLowerCase();
+      if (mod) {
+        if (keyLower === "z" && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+        } else if (keyLower === "y" || (keyLower === "z" && e.shiftKey)) {
+          e.preventDefault();
+          handleRedo();
+        }
+        return;
+      }
+      if (e.altKey) return;
+      if (e.code === "Space") {
         e.preventDefault();
-        handleUndo();
-      } else if (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey)) {
+        shortcutHandlersRef.current.play();
+      } else if (keyLower === "g") {
         e.preventDefault();
-        handleRedo();
+        shortcutHandlersRef.current.generate();
+      } else if (keyLower === "r") {
+        e.preventDefault();
+        shortcutHandlersRef.current.random();
+      } else if (keyLower === "m") {
+        e.preventDefault();
+        setShowManualLayer(false);
+        setShowModLayer((prev) => !prev);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleUndo, handleRedo, showModLayer]);
+  }, [handleUndo, handleRedo, showModLayer, showManualLayer]);
 
   const handleToggleLock = useCallback((key: LockableParamKey) => {
     setLockedParams((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -768,6 +928,11 @@ export default function App() {
     setPrompt("");
     setVocalText("");
     setGenerationError(null);
+    batchUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    batchUrlsRef.current = [];
+    setBatchTakes([]);
+    setActiveBatchIdx(null);
+    setBatchPrefSaved(false);
     const defaultDur = DEFAULT_DURATION_BY_SOUND[nextSound] ?? 420;
     setDurationMs(defaultDur);
     setXyPos({ x: 0.5, y: 0.5 });
@@ -781,6 +946,8 @@ export default function App() {
     const merged: KickDspParams = {
       ...mergeWithLocks(autoParams, params),
       vocalGender,
+      vocalFormantShift,
+      vocalMelodyMode,
     };
     xyBaseParamsRef.current = merged;
     setAiBaseParams(merged);
@@ -790,6 +957,17 @@ export default function App() {
   const handleVocalGenderChange = (nextGender: VocalGender) => {
     setVocalGender(nextGender);
     setParams((prev) => ({ ...prev, vocalGender: nextGender }));
+  };
+
+  const handleVocalFormantChange = (nextShift: number) => {
+    const clamped = Math.max(-1, Math.min(1, Number(nextShift.toFixed(2))));
+    setVocalFormantShift(clamped);
+    commitParamsWithUndo({ ...params, vocalFormantShift: clamped }, true);
+  };
+
+  const handleVocalMelodyChange = (nextMode: VocalMelodyMode) => {
+    setVocalMelodyMode(nextMode);
+    commitParamsWithUndo({ ...params, vocalMelodyMode: nextMode }, false);
   };
 
   const handleCategorySwitch = (nextCat: PluginCategory) => {
@@ -860,6 +1038,8 @@ export default function App() {
       const generatedParams: KickDspParams = {
         ...mergeWithLocks(rawGenerated, params),
         vocalGender,
+        vocalFormantShift,
+        vocalMelodyMode,
       };
 
       pushUndoSnapshot({ params, reverse: reverseEnabled, normDb: normTargetDb, channelMode });
@@ -870,6 +1050,8 @@ export default function App() {
       setAiBaseParams(generatedParams);
       setParams(generatedParams);
       setDurationMs(generatedParams.durationMs);
+      setActiveBatchIdx(null);
+      setBatchPrefSaved(false);
 
       const effectiveVocalText = isVocalMode ? vocalText.trim() : "";
       const rendered = isKickMode
@@ -899,6 +1081,8 @@ export default function App() {
         prompt: prompt.trim(),
         vocalText: isVocalMode ? effectiveVocalText : undefined,
         vocalGender: isVocalMode ? vocalGender : undefined,
+        vocalFormantShift: isVocalMode ? vocalFormantShift : undefined,
+        vocalMelodyMode: isVocalMode ? vocalMelodyMode : undefined,
         genre,
         category,
         soundType,
@@ -922,10 +1106,199 @@ export default function App() {
     }
   };
 
+  const handleBatchGenerate = async () => {
+    if (!canGenerate || isGenerating) return;
+    if (isVocalMode) {
+      if (!vocalText.trim() && !prompt.trim()) {
+        setGenerationError("Veuillez saisir une description de voix ou le texte à prononcer.");
+        return;
+      }
+    } else if (!prompt.trim()) {
+      setGenerationError("Veuillez saisir une description textuelle pour générer 4 variantes.");
+      return;
+    }
+
+    setGenerationError(null);
+    setIsGenerating(true);
+    setBatchPrefSaved(false);
+    const labels: ("A" | "B" | "C" | "D")[] = ["A", "B", "C", "D"];
+
+    try {
+      const rawBase = generateLocalKickParams({
+        prompt,
+        genre,
+        durationMs,
+        lockedKeyId,
+        soundType,
+      });
+      const baseParams: KickDspParams = {
+        ...mergeWithLocks(rawBase, params),
+        vocalGender,
+        vocalFormantShift,
+        vocalMelodyMode,
+      };
+      const effectiveVocalText = isVocalMode ? vocalText.trim() : "";
+
+      const takes: BatchTakeItem[] = [];
+      const newUrls: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        const seed = Math.floor(Math.random() * 0x7ffffffe) + 1;
+        const jitter = (factor: number, lo: number, hi: number, v: number) =>
+          Math.max(lo, Math.min(hi, v * (1 + (i - 1.5) * factor)));
+        const variantParams: KickDspParams = {
+          ...baseParams,
+          driveAmount: lockedParams.driveAmount
+            ? baseParams.driveAmount
+            : Number(jitter(0.08, 0.02, 0.96, baseParams.driveAmount).toFixed(2)),
+          lowpassCutoffHz: lockedParams.lowpassCutoffHz
+            ? baseParams.lowpassCutoffHz
+            : Math.round(jitter(0.07, 320, 14000, baseParams.lowpassCutoffHz)),
+        };
+        const rendered = isKickMode
+          ? await renderKickOneShot(variantParams, seed)
+          : await renderPercussionOneShot(
+              soundType,
+              variantParams,
+              seed,
+              prompt,
+              effectiveVocalText
+            );
+        const post = applyPostBufferTransform(
+          rendered.audioBuffer,
+          reverseEnabled,
+          normTargetDb,
+          channelMode
+        );
+        const wavUrl = URL.createObjectURL(encodeWavBlob(post.audioBuffer));
+        newUrls.push(wavUrl);
+        takes.push({
+          label: labels[i],
+          seed,
+          params: variantParams,
+          audioBuffer: post.audioBuffer,
+          waveform: post.waveform,
+          peakDb: post.peakDb,
+          rmsDb: post.rmsDb,
+          wavUrl,
+        });
+      }
+
+      batchUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      batchUrlsRef.current = newUrls;
+      batchIdRef.current = `batch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setBatchTakes(takes);
+      setActiveBatchIdx(0);
+      setRenderSeed(takes[0].seed);
+      setParams(takes[0].params);
+      setAiBaseParams(takes[0].params);
+      xyBaseParamsRef.current = takes[0].params;
+      audioBufferRef.current = takes[0].audioBuffer;
+      setAudioBuffer(takes[0].audioBuffer);
+      setWaveform(takes[0].waveform);
+      setPeakDb(takes[0].peakDb);
+      setRmsDb(takes[0].rmsDb);
+      setExportStatus("4 variantes générées — cliquez A / B / C / D pour écouter et mémoriser la meilleure prise.");
+      triggerSingleAudition(takes[0].audioBuffer);
+    } catch (err: unknown) {
+      setGenerationError(err instanceof Error ? err.message : "Erreur lors de la génération Batch ×4.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleSelectBatchTake = async (idx: number) => {
+    const take = batchTakes[idx];
+    if (!take) return;
+    setActiveBatchIdx(idx);
+    setRenderSeed(take.seed);
+    setParams(take.params);
+    audioBufferRef.current = take.audioBuffer;
+    setAudioBuffer(take.audioBuffer);
+    setWaveform(take.waveform);
+    setPeakDb(take.peakDb);
+    setRmsDb(take.rmsDb);
+    triggerSingleAudition(take.audioBuffer);
+
+    const payload = {
+      batchId: batchIdRef.current || `batch_${Date.now()}`,
+      category,
+      soundType,
+      genre,
+      lockedKeyId: take.params.lockedKeyId || "free",
+      prompt: prompt.trim(),
+      vocalText: isVocalMode ? vocalText.trim() : "",
+      vocalGender,
+      vocalFormantShift,
+      vocalMelodyMode,
+      chosenIndex: idx,
+      candidates: batchTakes.map((t) => ({
+        label: t.label,
+        seed: t.seed,
+        peakDb: t.peakDb,
+        rmsDb: t.rmsDb,
+      })),
+      params: take.params,
+    };
+
+    try {
+      const existingRaw = localStorage.getItem(BATCH_PREF_STORAGE_KEY);
+      const existing = existingRaw ? (JSON.parse(existingRaw) as unknown[]) : [];
+      localStorage.setItem(
+        BATCH_PREF_STORAGE_KEY,
+        JSON.stringify([{ ...payload, timestamp: new Date().toISOString() }, ...existing].slice(0, 120))
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    try {
+      const resp = await fetch("/api/batch-preference", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (resp.ok) {
+        setBatchPrefSaved(true);
+        setExportStatus(`Prise ${take.label} mémorisée pour l'entraînement IA (batch_preferences.jsonl).`);
+        window.setTimeout(() => setExportStatus(null), 3500);
+      } else {
+        setExportStatus(`Prise ${take.label} sélectionnée et stockée localement.`);
+      }
+    } catch {
+      setExportStatus(`Prise ${take.label} sélectionnée (stockée en local dans le navigateur).`);
+    }
+  };
+
+  shortcutHandlersRef.current = {
+    play: () => {
+      if (isLooping) setIsLooping(false);
+      else triggerSingleAudition();
+    },
+    generate: () => {
+      void handleGenerate();
+    },
+    random: () => {
+      handleRandomPrompt();
+    },
+  };
+
+  const smartExportBaseName = useMemo(
+    () =>
+      formatSmartFilename(filenameTemplate, {
+        cat: category,
+        sound: soundType,
+        genre,
+        keyId: lockedKeyId,
+        bpm: loopBpm,
+        seed: renderSeed,
+      }),
+    [filenameTemplate, category, soundType, genre, lockedKeyId, loopBpm, renderSeed]
+  );
+
   const handleExportMp3 = () => {
     if (!audioBuffer) return;
     const blob = encodeMp3Blob(audioBuffer, 320);
-    const filename = `${params.suggestedFilename || "oneshot"}.mp3`;
+    const filename = `${smartExportBaseName}.mp3`;
     triggerDownload(blob, filename);
     setExportStatus(`Exporté : ${filename} (320 kbps prêt pour FL Studio)`);
     window.setTimeout(() => setExportStatus(null), 4500);
@@ -934,21 +1307,23 @@ export default function App() {
   const handleExportWav = () => {
     if (!audioBuffer) return;
     const blob = encodeWavBlob(audioBuffer);
-    const filename = `${params.suggestedFilename || "oneshot"}.wav`;
+    const filename = `${smartExportBaseName}.wav`;
     triggerDownload(blob, filename);
     setExportStatus(`Exporté : ${filename} (PCM 16-bit prêt pour FL Studio)`);
     window.setTimeout(() => setExportStatus(null), 4500);
   };
 
   const handleDragToFlStart = (e: React.DragEvent<HTMLButtonElement>) => {
-    if (!cachedWavUrl) {
+    const activeUrl = dragExportFormat === "mp3" ? cachedMp3Url : cachedWavUrl;
+    if (!activeUrl) {
       e.preventDefault();
       return;
     }
-    const filename = `${params.suggestedFilename || "oneshot"}.wav`;
+    const ext = dragExportFormat;
+    const mime = ext === "mp3" ? "audio/mpeg" : "audio/wav";
+    const filename = `${smartExportBaseName}.${ext}`;
     e.dataTransfer.effectAllowed = "copy";
-    // Chromium / Electron / WebView2 Drag-Out file protocol
-    e.dataTransfer.setData("DownloadURL", `audio/wav:${filename}:${cachedWavUrl}`);
+    e.dataTransfer.setData("DownloadURL", `${mime}:${filename}:${activeUrl}`);
     e.dataTransfer.setData("text/plain", filename);
     setExportStatus(
       `Glissement actif pour ${filename} — relâchez sur votre bureau ou dans FL Studio (via hôte VST3/Electron).`
@@ -957,9 +1332,10 @@ export default function App() {
 
   const handleDragToFlClick = () => {
     if (!audioBuffer) return;
-    handleExportWav();
+    if (dragExportFormat === "mp3") handleExportMp3();
+    else handleExportWav();
     setExportStatus(
-      `Maintenez le bouton enfoncé et glissez vers votre dossier/DAW (ou utilisez le fichier WAV téléchargé dans le Channel Rack de FL Studio).`
+      `Maintenez le bouton enfoncé et glissez vers votre dossier/DAW (${dragExportFormat.toUpperCase()} : ${smartExportBaseName}.${dragExportFormat}).`
     );
   };
 
@@ -1373,6 +1749,58 @@ export default function App() {
                   </div>
                 )}
 
+                {category === "vocals" && (
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="vocal-melody-select"
+                      className="text-[11px] font-mono uppercase tracking-wider text-[#8592A3] whitespace-nowrap"
+                    >
+                      Prosodie
+                    </label>
+                    <select
+                      id="vocal-melody-select"
+                      value={vocalMelodyMode}
+                      onChange={(e) => handleVocalMelodyChange(e.target.value as VocalMelodyMode)}
+                      title="Contour mélodique appliqué uniquement aux voix : parlé, montant, descendant, arche, vocal chop trap ou ad-lib vibrato."
+                      className="hw-input text-xs font-medium px-2.5 py-1.5 cursor-pointer"
+                    >
+                      {VOCAL_MELODY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value} className="bg-[#0E1116]">
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {category === "vocals" && (
+                  <div className="hw-subpanel px-2.5 py-1 flex items-center gap-2">
+                    <label
+                      htmlFor="vocal-formant-slider"
+                      className="text-[10.5px] font-mono uppercase tracking-wider text-[#8592A3] whitespace-nowrap"
+                    >
+                      Formant
+                    </label>
+                    <div className="hw-h-fader-wrap">
+                      <input
+                        id="vocal-formant-slider"
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.05}
+                        value={vocalFormantShift}
+                        onChange={(e) => handleVocalFormantChange(Number(e.target.value))}
+                        title="Décalage de formants indépendant du pitch : épaissir (<0) ou éclaircir (>0) sans effet chipmunk."
+                        className="studio-slider w-20"
+                      />
+                    </div>
+                    <span className="text-[10.5px] font-mono tabular-nums text-[#DCE4EE] w-10 text-right">
+                      {vocalFormantShift > 0 ? "+" : ""}
+                      {Math.round(vocalFormantShift * 100)}%
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex items-center gap-2">
                   <label
                     htmlFor="genre-select"
@@ -1589,11 +2017,11 @@ export default function App() {
                     className="hw-input flex-1 px-4 py-2.5 text-sm placeholder:text-[#5C697D] resize-none"
                   />
                 )}
-                <div className="flex flex-col gap-2.5 shrink-0 min-w-[215px]">
+                <div className="flex flex-col gap-2 shrink-0 min-w-[225px]">
                   <button
                     type="submit"
                     disabled={isGenerating || (isVocalMode ? !vocalText.trim() && !prompt.trim() : !prompt.trim())}
-                    className="hw-btn-3d hw-btn-3d-primary flex-1 px-6 py-2.5 font-semibold text-sm whitespace-nowrap"
+                    className="hw-btn-3d hw-btn-3d-primary flex-1 px-5 py-2 font-semibold text-sm whitespace-nowrap"
                   >
                     {isGenerating ? (
                       <>
@@ -1603,20 +2031,64 @@ export default function App() {
                     ) : (
                       <>
                         <Wand2 className="w-4 h-4 hw-led-icon" />
-                        <span>Générer le One-Shot</span>
+                        <span>Générer</span>
                       </>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleRandomPrompt}
-                    className="hw-btn-3d px-5 py-2 font-semibold text-xs whitespace-nowrap"
-                  >
-                    <Shuffle className="w-3.5 h-3.5 hw-led-icon" />
-                    <span>Random</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleBatchGenerate()}
+                      disabled={isGenerating || (isVocalMode ? !vocalText.trim() && !prompt.trim() : !prompt.trim())}
+                      title="Générer 4 variantes A/B/C/D en une fois et mémoriser votre préférée dans le JSONL pour l'IA"
+                      className="hw-btn-3d flex-1 px-3 py-1.5 font-semibold text-[11px] whitespace-nowrap"
+                    >
+                      <Layers className="w-3.5 h-3.5 hw-led-icon" />
+                      <span>Batch ×4</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRandomPrompt}
+                      title="Prompt aléatoire (touche R)"
+                      className="hw-btn-3d px-3 py-1.5 font-semibold text-[11px] whitespace-nowrap"
+                    >
+                      <Shuffle className="w-3.5 h-3.5 hw-led-icon" />
+                      <span>Random</span>
+                    </button>
+                  </div>
                 </div>
               </div>
+
+              {batchTakes.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#262E3A]">
+                  <div className="flex items-center gap-1.5" role="group" aria-label="Sélection Batch A B C D">
+                    <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#8592A3] mr-1">
+                      Prises A/B/C/D
+                    </span>
+                    {batchTakes.map((take, idx) => {
+                      const active = activeBatchIdx === idx;
+                      return (
+                        <button
+                          key={`${take.label}_${take.seed}`}
+                          type="button"
+                          onClick={() => void handleSelectBatchTake(idx)}
+                          aria-pressed={active}
+                          className={`hw-btn-3d px-3 py-1 text-[11px] font-mono font-semibold ${
+                            active ? "hw-btn-3d-active" : ""
+                          }`}
+                        >
+                          {take.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="text-[10.5px] font-mono text-[#8592A3]">
+                    {batchPrefSaved
+                      ? "Préférence enregistrée dans batch_preferences.jsonl"
+                      : "Cliquez la meilleure prise pour l'enregistrer (retour IA)"}
+                  </span>
+                </div>
+              )}
             </form>
 
             {/* Error Display */}
@@ -1648,7 +2120,13 @@ export default function App() {
                 rmsDb={rmsDb}
                 isPlaying={isPlaying}
                 playProgress={playProgress}
-                filename={params.suggestedFilename}
+                filename={smartExportBaseName}
+                fileExt={dragExportFormat}
+                pitchDecayMs={params.pitchDecayMs}
+                bodyDecayMs={params.bodyDecayMs}
+                subFreqHz={params.endFreqHz}
+                loopLabel={`${loopConfig.label} · ${loopBpm} BPM`}
+                isLooping={isLooping}
                 accentColor={activeAccent.accent}
                 onTriggerPlay={() => triggerSingleAudition()}
               />
@@ -1794,39 +2272,66 @@ export default function App() {
                 </div>
 
                 {/* Right Export & FL Studio Drag-Drop Group */}
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    draggable={Boolean(cachedWavUrl)}
-                    onDragStart={handleDragToFlStart}
-                    onClick={handleDragToFlClick}
-                    disabled={!cachedWavUrl}
-                    title="Glissez ce bouton directement vers le Channel Rack / la Playlist FL Studio (ou votre explorateur) pour exposer le WAV temporaire."
-                    className="hw-btn-3d px-4 py-2.5 text-xs font-semibold whitespace-nowrap cursor-grab active:cursor-grabbing"
-                  >
-                    <GripVertical className="w-3.5 h-3.5 hw-led-icon" />
-                    <span>Glisser-Déposer vers FL Studio</span>
-                  </button>
+                <div className="flex flex-col items-end gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="hw-subpanel px-2 py-1 flex items-center gap-1.5">
+                      <label htmlFor="filename-template-input" className="text-[9.5px] font-mono uppercase text-[#8592A3] whitespace-nowrap">
+                        Nom
+                      </label>
+                      <input
+                        id="filename-template-input"
+                        type="text"
+                        value={filenameTemplate}
+                        onChange={(e) => setFilenameTemplate(e.target.value)}
+                        title="Tokens disponibles : {cat}, {sound}, {genre}, {key}, {bpm}, {date}, {seed}"
+                        className="hw-readout-input w-[170px] px-1.5 py-0.5 text-[10.5px] font-mono"
+                      />
+                    </div>
+                    <select
+                      aria-label="Format du glisser-déposer"
+                      value={dragExportFormat}
+                      onChange={(e) => setDragExportFormat(e.target.value as DragExportFormat)}
+                      className="hw-input text-[10.5px] font-mono px-2 py-1 cursor-pointer"
+                    >
+                      <option value="wav" className="bg-[#0E1116]">Drag WAV</option>
+                      <option value="mp3" className="bg-[#0E1116]">Drag MP3</option>
+                    </select>
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={handleExportWav}
-                    disabled={!audioBuffer}
-                    className="hw-btn-3d px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5 hw-led-icon" />
-                    <span>Exporter WAV</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      draggable={Boolean(dragExportFormat === "mp3" ? cachedMp3Url : cachedWavUrl)}
+                      onDragStart={handleDragToFlStart}
+                      onClick={handleDragToFlClick}
+                      disabled={!audioBuffer}
+                      title={`Glissez ce bouton vers FL Studio pour exposer ${smartExportBaseName}.${dragExportFormat}`}
+                      className="hw-btn-3d px-4 py-2.5 text-xs font-semibold whitespace-nowrap cursor-grab active:cursor-grabbing"
+                    >
+                      <GripVertical className="w-3.5 h-3.5 hw-led-icon" />
+                      <span>Glisser {dragExportFormat.toUpperCase()} → FL Studio</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={handleExportMp3}
-                    disabled={!audioBuffer}
-                    className="hw-btn-3d hw-btn-3d-primary px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5 hw-led-icon" />
-                    <span>Exporter MP3</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={handleExportWav}
+                      disabled={!audioBuffer}
+                      className="hw-btn-3d px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5 hw-led-icon" />
+                      <span>Exporter WAV</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleExportMp3}
+                      disabled={!audioBuffer}
+                      className="hw-btn-3d hw-btn-3d-primary px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5 hw-led-icon" />
+                      <span>Exporter MP3</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1937,15 +2442,103 @@ export default function App() {
               </div>
             )}
 
-            {/* Settings Gear toggle anchored cleanly in the bottom-right empty corner (stays ABOVE overlay layer!) */}
-            <div className="absolute bottom-5 right-5 z-40">
+            {/* Manual Overlay Layer (mutually exclusive with Modification audio) */}
+            {showManualLayer && (
+              <div
+                id="manual-layer"
+                role="dialog"
+                aria-modal="false"
+                aria-label="Manuel d'utilisation OneShot Forge"
+                className="hw-mod-overlay absolute inset-0 z-30 p-5 pb-16 overflow-y-auto"
+              >
+                <div className="max-w-4xl mx-auto space-y-4">
+                  <div className="flex items-center justify-between border-b border-[#2B3340] pb-2.5">
+                    <div>
+                      <p className="hw-micro-label">Documentation embarquée</p>
+                      <h2 className="font-display text-base font-semibold text-[#DCE4EE] tracking-[-0.02em]">
+                        Manuel OneShot Forge
+                      </h2>
+                    </div>
+                    <span className="text-[10.5px] font-mono text-[#8592A3]">
+                      Échap pour fermer · 100 % local
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-relaxed text-[#B5BFC9]">
+                    <div className="hw-subpanel p-3.5 space-y-1.5">
+                      <h3 className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--hw-accent)" }}>
+                        1. Génération &amp; Catégories
+                      </h3>
+                      <p>Choisissez une catégorie (Drums, Basse, Cordes, Vent, Claviers, Synth, Vocals, VFX), le son ou la langue, le genre et la tonalité Sub.</p>
+                      <p>Le changement d&apos;instrument vide le prompt pour repartir proprement. <strong>Batch ×4</strong> crée 4 prises <strong>A / B / C / D</strong> : votre choix est mémorisé dans <code>batch_preferences.jsonl</code> pour entraîner l&apos;IA.</p>
+                    </div>
+
+                    <div className="hw-subpanel p-3.5 space-y-1.5">
+                      <h3 className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--hw-accent)" }}>
+                        2. Voix, Formant &amp; Prosodie
+                      </h3>
+                      <p>En mode <strong>Vocals</strong> : décrivez le timbre à gauche et écrivez la phrase à prononcer à droite. <strong>Random</strong> ne change que la voix et pré-remplit une phrase si la zone texte est vide.</p>
+                      <p>Les réglages <strong>Formant</strong> (-100% à +100%, indépendant du pitch) et <strong>Prosodie</strong> (Parlé, Montant, Descendant, Arche, Trap Chop, Ad-lib) n&apos;apparaissent que sur les voix.</p>
+                    </div>
+
+                    <div className="hw-subpanel p-3.5 space-y-1.5">
+                      <h3 className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--hw-accent)" }}>
+                        3. Raccourcis Clavier
+                      </h3>
+                      <div className="grid grid-cols-[90px_1fr] gap-y-1 font-mono text-[11px]">
+                        <span className="text-[#DCE4EE]">Espace</span><span>Écouter / Stopper la boucle</span>
+                        <span className="text-[#DCE4EE]">G</span><span>Générer le one-shot</span>
+                        <span className="text-[#DCE4EE]">R</span><span>Prompt aléatoire</span>
+                        <span className="text-[#DCE4EE]">M</span><span>Ouvrir / fermer Modification audio</span>
+                        <span className="text-[#DCE4EE]">Ctrl + Z / Y</span><span>Annuler / Rétablir (20 étapes)</span>
+                        <span className="text-[#DCE4EE]">Échap</span><span>Fermer le panneau actif</span>
+                      </div>
+                    </div>
+
+                    <div className="hw-subpanel p-3.5 space-y-1.5">
+                      <h3 className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--hw-accent)" }}>
+                        4. Export &amp; Nommage Intelligent
+                      </h3>
+                      <p>Sélectionnez <strong>Drag WAV</strong> ou <strong>Drag MP3</strong> puis glissez vers FL Studio. Tokens supportés dans le champ <strong>Nom</strong> :</p>
+                      <p className="font-mono text-[10.5px] text-[#DCE4EE]">
+                        &#123;cat&#125; &#123;sound&#125; &#123;genre&#125; &#123;key&#125; &#123;bpm&#125; &#123;date&#125; &#123;seed&#125;
+                      </p>
+                      <p className="text-[11px] text-[#8592A3]">L&apos;oscilloscope affiche subtilement les repères <code>TR</code>, <code>CORPS</code> et <code>PK</code>.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Bottom-right corner controls: Manual button (left) + Settings Gear button (right) */}
+            <div className="absolute bottom-5 right-5 z-40 flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowModLayer((prev) => !prev)}
+                onClick={() => {
+                  setShowModLayer(false);
+                  setShowManualLayer((prev) => !prev);
+                }}
+                aria-expanded={showManualLayer}
+                aria-controls="manual-layer"
+                aria-label={showManualLayer ? "Fermer le manuel" : "Ouvrir le manuel"}
+                title={showManualLayer ? "Fermer le manuel (Échap)" : "Ouvrir le manuel d'utilisation"}
+                className={`hw-btn-3d w-9 h-9 ${
+                  showManualLayer ? "hw-btn-3d-active" : ""
+                }`}
+              >
+                <BookOpen strokeWidth={1.5} className="w-4 h-4 hw-led-icon" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowManualLayer(false);
+                  setShowModLayer((prev) => !prev);
+                }}
                 aria-expanded={showModLayer}
                 aria-controls="dsp-rack"
                 aria-label={showModLayer ? "Fermer Modification audio" : "Ouvrir Modification audio"}
-                title={showModLayer ? "Fermer Modification audio (Échap)" : "Ouvrir Modification audio"}
+                title={showModLayer ? "Fermer Modification audio (M / Échap)" : "Ouvrir Modification audio (M)"}
                 className={`hw-btn-3d w-9 h-9 ${
                   showModLayer ? "hw-btn-3d-active" : ""
                 }`}

@@ -8,7 +8,13 @@ interface WaveformDisplayProps {
   isPlaying: boolean;
   playProgress: number; // 0..1
   filename: string;
+  fileExt?: string;
   accentColor?: string;
+  pitchDecayMs?: number;
+  bodyDecayMs?: number;
+  subFreqHz?: number;
+  loopLabel?: string;
+  isLooping?: boolean;
   onTriggerPlay: () => void;
 }
 
@@ -37,7 +43,13 @@ export const WaveformDisplay: React.FC<WaveformDisplayProps> = ({
   isPlaying,
   playProgress,
   filename,
+  fileExt = "wav",
   accentColor = "#5CB8FF",
+  pitchDecayMs = 36,
+  bodyDecayMs = 250,
+  subFreqHz = 50,
+  loopLabel = "",
+  isLooping = false,
   onTriggerPlay,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -168,6 +180,73 @@ export const WaveformDisplay: React.FC<WaveformDisplayProps> = ({
     drawTrace(-1);
     drawTrace(1);
 
+    // Subtle CRT structural markers: transient end, body end, and estimated peak sub position
+    if (durationMs > 0) {
+      const trRatio = Math.max(0.02, Math.min(0.45, pitchDecayMs / durationMs));
+      const bodyRatio = Math.max(trRatio + 0.08, Math.min(0.98, bodyDecayMs / durationMs));
+
+      let peakIdx = 0;
+      let peakVal = -1;
+      for (let i = 0; i < binCount; i++) {
+        if (waveform[i] > peakVal) {
+          peakVal = waveform[i];
+          peakIdx = i;
+        }
+      }
+      const peakRatio = binCount > 1 ? peakIdx / (binCount - 1) : 0.1;
+
+      const drawMarker = (ratio: number, label: string, alpha: number, dash: number[], alignTop: boolean) => {
+        const mx = Math.round(leftPad + ratio * plotW) + 0.5;
+        ctx.save();
+        ctx.setLineDash(dash);
+        ctx.strokeStyle = hexToRgba(accentColor, alpha);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(mx, 0);
+        ctx.lineTo(mx, height);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '9px "JetBrains Mono", monospace';
+        ctx.fillStyle = `rgba(220, 228, 238, ${Math.min(0.36, alpha + 0.12).toFixed(2)})`;
+        ctx.textAlign = ratio > 0.85 ? "right" : "left";
+        ctx.textBaseline = alignTop ? "top" : "bottom";
+        ctx.fillText(label, mx + (ratio > 0.85 ? -4 : 4), alignTop ? 5 : height - 4);
+        ctx.restore();
+      };
+
+      drawMarker(trRatio, `TR ${Math.round(pitchDecayMs)}ms`, 0.16, [2, 3], true);
+      drawMarker(bodyRatio, `CORPS ${Math.round(bodyDecayMs)}ms`, 0.14, [4, 4], false);
+
+      // Subtle diamond tick at peak energy position
+      const pxSub = leftPad + peakRatio * plotW;
+      ctx.save();
+      ctx.fillStyle = hexToRgba(accentColor, 0.34);
+      ctx.beginPath();
+      ctx.moveTo(pxSub, 2);
+      ctx.lineTo(pxSub + 3.5, 6);
+      ctx.lineTo(pxSub, 10);
+      ctx.lineTo(pxSub - 3.5, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.fillStyle = "rgba(220, 228, 238, 0.30)";
+      ctx.textAlign = peakRatio > 0.82 ? "right" : "left";
+      ctx.textBaseline = "top";
+      ctx.fillText(`PK ${Math.round(subFreqHz)}Hz`, pxSub + (peakRatio > 0.82 ? -6 : 6), 14);
+      ctx.restore();
+    }
+
+    // Ultra-subtle loop text inside scope top-right
+    if (loopLabel) {
+      ctx.save();
+      ctx.font = '9px "JetBrains Mono", monospace';
+      ctx.textAlign = "right";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = isLooping ? hexToRgba(accentColor, 0.42) : "rgba(133, 146, 163, 0.24)";
+      ctx.fillText(loopLabel.toUpperCase(), width - 8, 6);
+      ctx.restore();
+    }
+
     // Crisp playhead cursor beam
     if (isPlaying && playProgress >= 0 && playProgress <= 1) {
       const px = Math.round(leftPad + playProgress * plotW) + 0.5;
@@ -178,7 +257,7 @@ export const WaveformDisplay: React.FC<WaveformDisplayProps> = ({
       ctx.lineTo(px, height);
       ctx.stroke();
     }
-  }, [waveform, isPlaying, playProgress, accentColor]);
+  }, [waveform, isPlaying, playProgress, accentColor, durationMs, pitchDecayMs, bodyDecayMs, subFreqHz, loopLabel, isLooping]);
 
   return (
     <div className="hw-crt-bezel p-2.5">
@@ -190,9 +269,9 @@ export const WaveformDisplay: React.FC<WaveformDisplayProps> = ({
             style={{ backgroundColor: "var(--hw-accent)" }}
             aria-hidden="true"
           />
-          <span className="text-[#DCE4EE] truncate tracking-normal normal-case text-[11px]">{filename}.mp3</span>
+          <span className="text-[#DCE4EE] truncate tracking-normal normal-case text-[11px]">{filename}.{fileExt}</span>
           <span aria-hidden="true" className="text-[#3A4556]">·</span>
-          <span className="whitespace-nowrap uppercase tracking-[0.08em]">44.1 kHz / 320 kbps</span>
+          <span className="whitespace-nowrap uppercase tracking-[0.08em]">44.1 kHz / {fileExt === "mp3" ? "320 kbps" : "16-bit"}</span>
           <span aria-hidden="true" className="text-[#3A4556]">·</span>
           <span className="whitespace-nowrap uppercase tracking-[0.08em]" style={{ color: "var(--hw-accent)" }}>Scope</span>
         </div>

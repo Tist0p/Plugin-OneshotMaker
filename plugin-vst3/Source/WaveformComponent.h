@@ -10,6 +10,7 @@ public:
     WaveformComponent();
 
     void setWaveformData(std::vector<float> bins, int durationMs, float peakDb, float rmsDb);
+    void setStructureMarkers(int pitchDecayMs, int bodyDecayMs, float subHz, const juce::String& loopLabel, bool looping);
     void setPlayhead(bool playing, float progress);
     void setAccentColour(juce::Colour accent);
     void setOnClickAudition(std::function<void()> cb);
@@ -23,6 +24,11 @@ private:
     int currentDurationMs = 360;
     float currentPeakDb = -0.4f;
     float currentRmsDb = -9.5f;
+    int markerPitchDecayMs = 0;
+    int markerBodyDecayMs = 0;
+    float markerSubHz = 0.0f;
+    juce::String markerLoopLabel;
+    bool markerLooping = false;
     bool isPlaying = false;
     float playheadProgress = 0.0f;
     std::function<void()> onClickAudition;

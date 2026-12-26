@@ -225,6 +225,7 @@ void drawSubpanelPlate(juce::Graphics& g, const juce::Rectangle<int>& rect, cons
 OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeAudioProcessor& p)
     : AudioProcessorEditor(&p),
       audioProcessor(p),
+      manualToggleButton([this] { setManualLayerVisible(!manualLayerVisible); }),
       settingsToggleButton([this] { setModLayerVisible(!modLayerVisible); }),
       uiModeToggle([this](bool isStyle) {
           simpleStyleMode = isStyle;
@@ -347,6 +348,33 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     vocalGenderAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, "vocalGender", vocalGenderBox);
 
+    vocalFormantLabel.setColour(juce::Label::textColourId, kTextMuted);
+    vocalFormantLabel.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+    vocalFormantLabel.setJustificationType(juce::Justification::centredRight);
+    vocalFormantLabel.setVisible(false);
+    contentRoot.addChildComponent(vocalFormantLabel);
+
+    vocalFormantSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    vocalFormantSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 38, 18);
+    vocalFormantSlider.setTooltip("Decalage de formants independant du pitch (voix uniquement) : epaissir (<0) ou eclaircir (>0).");
+    vocalFormantSlider.setVisible(false);
+    contentRoot.addChildComponent(vocalFormantSlider);
+    vocalFormantAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+        apvts, "vocalFormantShift", vocalFormantSlider);
+
+    vocalMelodyLabel.setColour(juce::Label::textColourId, kTextMuted);
+    vocalMelodyLabel.setFont(juce::Font(juce::FontOptions(9.0f).withStyle("Bold")));
+    vocalMelodyLabel.setJustificationType(juce::Justification::centredRight);
+    vocalMelodyLabel.setVisible(false);
+    contentRoot.addChildComponent(vocalMelodyLabel);
+
+    vocalMelodyBox.addItemList({ "Parle", "Montant", "Descendant", "Arche", "Trap Chop", "Ad-lib" }, 1);
+    vocalMelodyBox.setTooltip("Contour melodique / prosodie (voix uniquement).");
+    vocalMelodyBox.setVisible(false);
+    contentRoot.addChildComponent(vocalMelodyBox);
+    vocalMelodyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        apvts, "vocalMelodyMode", vocalMelodyBox);
+
     updateSoundTypeDropdown();
 
     const auto& genres = PromptConditioner::getGenres();
@@ -434,6 +462,34 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     contentRoot.addAndMakeVisible(loadOnnxButton);
     loadOnnxButton.onClick = [this]() { chooseAndLoadOnnxModel(); };
 
+    batchButton.setTooltip("Generer 4 variantes A/B/C/D et memoriser la meilleure prise pour l'IA");
+    batchButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    contentRoot.addAndMakeVisible(batchButton);
+    batchButton.onClick = [this, &apvts]() {
+        const int gIdx = juce::roundToInt(apvts.getRawParameterValue("genreIndex")->load());
+        const auto& gList = PromptConditioner::getGenres();
+        const juce::String genre = gList[static_cast<size_t>(juce::jlimit(0, static_cast<int>(gList.size()) - 1, gIdx))];
+        const int dur = juce::roundToInt(apvts.getRawParameterValue("durationMs")->load());
+        const int keyIdx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
+        const int soundType = juce::roundToInt(apvts.getRawParameterValue("soundType")->load());
+        audioProcessor.setCurrentVocalText(vocalTextEditor.getText());
+        audioProcessor.requestBatchGenerate(promptEditor.getText(), genre, dur, keyIdx, soundType);
+    };
+
+    static constexpr std::array<const char*, 4> kBatchLabels = { "A", "B", "C", "D" };
+    for (size_t i = 0; i < batchTakeButtons.size(); ++i)
+    {
+        auto& b = batchTakeButtons[i];
+        b.setButtonText(kBatchLabels[i]);
+        b.setTooltip("Ecouter et memoriser la prise " + juce::String(kBatchLabels[i]) + " (batch_preferences.jsonl)");
+        b.onClick = [this, i]() {
+            audioProcessor.selectBatchTake(static_cast<int>(i));
+            refreshBatchButtons();
+        };
+        b.setVisible(false);
+        contentRoot.addChildComponent(b);
+    }
+
     randomPromptButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     randomPromptButton.onClick = [this]() { applyRandomPrompt(); };
     contentRoot.addAndMakeVisible(randomPromptButton);
@@ -470,6 +526,31 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         contentRoot.addAndMakeVisible(btn);
     }
     refreshPostTransformButtons();
+
+    filenameLabel.setColour(juce::Label::textColourId, kTextMuted);
+    filenameLabel.setFont(juce::Font(juce::FontOptions(9.5f).withStyle("Bold")));
+    filenameLabel.setJustificationType(juce::Justification::centredRight);
+    contentRoot.addAndMakeVisible(filenameLabel);
+
+    filenameTemplateEditor.setMultiLine(false);
+    filenameTemplateEditor.setText(audioProcessor.getFilenameTemplate(), juce::dontSendNotification);
+    filenameTemplateEditor.setTooltip("Tokens : {cat}, {sound}, {genre}, {key}, {bpm}, {date}, {seed}");
+    filenameTemplateEditor.setColour(juce::TextEditor::backgroundColourId, kSurfaceDark);
+    filenameTemplateEditor.setColour(juce::TextEditor::textColourId, kTextPrimary);
+    filenameTemplateEditor.setColour(juce::TextEditor::outlineColourId, kBorderSeam);
+    filenameTemplateEditor.setColour(juce::TextEditor::focusedOutlineColourId, activeAccent);
+    filenameTemplateEditor.onTextChange = [this]() {
+        audioProcessor.setFilenameTemplate(filenameTemplateEditor.getText());
+    };
+    contentRoot.addAndMakeVisible(filenameTemplateEditor);
+
+    dragFormatBox.addItem("Drag WAV", 1);
+    dragFormatBox.addItem("Drag MP3", 2);
+    dragFormatBox.setSelectedId(audioProcessor.isDragExportFormatMp3() ? 2 : 1, juce::dontSendNotification);
+    dragFormatBox.onChange = [this]() {
+        audioProcessor.setDragExportFormatMp3(dragFormatBox.getSelectedId() == 2);
+    };
+    contentRoot.addAndMakeVisible(dragFormatBox);
 
     playButton.getProperties().set("hwPlayIcon", true);
     playButton.setTooltip("Ecouter One-Shot");
@@ -620,9 +701,17 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     redoButton.setEnabled(audioProcessor.canRedo());
     modLayerRoot.addAndMakeVisible(redoButton);
 
-    // Bottom-right gear button pinned ABOVE modLayerRoot so clicking again always closes it
+    // Manual overlay layer (mutually exclusive with Modification audio)
+    manualLayerRoot.paintCallback = [this](juce::Graphics& g) { paintManualLayer(g); };
+    manualLayerRoot.setInterceptsMouseClicks(true, true);
+    contentRoot.addChildComponent(manualLayerRoot);
+
+    // Bottom-right corner buttons pinned ABOVE overlay layers (Manual left, Settings Gear right)
+    contentRoot.addAndMakeVisible(manualToggleButton);
     contentRoot.addAndMakeVisible(settingsToggleButton);
     modLayerRoot.toFront(false);
+    manualLayerRoot.toFront(false);
+    manualToggleButton.toFront(false);
     settingsToggleButton.toFront(false);
 
     for (const char* id : kDspIds)
@@ -764,14 +853,18 @@ void OneShotForgeAudioProcessorEditor::applyDefaultDurationForSound(int soundTyp
 
 bool OneShotForgeAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
 {
-    if (key.isKeyCode(juce::KeyPress::escapeKey) && modLayerVisible)
+    if (key.isKeyCode(juce::KeyPress::escapeKey))
     {
-        setModLayerVisible(false);
-        return true;
+        if (manualLayerVisible) { setManualLayerVisible(false); return true; }
+        if (modLayerVisible) { setModLayerVisible(false); return true; }
     }
 
-    if (promptEditor.hasKeyboardFocus(true) || vocalTextEditor.hasKeyboardFocus(true))
+    if (promptEditor.hasKeyboardFocus(true)
+        || vocalTextEditor.hasKeyboardFocus(true)
+        || filenameTemplateEditor.hasKeyboardFocus(true))
+    {
         return false;
+    }
 
     if (key.getModifiers().isCommandDown())
     {
@@ -779,6 +872,28 @@ bool OneShotForgeAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
             return key.getModifiers().isShiftDown() ? audioProcessor.redo() : audioProcessor.undo();
         if (key.isKeyCode('Y') || key.isKeyCode('y'))
             return audioProcessor.redo();
+        return false;
+    }
+
+    if (key.isKeyCode(juce::KeyPress::spaceKey))
+    {
+        audioProcessor.triggerSingleAudition();
+        return true;
+    }
+    if (key.isKeyCode('G') || key.isKeyCode('g'))
+    {
+        generateButton.triggerClick();
+        return true;
+    }
+    if (key.isKeyCode('R') || key.isKeyCode('r'))
+    {
+        applyRandomPrompt();
+        return true;
+    }
+    if (key.isKeyCode('M') || key.isKeyCode('m'))
+    {
+        setModLayerVisible(!modLayerVisible);
+        return true;
     }
     return false;
 }
@@ -799,6 +914,7 @@ void OneShotForgeAudioProcessorEditor::applyCategoryAccent(int catIdx)
     tailLockButton.setAccentColour(activeAccent, activeAccentBright);
     macroXyPad.setAccentColour(activeAccent, activeAccentBright);
     starRatingBar.setAccentColour(activeAccent, activeAccentBright);
+    manualToggleButton.setAccentColour(activeAccent, activeAccentBright);
     settingsToggleButton.setAccentColour(activeAccent, activeAccentBright);
 
     for (auto& ctrl : dspControls)
@@ -929,6 +1045,10 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
     promptLabel.setVisible(isVocalCat);
     vocalGenderLabel.setVisible(isVocalCat);
     vocalGenderBox.setVisible(isVocalCat);
+    vocalFormantLabel.setVisible(isVocalCat);
+    vocalFormantSlider.setVisible(isVocalCat);
+    vocalMelodyLabel.setVisible(isVocalCat);
+    vocalMelodyBox.setVisible(isVocalCat);
     vocalTextLabel.setVisible(isVocalCat);
     vocalTextEditor.setVisible(isVocalCat);
     if (isVocalCat)
@@ -1119,6 +1239,13 @@ void OneShotForgeAudioProcessorEditor::timerCallback()
         refreshPostTransformButtons();
     }
 
+    const auto bRev = audioProcessor.getBatchRevision();
+    if (bRev != lastSyncedBatchRevision)
+    {
+        lastSyncedBatchRevision = bRev;
+        refreshBatchButtons();
+    }
+
     const bool loopState = audioProcessor.getApvts().getRawParameterValue("loopEnabled")->load() >= 0.5f;
     if (loopButton.getToggleState() != loopState)
         loopButton.setToggleState(loopState, juce::dontSendNotification);
@@ -1135,23 +1262,48 @@ void OneShotForgeAudioProcessorEditor::timerCallback()
         juce::dontSendNotification);
 }
 
+void OneShotForgeAudioProcessorEditor::refreshBatchButtons()
+{
+    const int count = audioProcessor.getBatchTakeCount();
+    const int activeIdx = audioProcessor.getActiveBatchIndex();
+    for (size_t i = 0; i < batchTakeButtons.size(); ++i)
+    {
+        const bool show = static_cast<int>(i) < count;
+        batchTakeButtons[i].setVisible(show);
+        const bool active = show && (static_cast<int>(i) == activeIdx);
+        batchTakeButtons[i].getProperties().set("ledActive", active);
+        batchTakeButtons[i].setColour(juce::TextButton::textColourOffId, active ? activeAccentBright : kTextMuted);
+        batchTakeButtons[i].repaint();
+    }
+}
+
 void OneShotForgeAudioProcessorEditor::refreshOscilloscope()
 {
-    const int dur = juce::roundToInt(audioProcessor.getApvts().getRawParameterValue("durationMs")->load());
+    const auto& apvts = audioProcessor.getApvts();
+    const int dur = juce::roundToInt(apvts.getRawParameterValue("durationMs")->load());
+    const int pitchDecay = juce::roundToInt(apvts.getRawParameterValue("pitchDecayMs")->load());
+    const int bodyDecay = juce::roundToInt(apvts.getRawParameterValue("bodyDecayMs")->load());
+    const float subHz = apvts.getRawParameterValue("endFreqHz")->load();
+    const int bpm = juce::roundToInt(apvts.getRawParameterValue("loopBpm")->load());
+    const bool looping = apvts.getRawParameterValue("loopEnabled")->load() >= 0.5f;
     waveformView.setWaveformData(
         audioProcessor.getWaveformBins(160),
         dur,
         audioProcessor.getLastPeakDb(),
         audioProcessor.getLastRmsDb());
+    waveformView.setStructureMarkers(
+        pitchDecay, bodyDecay, subHz,
+        loopButton.getButtonText() + " · " + juce::String(bpm) + " BPM",
+        looping);
 }
 
 void OneShotForgeAudioProcessorEditor::triggerExternalDragToFlStudio()
 {
-    const auto wavFile = audioProcessor.exportCurrentTempWav();
-    if (wavFile.existsAsFile())
+    const auto dragFile = audioProcessor.exportCurrentTempDragFile();
+    if (dragFile.existsAsFile())
     {
-        statusLabel.setText("Glisser-deposer actif : " + wavFile.getFileName(), juce::dontSendNotification);
-        performExternalDragDropOfFiles(juce::StringArray(wavFile.getFullPathName()), false, &dragToFlButton);
+        statusLabel.setText("Glisser-deposer actif : " + dragFile.getFileName(), juce::dontSendNotification);
+        performExternalDragDropOfFiles(juce::StringArray(dragFile.getFullPathName()), false, &dragToFlButton);
     }
 }
 
@@ -1175,7 +1327,7 @@ void OneShotForgeAudioProcessorEditor::chooseAndLoadOnnxModel()
 
 void OneShotForgeAudioProcessorEditor::chooseAndExportWav()
 {
-    const auto defaultName = audioProcessor.getActiveDspParams().suggestedFilename + ".wav";
+    const auto defaultName = audioProcessor.getFormattedExportBaseName() + ".wav";
     fileChooser = std::make_unique<juce::FileChooser>(
         "Exporter le One-Shot WAV (24-bit)",
         juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile(defaultName),
@@ -1194,7 +1346,7 @@ void OneShotForgeAudioProcessorEditor::chooseAndExportWav()
 
 void OneShotForgeAudioProcessorEditor::chooseAndExportMp3()
 {
-    const auto defaultName = audioProcessor.getActiveDspParams().suggestedFilename + ".mp3";
+    const auto defaultName = audioProcessor.getFormattedExportBaseName() + ".mp3";
     fileChooser = std::make_unique<juce::FileChooser>(
         "Exporter le One-Shot MP3 (320 kbps)",
         juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile(defaultName),
@@ -1220,14 +1372,34 @@ void OneShotForgeAudioProcessorEditor::paint(juce::Graphics& g)
 
 void OneShotForgeAudioProcessorEditor::setModLayerVisible(bool visible)
 {
+    if (visible && manualLayerVisible)
+        setManualLayerVisible(false);
     modLayerVisible = visible;
     modLayerRoot.setVisible(visible);
     settingsToggleButton.setOpen(visible);
     if (visible)
     {
         modLayerRoot.toFront(false);
+        manualToggleButton.toFront(false);
         settingsToggleButton.toFront(false);
         modLayerRoot.repaint();
+    }
+    repaint();
+}
+
+void OneShotForgeAudioProcessorEditor::setManualLayerVisible(bool visible)
+{
+    if (visible && modLayerVisible)
+        setModLayerVisible(false);
+    manualLayerVisible = visible;
+    manualLayerRoot.setVisible(visible);
+    manualToggleButton.setOpen(visible);
+    if (visible)
+    {
+        manualLayerRoot.toFront(false);
+        manualToggleButton.toFront(false);
+        settingsToggleButton.toFront(false);
+        manualLayerRoot.repaint();
     }
     repaint();
 }
@@ -1281,6 +1453,70 @@ void OneShotForgeAudioProcessorEditor::paintModLayer(juce::Graphics& g)
     drawSubpanelPlate(g, bankBBounds, simpleStyleMode ? "TIMBRE & CARACTERE" : "SATURATION & FILTRE");
 }
 
+void OneShotForgeAudioProcessorEditor::paintManualLayer(juce::Graphics& g)
+{
+    const auto f = manualLayerRoot.getLocalBounds().toFloat();
+    g.setColour(juce::Colour(0xf5101318));
+    g.fillRoundedRectangle(f, 2.0f);
+    g.setColour(kBorderStrong);
+    g.drawRoundedRectangle(f.reduced(0.5f), 2.0f, 1.0f);
+    g.setColour(kTopHighlight);
+    g.drawHorizontalLine(static_cast<int>(f.getY() + 1.0f), f.getX() + 2.0f, f.getRight() - 2.0f);
+
+    auto body = manualLayerRoot.getLocalBounds().reduced(24, 18);
+    g.setColour(activeAccent);
+    g.setFont(juce::Font(juce::FontOptions(11.0f).withStyle("Bold")));
+    g.drawText("DOCUMENTATION EMBARQUEE — 100 % HORS-LIGNE", body.removeFromTop(16), juce::Justification::centredLeft);
+    g.setColour(kTextPrimary);
+    g.setFont(juce::Font(juce::FontOptions(18.0f).withStyle("Bold")));
+    g.drawText("Manuel OneShot Forge", body.removeFromTop(26), juce::Justification::centredLeft);
+    body.removeFromTop(10);
+
+    const int gap = 14;
+    const int colW = (body.getWidth() - gap) / 2;
+    const int rowH = (body.getHeight() - gap - 36) / 2;
+
+    auto drawCard = [&](const juce::Rectangle<int>& r, const juce::String& title, const juce::String& text) {
+        drawSubpanelPlate(g, r);
+        auto inner = r.reduced(14, 12);
+        g.setColour(activeAccentBright);
+        g.setFont(juce::Font(juce::FontOptions(11.5f).withStyle("Bold")));
+        g.drawText(title, inner.removeFromTop(20), juce::Justification::centredLeft);
+        g.setColour(kTextPrimary.withAlpha(0.84f));
+        g.setFont(juce::Font(juce::FontOptions(11.2f)));
+        g.drawFittedText(text, inner, juce::Justification::topLeft, 9);
+    };
+
+    const juce::Rectangle<int> c1(body.getX(), body.getY(), colW, rowH);
+    const juce::Rectangle<int> c2(body.getX() + colW + gap, body.getY(), colW, rowH);
+    const juce::Rectangle<int> c3(body.getX(), body.getY() + rowH + gap, colW, rowH);
+    const juce::Rectangle<int> c4(body.getX() + colW + gap, body.getY() + rowH + gap, colW, rowH);
+
+    drawCard(c1, "1. GENERATION & BATCH A/B/C/D",
+             "Choisissez une categorie, le son (ou langue), le genre et la tonalite Sub. "
+             "Changer d'instrument vide automatiquement le prompt.\n"
+             "Batch x4 genere 4 variantes (A/B/C/D) en un clic : cliquer une prise la joue "
+             "et sauvegarde votre preference dans ~/Documents/OneShotForge/feedback/batch_preferences.jsonl.");
+    drawCard(c2, "2. VOIX, FORMANT & PROSODIE",
+             "En mode Vocals : decrivez la voix a gauche, ecrivez la phrase a droite. "
+             "Random change uniquement la voix et pre-remplit la phrase si vide.\n"
+             "Formant (-100% a +100%) modifie le timbre sans effet chipmunk (FFT sans changer le pitch). "
+             "Prosodie ajoute un contour : Parle, Montant, Descendant, Arche, Trap Chop ou Ad-lib.\n"
+             "Un cache memoire LRU + disque evite de relancer Piper lors d'ajustements DSP.");
+    drawCard(c3, "3. RACCOURCIS CLAVIER",
+             "Espace : Ecouter le one-shot\n"
+             "G : Generer le one-shot\n"
+             "R : Prompt aleatoire\n"
+             "M : Ouvrir / fermer Modification audio\n"
+             "Ctrl+Z / Ctrl+Y : Annuler / Retablir (20 etapes)\n"
+             "Echap : Fermer le panneau ouvert (Manuel ou DSP)");
+    drawCard(c4, "4. EXPORT, DRAG-DROP & MARQUEURS CRT",
+             "Choisissez Drag WAV (24-bit) ou Drag MP3 (320 kbps) puis glissez vers FL Studio.\n"
+             "Gabarit de nom intelligent : {cat} {sound} {genre} {key} {bpm} {date} {seed}\n"
+             "L'oscilloscope affiche subtilement TR (transitoire), CORPS, PK (pic sub) et la boucle active.\n"
+             "Scripts V4 TTS locaux : ./setup_v4_tts_env.sh puis ./train_v4_tts.sh");
+}
+
 void OneShotForgeAudioProcessorEditor::resized()
 {
     const float w = static_cast<float>(juce::jmax(1, getWidth()));
@@ -1328,21 +1564,29 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     row2.removeFromLeft(4);
     if (vocalGenderBox.isVisible())
     {
-        soundTypeBox.setBounds(row2.removeFromLeft(104).withSizeKeepingCentre(104, 28));
-        row2.removeFromLeft(6);
-        vocalGenderLabel.setBounds(row2.removeFromLeft(34).withSizeKeepingCentre(34, 28));
+        soundTypeBox.setBounds(row2.removeFromLeft(88).withSizeKeepingCentre(88, 26));
         row2.removeFromLeft(4);
-        vocalGenderBox.setBounds(row2.removeFromLeft(108).withSizeKeepingCentre(108, 28));
-        row2.removeFromLeft(6);
-        genreBox.setBounds(row2.removeFromLeft(144).withSizeKeepingCentre(144, 28));
-        row2.removeFromLeft(6);
-        keyLockBox.setBounds(row2.removeFromLeft(148).withSizeKeepingCentre(148, 28));
-        row2.removeFromLeft(8);
-        channelModeToggle.setBounds(row2.removeFromLeft(56).withSizeKeepingCentre(56, 46));
-        row2.removeFromLeft(8);
-        durationLabel.setBounds(row2.removeFromLeft(44).withSizeKeepingCentre(44, 28));
+        vocalGenderLabel.setBounds(row2.removeFromLeft(28).withSizeKeepingCentre(28, 26));
+        row2.removeFromLeft(2);
+        vocalGenderBox.setBounds(row2.removeFromLeft(90).withSizeKeepingCentre(90, 26));
         row2.removeFromLeft(4);
-        durationSlider.setBounds(row2.withSizeKeepingCentre(row2.getWidth(), 28));
+        vocalMelodyLabel.setBounds(row2.removeFromLeft(48).withSizeKeepingCentre(48, 26));
+        row2.removeFromLeft(2);
+        vocalMelodyBox.setBounds(row2.removeFromLeft(88).withSizeKeepingCentre(88, 26));
+        row2.removeFromLeft(4);
+        vocalFormantLabel.setBounds(row2.removeFromLeft(48).withSizeKeepingCentre(48, 26));
+        row2.removeFromLeft(2);
+        vocalFormantSlider.setBounds(row2.removeFromLeft(112).withSizeKeepingCentre(112, 24));
+        row2.removeFromLeft(4);
+        genreBox.setBounds(row2.removeFromLeft(110).withSizeKeepingCentre(110, 26));
+        row2.removeFromLeft(4);
+        keyLockBox.setBounds(row2.removeFromLeft(102).withSizeKeepingCentre(102, 26));
+        row2.removeFromLeft(4);
+        channelModeToggle.setBounds(row2.removeFromLeft(54).withSizeKeepingCentre(54, 44));
+        row2.removeFromLeft(4);
+        durationLabel.setBounds(row2.removeFromLeft(36).withSizeKeepingCentre(36, 26));
+        row2.removeFromLeft(2);
+        durationSlider.setBounds(row2.withSizeKeepingCentre(row2.getWidth(), 26));
     }
     else
     {
@@ -1368,11 +1612,15 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     promptPlateBounds = area.removeFromTop(78);
     auto promptRow = promptPlateBounds.reduced(10, 8);
     auto rightActions = promptRow.removeFromRight(306);
-    auto topActionRow = rightActions.removeFromTop(34);
+    auto topActionRow = rightActions.removeFromTop(32);
     generateButton.setBounds(topActionRow.removeFromLeft(184).reduced(2, 0));
     rightActions.removeFromTop(4);
     loadOnnxButton.setBounds(topActionRow.reduced(2, 0));
-    randomPromptButton.setBounds(rightActions.removeFromLeft(184).reduced(2, 0));
+    auto botActionRow = rightActions;
+    batchButton.setBounds(botActionRow.removeFromLeft(90).reduced(2, 0));
+    randomPromptButton.setBounds(botActionRow.removeFromLeft(94).reduced(2, 0));
+    for (size_t i = 0; i < batchTakeButtons.size(); ++i)
+        batchTakeButtons[i].setBounds(botActionRow.removeFromLeft(30).reduced(1, 0));
     promptRow.removeFromRight(10);
     if (vocalTextEditor.isVisible())
     {
@@ -1408,6 +1656,11 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
         if (i + 1 < normButtons.size())
             waveUtilRow.removeFromLeft(3);
     }
+    dragFormatBox.setBounds(waveUtilRow.removeFromRight(92));
+    waveUtilRow.removeFromRight(6);
+    filenameTemplateEditor.setBounds(waveUtilRow.removeFromRight(248));
+    waveUtilRow.removeFromRight(4);
+    filenameLabel.setBounds(waveUtilRow.removeFromRight(36));
     area.removeFromTop(8);
 
     // Transport row: Arrow-only Play button + contextual Loop (+ Tempo fader) + FL Drag & Exports
@@ -1444,11 +1697,13 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     historyBox.setBounds(historyRow.reduced(0, 1));
 
     // Compact chassis body ends cleanly after History/Rating row.
-    // Bottom-right corner reserves an uncluttered slot for the gear toggle button.
+    // Bottom-right corner reserves uncluttered slots for Manual (left) + Gear (right)
     settingsToggleButton.setBounds(kBaseWidth - 60, kBaseHeight - 54, 34, 34);
+    manualToggleButton.setBounds(kBaseWidth - 100, kBaseHeight - 54, 34, 34);
 
-    // Collapsible "Modification audio" overlay layer (covers main deck below header)
+    // Collapsible "Modification audio" & "Manuel" overlay layers (cover main deck below header)
     modLayerRoot.setBounds(18, 130, kBaseWidth - 36, kBaseHeight - 146);
+    manualLayerRoot.setBounds(18, 130, kBaseWidth - 36, kBaseHeight - 146);
     auto modArea = modLayerRoot.getLocalBounds().reduced(16, 14);
 
     // Top deck inside overlay: Tail Rotary Knob + Macro XY Pad + title / Undo / Redo / Reset
@@ -1511,5 +1766,7 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     layoutBank(bankBBounds, 5);
 
     modLayerRoot.toFront(false);
+    manualLayerRoot.toFront(false);
+    manualToggleButton.toFront(false);
     settingsToggleButton.toFront(false);
 }

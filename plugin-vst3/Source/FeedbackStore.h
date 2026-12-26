@@ -33,6 +33,32 @@ struct FeedbackSubmissionResult
     juce::String message;
 };
 
+struct BatchPreferenceInput
+{
+    juce::String batchId;
+    int soundType = 0;
+    juce::String category;
+    juce::String prompt;
+    juce::String vocalText;
+    int vocalGender = 0;
+    double vocalFormantShift = 0.0;
+    int vocalMelodyMode = 0;
+    juce::String genre;
+    int lockedKeyIndex = 0;
+    int chosenIndex = 0; // 0..3 (A..D)
+    std::vector<uint64_t> candidateSeeds;
+    std::vector<float> candidatePeakDb;
+    std::vector<float> candidateRmsDb;
+    KickDspParams chosenDspParams;
+};
+
+struct BatchPreferenceResult
+{
+    bool ok = false;
+    juce::File jsonlFile;
+    juce::String message;
+};
+
 class FeedbackStore
 {
 public:
@@ -42,6 +68,9 @@ public:
 
     static FeedbackSubmissionResult submitFeedback(const juce::File& baseDir,
                                                    const FeedbackSubmissionInput& input);
+
+    static BatchPreferenceResult recordBatchPreference(const juce::File& baseDir,
+                                                       const BatchPreferenceInput& input);
 
 private:
     static juce::String sanitizeSlug(const juce::String& raw);

@@ -40,6 +40,8 @@ struct KickDspParams
     juce::String notes;
     juce::String vocalText;
     int vocalGender = 0; // 0 = Femme (EN Female V3, FR Female V4), 1 = Homme (V4)
+    double vocalFormantShift = 0.0; // [-1.0, +1.0] independent pitch-preserving formant shift (vocals only)
+    int vocalMelodyMode = 0; // 0=Spoken, 1=Rising, 2=Falling, 3=Arch, 4=TrapChop, 5=Adlib
 };
 
 struct TextTokenBatch
@@ -98,4 +100,16 @@ public:
     static juce::String generateRandomPrompt(int soundType, uint64_t seed);
 
     static juce::String normalizeAsciiLower(const juce::String& input);
+
+    /**
+     * Formate un nom de fichier export/drag-drop sécurisé à partir d'un gabarit
+     * supportant {cat}, {sound}, {genre}, {key}, {bpm}, {date}, {seed}.
+     */
+    static juce::String formatExportFilename(const juce::String& tmpl,
+                                             const juce::String& category,
+                                             const juce::String& soundType,
+                                             const juce::String& genre,
+                                             const juce::String& keyLabel,
+                                             int bpm,
+                                             uint64_t seed);
 };

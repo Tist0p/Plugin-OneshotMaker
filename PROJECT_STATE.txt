@@ -1379,3 +1379,42 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       * /setup_tts.sh : ajout optionnel de en_US-amy-medium et en_US-kristin-medium.
 ================================================================================
 
+[2026-12-26 - Etape 40] Lot complet d'ameliorations UX/DSP/V4 TTS/Release (12 livrables) :
+  1. Oscilloscope CRT subtil (WaveformDisplay.tsx + WaveformComponent.{h,cpp}) :
+     reperes fins TR, CORPS, losange PK/SUB et etiquette de boucle subtile.
+  2. Raccourcis clavier etendus (App.tsx + PluginEditor.cpp) :
+     Espace (ecouter), G (generer), R (Random), M (ouvrir/fermer Modification audio),
+     Ctrl+Z/Y (Web), Echap (fermer calque actif), desactives pendant la saisie texte.
+  3. Bouton Manuel en bas a droite a gauche de l'engrenage (App.tsx + PluginEditor.{h,cpp}) :
+     meme forme/matiere matte hardware, ouvre un calque d'aide complet mutuellement
+     exclusif avec Modification audio.
+  4. Formant-Shifter independant du pitch (vocalFormantShift [-1, +1]) STRICTEMENT
+     sur les voix (vocalEngine.ts + VocalSynth.cpp + APVTS) :
+     FFT radix-2 1024 pts sans dependance externe pour Piper + mise a l'echelle f1/f2/f3 en repli.
+  5. Batch Generate x4 (A/B/C/D) avec choix gagnant enregistre en JSONL pour DPO/IA :
+     model/data/human_feedback/batch_preferences.jsonl via POST/GET /api/batch-preference
+     (server.ts, fallback localStorage) et FeedbackStore::recordBatchPreference() (VST3).
+  6. Glisser-deposer natif multi-formats (WAV 24-bit / MP3 320 kbps) + nommage intelligent
+     configurable ({cat}, {sound}, {genre}, {key}, {bpm}, {date}, {seed}) persiste en
+     localStorage (Web) et XML/.flp (VST3) via PromptConditioner::formatExportFilename().
+  7. Architecture TTS dediee V4 (VITS / Piper / Kokoro) :
+     /model/requirements_tts.txt, /model/scripts/tts_vits_trainer.py
+     (--mode piper-finetune | train-lite-vits), remplace le GAN one-shot pour la parole.
+  8. Alignement force automatique mot-a-mot sur LJSpeech :
+     /model/scripts/align_ljspeech_words.py (--engine auto|mfa|whisper|energy).
+  9. Generateur de variations melodiques / prosodie (vocalMelodyMode : Parle, Montant,
+     Descendant, Arche, Trap Chop, Ad-lib) STRICTEMENT sur les voix (Web + VST3).
+  10. Cache memoire LRU (24 entrees) + cache disque WAV (~/Documents/OneShotForge/cache/piper/,
+      max 40 fichiers) dans VocalSynth.cpp pour rejouer instantanement lors des tweaks EQ/Drive.
+  11. Tests automatises pluginval + scripts release multiplateformes + non-regression DSP :
+      /scripts/run_pluginval.sh, /scripts/release_linux.sh, /scripts/release_windows.ps1,
+      /scripts/OneShotForge.iss, et test 12 ajoute dans /plugin-vst3/Tests/EngineTests.cpp.
+  12. Environnement & session V4 TTS prets :
+      /setup_v4_tts_env.sh, /train_v4_tts.sh, /model/scripts/prepare_v4_tts_env.py.
+  - Verification sandbox : compile_applet + lint_applet (tsc --noEmit), bash -n,
+    python3 -m py_compile, --help des scripts TTS/alignement et controle d'equilibre C++.
+    La compilation C++ (CMake/CTest/pluginval) et l'entrainement PyTorch/MFA restent a
+    executer localement via ./pull.sh && ./compile.sh, ./setup_v4_tts_env.sh,
+    ./train_v4_tts.sh, ./scripts/run_pluginval.sh et ./scripts/release_linux.sh.
+================================================================================
+

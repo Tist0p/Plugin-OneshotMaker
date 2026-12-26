@@ -1428,3 +1428,57 @@ juce::String PromptConditioner::generateRandomPrompt(int soundType, uint64_t see
     const std::vector<const char*> subs = { "sub profond", "sub propre 50Hz", "grave tendu", "coffre punchy", "basse ronde" };
     return pick(bases) + " " + pick(bodies) + ", " + pick(subs) + ", " + pick(attacks) + " et " + pick(sharedTextures) + ".";
 }
+
+juce::String PromptConditioner::formatExportFilename(const juce::String& tmpl,
+                                                     const juce::String& category,
+                                                     const juce::String& soundType,
+                                                     const juce::String& genre,
+                                                     const juce::String& keyLabel,
+                                                     int bpm,
+                                                     uint64_t seed)
+{
+    auto cleanToken = [](const juce::String& raw) -> juce::String {
+        const juce::String lower = normalizeAsciiLower(raw);
+        juce::String out;
+        bool lastUnderscore = false;
+        for (int i = 0; i < lower.length(); ++i)
+        {
+            const juce::juce_wchar ch = lower[i];
+            const bool isAlnum = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
+            if (isAlnum || ch == '-')
+            {
+                out << ch;
+                lastUnderscore = false;
+            }
+            else if (!lastUnderscore && out.isNotEmpty())
+            {
+                out << '_';
+                lastUnderscore = true;
+            }
+        }
+        while (out.endsWithChar('_'))
+            out = out.dropLastCharacters(1);
+        return out;
+    };
+
+    const auto now = juce::Time::getCurrentTime();
+    const juce::String dateStr = juce::String::formatted("%04d%02d%02d",
+                                                         now.getYear(),
+                                                         now.getMonth() + 1,
+                                                         now.getDayOfMonth());
+    const juce::String keyClean = (keyLabel.trim().isNotEmpty() && !keyLabel.containsIgnoreCase("libre") && !keyLabel.containsIgnoreCase("free"))
+        ? cleanToken(keyLabel)
+        : juce::String("free");
+
+    juce::String result = tmpl.trim().isNotEmpty() ? tmpl.trim() : juce::String("{sound}_{genre}_{key}_{bpm}_{date}");
+    result = result.replace("{cat}", cleanToken(category), true);
+    result = result.replace("{sound}", cleanToken(soundType), true);
+    result = result.replace("{genre}", cleanToken(genre), true);
+    result = result.replace("{key}", keyClean, true);
+    result = result.replace("{bpm}", juce::String(juce::jlimit(40, 240, bpm)), true);
+    result = result.replace("{date}", dateStr, true);
+    result = result.replace("{seed}", juce::String(static_cast<int>(seed % 10000ULL)), true);
+
+    const juce::String safe = cleanToken(result).substring(0, 80);
+    return safe.isNotEmpty() ? safe : juce::String("oneshot_forge");
+}

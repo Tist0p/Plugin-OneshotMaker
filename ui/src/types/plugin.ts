@@ -22,6 +22,8 @@ export type TailShape = "tight" | "round" | "boomy" | "gated";
 export type NormTargetDb = -0.1 | -3 | -6;
 export type OutputChannelMode = "mono" | "stereo";
 export type VocalGender = "female" | "male";
+export type VocalMelodyMode = "spoken" | "rising" | "falling" | "arch" | "trap_chop" | "adlib";
+export type DragExportFormat = "wav" | "mp3";
 
 export type LockableParamKey =
   | "startFreqHz"
@@ -61,6 +63,8 @@ export interface KickDspParams {
   soundDesignNotes: string;
   durationMs: number;
   vocalGender?: VocalGender;
+  vocalFormantShift?: number; // -1..+1 (independent from pitch)
+  vocalMelodyMode?: VocalMelodyMode;
 }
 
 export interface GeneratedSample {
@@ -69,6 +73,8 @@ export interface GeneratedSample {
   prompt: string;
   vocalText?: string;
   vocalGender?: VocalGender;
+  vocalFormantShift?: number;
+  vocalMelodyMode?: VocalMelodyMode;
   genre: string;
   category: PluginCategory;
   soundType: SoundType;

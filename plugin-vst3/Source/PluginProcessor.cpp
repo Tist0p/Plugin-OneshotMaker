@@ -141,6 +141,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneShotForgeAudioProcessor::
                             "Synth Acid 303", "Synth Brass", "Pluck", "Vocal (FR)" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         "vocalGender", "Genre de voix", juce::StringArray { "Femme", "Homme" }, 0));
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        "vocalFormantShift", "Formant Voix", juce::NormalisableRange<float>(-1.0f, 1.0f, 0.05f), 0.0f));
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        "vocalMelodyMode", "Prosodie Voix",
+        juce::StringArray { "Parle", "Montant", "Descendant", "Arche", "Trap Chop", "Ad-lib" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
         "genreIndex", "Genre", 0, static_cast<int>(PromptConditioner::getGenres().size()) - 1, 0));
     params.push_back(std::make_unique<juce::AudioParameterInt>(
@@ -728,9 +733,13 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
         auto rawParsed = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex, soundType);
         rawParsed.vocalText = vocalTextCopy;
         rawParsed.vocalGender = currentDsp.vocalGender;
+        rawParsed.vocalFormantShift = currentDsp.vocalFormantShift;
+        rawParsed.vocalMelodyMode = currentDsp.vocalMelodyMode;
         auto parsed = mergeDspWithLocks(rawParsed, currentDsp);
         parsed.vocalText = vocalTextCopy;
         parsed.vocalGender = currentDsp.vocalGender;
+        parsed.vocalFormantShift = currentDsp.vocalFormantShift;
+        parsed.vocalMelodyMode = currentDsp.vocalMelodyMode;
         const bool tryOnnx = onnxEngine.supportsSoundType(soundType);
         auto result = onnxEngine.renderFromDspParams(prompt, genre, parsed, tryOnnx, varSeed, soundType);
 
@@ -740,12 +749,159 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
                 const juce::SpinLock::ScopedLockType lock(stateLock);
                 cachedDspParams = parsed;
                 aiBaselineDspParams = rawParsed;
+                batchTakes.clear();
             }
+            activeBatchIndex.store(-1);
+            batchRevision.fetch_add(1);
             applyDspParamsToApvtsSafe(parsed, -1, soundType);
             commitRenderedResult(result, true, true, prompt, genre, parsed, rawParsed, soundType);
             generatingFlag.store(false);
         }
     }), true);
+}
+
+void OneShotForgeAudioProcessor::requestBatchGenerate(const juce::String& prompt,
+                                                      const juce::String& genre,
+                                                      int durationMs,
+                                                      int lockedKeyIndex,
+                                                      int soundType)
+{
+    pushUndoSnapshot();
+    const KickDspParams currentDsp = readDspParamsFromApvts();
+    setCurrentPrompt(prompt);
+    activeSoundType.store(soundType);
+    const uint64_t myJobId = ++jobSequenceId;
+    generatingFlag.store(true);
+    const auto vocalTextCopy = getCurrentVocalText();
+    const int catIdx = juce::roundToInt(apvts.getRawParameterValue("category")->load());
+    static constexpr const char* kCatNames[8] = { "drums", "bass", "strings", "wind", "keys", "synth", "vocals", "vfx" };
+    const juce::String catName(kCatNames[juce::jlimit(0, 7, catIdx)]);
+
+    workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, prompt, vocalTextCopy, genre, durationMs, lockedKeyIndex, soundType, catName, currentDsp]() {
+        if (myJobId != jobSequenceId.load())
+            return;
+
+        auto rawBase = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex, soundType);
+        rawBase.vocalText = vocalTextCopy;
+        rawBase.vocalGender = currentDsp.vocalGender;
+        rawBase.vocalFormantShift = currentDsp.vocalFormantShift;
+        rawBase.vocalMelodyMode = currentDsp.vocalMelodyMode;
+        auto baseParsed = mergeDspWithLocks(rawBase, currentDsp);
+        baseParsed.vocalText = vocalTextCopy;
+        baseParsed.vocalGender = currentDsp.vocalGender;
+        baseParsed.vocalFormantShift = currentDsp.vocalFormantShift;
+        baseParsed.vocalMelodyMode = currentDsp.vocalMelodyMode;
+
+        const bool tryOnnx = onnxEngine.supportsSoundType(soundType);
+        std::vector<BatchTakeEntry> newTakes;
+        newTakes.reserve(4);
+        KickRenderResult firstResult;
+
+        for (int i = 0; i < 4; ++i)
+        {
+            if (myJobId != jobSequenceId.load())
+                return;
+            const uint64_t seed = ++generationVariationSeed;
+            KickDspParams vDsp = baseParsed;
+            const double jFactor = static_cast<double>(i - 1.5);
+            if (!isParamLocked(6))
+                vDsp.driveAmount = juce::jlimit(0.02, 0.96, vDsp.driveAmount * (1.0 + jFactor * 0.08));
+            if (!isParamLocked(8))
+                vDsp.lowpassCutoffHz = juce::jlimit(320.0, 14000.0, vDsp.lowpassCutoffHz * (1.0 + jFactor * 0.07));
+
+            auto res = onnxEngine.renderFromDspParams(prompt, genre, vDsp, tryOnnx, seed, soundType);
+            if (i == 0)
+                firstResult = res;
+
+            BatchTakeEntry take;
+            take.seed = seed;
+            take.soundType = soundType;
+            take.category = catName;
+            take.genre = genre;
+            take.prompt = prompt;
+            take.dsp = vDsp;
+            take.aiBaseline = rawBase;
+            take.rawBuffer = res.buffer;
+            take.rawOnnxMono = res.rawOnnxMono;
+            take.peakDb = res.peakDb;
+            take.rmsDb = res.rmsDb;
+            newTakes.push_back(std::move(take));
+        }
+
+        if (myJobId == jobSequenceId.load() && !newTakes.empty())
+        {
+            const juce::String newBatchId = "batch_" + juce::String(juce::Time::getCurrentTime().toMilliseconds());
+            const auto firstDsp = newTakes[0].dsp;
+            {
+                const juce::SpinLock::ScopedLockType lock(stateLock);
+                batchTakes = std::move(newTakes);
+                currentBatchId = newBatchId;
+                cachedDspParams = firstDsp;
+                aiBaselineDspParams = rawBase;
+                lastEngineStatus = "Batch x4 pret — choisissez A/B/C/D pour sauvegarder votre preference IA";
+            }
+            activeBatchIndex.store(0);
+            batchRevision.fetch_add(1);
+            applyDspParamsToApvtsSafe(firstDsp, -1, soundType);
+            commitRenderedResult(firstResult, true, true, prompt, genre, firstDsp, rawBase, soundType);
+            generatingFlag.store(false);
+        }
+    }), true);
+}
+
+int OneShotForgeAudioProcessor::getBatchTakeCount() const
+{
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    return static_cast<int>(batchTakes.size());
+}
+
+bool OneShotForgeAudioProcessor::selectBatchTake(int index)
+{
+    BatchTakeEntry chosen;
+    BatchPreferenceInput prefInput;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        if (index < 0 || static_cast<size_t>(index) >= batchTakes.size())
+            return false;
+        chosen = batchTakes[static_cast<size_t>(index)];
+        rawRenderedBuffer = chosen.rawBuffer;
+        activeRawOnnxMono = chosen.rawOnnxMono;
+        cachedDspParams = chosen.dsp;
+        aiBaselineDspParams = chosen.aiBaseline;
+        currentPrompt = chosen.prompt;
+        currentVocalText = chosen.dsp.vocalText;
+        currentGenre = chosen.genre;
+
+        prefInput.batchId = currentBatchId;
+        prefInput.soundType = chosen.soundType;
+        prefInput.category = chosen.category;
+        prefInput.prompt = chosen.prompt;
+        prefInput.vocalText = chosen.dsp.vocalText;
+        prefInput.vocalGender = chosen.dsp.vocalGender;
+        prefInput.vocalFormantShift = chosen.dsp.vocalFormantShift;
+        prefInput.vocalMelodyMode = chosen.dsp.vocalMelodyMode;
+        prefInput.genre = chosen.genre;
+        prefInput.lockedKeyIndex = chosen.dsp.lockedKeyIndex;
+        prefInput.chosenIndex = index;
+        prefInput.chosenDspParams = chosen.dsp;
+        for (const auto& t : batchTakes)
+        {
+            prefInput.candidateSeeds.push_back(t.seed);
+            prefInput.candidatePeakDb.push_back(t.peakDb);
+            prefInput.candidateRmsDb.push_back(t.rmsDb);
+        }
+    }
+
+    activeBatchIndex.store(index);
+    applyDspParamsToApvtsSafe(chosen.dsp, -1, chosen.soundType);
+    refreshPostProcessedBuffer(true);
+    const auto prefRes = FeedbackStore::recordBatchPreference(FeedbackStore::getDefaultFeedbackDirectory(), prefInput);
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        lastEngineStatus = prefRes.ok ? prefRes.message : ("Prise " + juce::String(index + 1) + " active");
+    }
+    batchRevision.fetch_add(1);
+    return true;
 }
 
 void OneShotForgeAudioProcessor::requestRenderFromCurrentDsp()
@@ -1000,18 +1156,68 @@ bool OneShotForgeAudioProcessor::loadOnnxModelFile(const juce::File& file)
     return ok;
 }
 
+juce::String OneShotForgeAudioProcessor::getFormattedExportBaseName() const
+{
+    const int catIdx = juce::roundToInt(apvts.getRawParameterValue("category")->load());
+    static constexpr const char* kCatNames[8] = { "drums", "bass", "strings", "wind", "keys", "synth", "vocals", "vfx" };
+    const juce::String catName(kCatNames[juce::jlimit(0, 7, catIdx)]);
+    const int st = activeSoundType.load();
+    const juce::String soundName = FeedbackStore::soundTypeToName(st);
+    const int keyIdx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
+    const auto& keys = PromptConditioner::getMusicalKeys();
+    const juce::String keyLabel = (keyIdx > 0 && static_cast<size_t>(keyIdx) < keys.size())
+        ? juce::String(keys[static_cast<size_t>(keyIdx)].id)
+        : juce::String("free");
+    const int bpm = juce::roundToInt(apvts.getRawParameterValue("loopBpm")->load());
+
+    juce::String tmpl, genreCopy;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        tmpl = filenameTemplate;
+        genreCopy = currentGenre;
+    }
+    return PromptConditioner::formatExportFilename(tmpl, catName, soundName, genreCopy, keyLabel, bpm, generationVariationSeed.load());
+}
+
+void OneShotForgeAudioProcessor::setFilenameTemplate(const juce::String& tmpl)
+{
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    filenameTemplate = tmpl.trim().isNotEmpty() ? tmpl.trim() : juce::String("{sound}_{genre}_{key}_{bpm}_{date}");
+}
+
+juce::String OneShotForgeAudioProcessor::getFilenameTemplate() const
+{
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    return filenameTemplate;
+}
+
+void OneShotForgeAudioProcessor::setDragExportFormatMp3(bool asMp3)
+{
+    dragExportAsMp3.store(asMp3);
+}
+
 juce::File OneShotForgeAudioProcessor::exportCurrentTempWav()
 {
     std::shared_ptr<const juce::AudioBuffer<float>> localBuf;
-    juce::String baseName;
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
         localBuf = activeBuffer;
-        baseName = cachedDspParams.suggestedFilename;
     }
     if (!localBuf)
         return {};
-    return onnxEngine.writeTempWavForDragDrop(*localBuf, baseName);
+    return onnxEngine.writeTempFileForDragDrop(*localBuf, getFormattedExportBaseName(), false);
+}
+
+juce::File OneShotForgeAudioProcessor::exportCurrentTempDragFile()
+{
+    std::shared_ptr<const juce::AudioBuffer<float>> localBuf;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        localBuf = activeBuffer;
+    }
+    if (!localBuf)
+        return {};
+    return onnxEngine.writeTempFileForDragDrop(*localBuf, getFormattedExportBaseName(), dragExportAsMp3.load());
 }
 
 bool OneShotForgeAudioProcessor::exportCurrentWavTo(const juce::File& targetFile, int bitDepth)
@@ -1110,6 +1316,8 @@ void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p, i
     setParam("punchBoostDb", static_cast<float>(p.punchBoostDb));
     setParam("tailShape", static_cast<float>(static_cast<int>(p.tailShape)));
     setParam("vocalGender", static_cast<float>(juce::jlimit(0, 1, p.vocalGender)));
+    setParam("vocalFormantShift", static_cast<float>(juce::jlimit(-1.0, 1.0, p.vocalFormantShift)));
+    setParam("vocalMelodyMode", static_cast<float>(juce::jlimit(0, 5, p.vocalMelodyMode)));
 }
 
 void OneShotForgeAudioProcessor::applyDspParamsToApvtsSafe(const KickDspParams& p, int genreIndexOverride, int soundTypeOverride)
@@ -1156,6 +1364,8 @@ KickDspParams OneShotForgeAudioProcessor::readDspParamsFromApvts() const
     p.punchBoostDb = apvts.getRawParameterValue("punchBoostDb")->load();
     p.tailShape = static_cast<TailShape>(juce::roundToInt(apvts.getRawParameterValue("tailShape")->load()));
     p.vocalGender = juce::jlimit(0, 1, juce::roundToInt(apvts.getRawParameterValue("vocalGender")->load()));
+    p.vocalFormantShift = juce::jlimit(-1.0, 1.0, static_cast<double>(apvts.getRawParameterValue("vocalFormantShift")->load()));
+    p.vocalMelodyMode = juce::jlimit(0, 5, juce::roundToInt(apvts.getRawParameterValue("vocalMelodyMode")->load()));
     return p;
 }
 
@@ -1200,6 +1410,8 @@ void OneShotForgeAudioProcessor::getStateInformation(juce::MemoryBlock& destData
     auto state = apvts.copyState();
     state.setProperty("promptText", getCurrentPrompt(), nullptr);
     state.setProperty("vocalText", getCurrentVocalText(), nullptr);
+    state.setProperty("filenameTemplate", getFilenameTemplate(), nullptr);
+    state.setProperty("dragExportAsMp3", dragExportAsMp3.load(), nullptr);
     state.setProperty("reverseEnabled", reverseEnabled.load(), nullptr);
     state.setProperty("stereoOutputEnabled", stereoOutputEnabled.load(), nullptr);
     state.setProperty("normTargetDb", static_cast<double>(normTargetDb.load()), nullptr);
@@ -1219,6 +1431,10 @@ void OneShotForgeAudioProcessor::setStateInformation(const void* data, int sizeI
                 setCurrentPrompt(savedPrompt);
             if (tree.hasProperty("vocalText"))
                 setCurrentVocalText(tree.getProperty("vocalText").toString());
+            if (tree.hasProperty("filenameTemplate"))
+                setFilenameTemplate(tree.getProperty("filenameTemplate").toString());
+            if (tree.hasProperty("dragExportAsMp3"))
+                dragExportAsMp3.store(static_cast<bool>(tree.getProperty("dragExportAsMp3")));
             if (tree.hasProperty("reverseEnabled"))
                 reverseEnabled.store(static_cast<bool>(tree.getProperty("reverseEnabled")));
             if (tree.hasProperty("stereoOutputEnabled"))

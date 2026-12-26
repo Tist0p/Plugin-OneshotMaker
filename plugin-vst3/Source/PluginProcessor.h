@@ -46,6 +46,12 @@ public:
     // Actions déclenchées depuis l'éditeur (hors thread audio)
     void requestGenerateFromPrompt(const juce::String& prompt, const juce::String& genre,
                                    int durationMs, int lockedKeyIndex, int soundType = 0);
+    void requestBatchGenerate(const juce::String& prompt, const juce::String& genre,
+                              int durationMs, int lockedKeyIndex, int soundType = 0);
+    int getBatchTakeCount() const;
+    int getActiveBatchIndex() const noexcept { return activeBatchIndex.load(); }
+    uint64_t getBatchRevision() const noexcept { return batchRevision.load(); }
+    bool selectBatchTake(int index);
     void requestRenderFromCurrentDsp();
     void resetDspToAiBaseline();
     void triggerSingleAudition();
@@ -93,6 +99,12 @@ public:
     juce::String getLoadedOnnxModelName() const { return onnxEngine.getLoadedModelName(); }
 
     juce::File exportCurrentTempWav();
+    juce::File exportCurrentTempDragFile();
+    juce::String getFormattedExportBaseName() const;
+    void setFilenameTemplate(const juce::String& tmpl);
+    juce::String getFilenameTemplate() const;
+    void setDragExportFormatMp3(bool asMp3);
+    bool isDragExportFormatMp3() const noexcept { return dragExportAsMp3.load(); }
     bool exportCurrentWavTo(const juce::File& targetFile, int bitDepth = 24);
     bool exportCurrentMp3To(const juce::File& targetFile, int bitrateKbps = 320);
 
@@ -192,6 +204,28 @@ private:
     std::atomic<int> activeSoundType { 0 };
     std::atomic<int> lastMidiNote { -1 };
     std::shared_ptr<std::atomic<bool>> aliveFlag { std::make_shared<std::atomic<bool>>(true) };
+
+    struct BatchTakeEntry
+    {
+        uint64_t seed = 0;
+        int soundType = 0;
+        juce::String category;
+        juce::String genre;
+        juce::String prompt;
+        KickDspParams dsp;
+        KickDspParams aiBaseline;
+        std::shared_ptr<const juce::AudioBuffer<float>> rawBuffer;
+        std::vector<float> rawOnnxMono;
+        float peakDb = -0.1f;
+        float rmsDb = -10.0f;
+    };
+
+    std::vector<BatchTakeEntry> batchTakes;
+    juce::String currentBatchId;
+    std::atomic<int> activeBatchIndex { -1 };
+    std::atomic<uint64_t> batchRevision { 0 };
+    juce::String filenameTemplate { "{sound}_{genre}_{key}_{bpm}_{date}" };
+    std::atomic<bool> dragExportAsMp3 { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OneShotForgeAudioProcessor)
 };

@@ -518,6 +518,7 @@ interface VoiceStyle {
   vibratoDepth: number;
   breathAmt: number;
   satBoost: number;
+  melodyMode: string;
 }
 
 function parseVoiceStyle(promptText: string, params: KickDspParams): VoiceStyle {
@@ -564,7 +565,13 @@ function parseVoiceStyle(promptText: string, params: KickDspParams): VoiceStyle 
   if (/(rapide|fast|quick|speed|rap|urgent|energi)/.test(p)) speedMul *= 1.28;
   if (whisper) breathAmt = 0.62;
   if (gritty) satBoost += 0.45;
-  const vibratoDepth = /(vibrato|opera|chante|sung|melod|express|soul|diva)/.test(p) ? 0.022 : (robot ? 0.0 : 0.006);
+  // Pitch-independent formant shifter (-1..+1 => ~0.73x..1.37x vocal tract shift without shifting f0)
+  const formantShift = Math.max(-1, Math.min(1, params.vocalFormantShift ?? 0));
+  formantScale *= Math.pow(2, formantShift * 0.45);
+
+  const melodyMode = params.vocalMelodyMode ?? "spoken";
+  const baseVib = /(vibrato|opera|chante|sung|melod|express|soul|diva)/.test(p) ? 0.022 : (robot ? 0.0 : 0.006);
+  const vibratoDepth = melodyMode === "adlib" ? Math.max(baseVib, 0.026) : baseVib;
 
   return {
     baseF0,
@@ -575,10 +582,11 @@ function parseVoiceStyle(promptText: string, params: KickDspParams): VoiceStyle 
     gritty,
     choir,
     radio,
-    autotune,
+    autotune: autotune || melodyMode === "trap_chop",
     vibratoDepth,
     breathAmt,
     satBoost,
+    melodyMode,
   };
 }
 
@@ -733,7 +741,7 @@ export function synthesizeVocalSpeech(
         updateBP(noiseFlt, sampleRate, nf, Math.max(120, nf / nq));
       }
 
-      // Natural sentence prosody contour with subtle organic jitter
+      // Natural sentence prosody contour + melodic pitch generator + subtle organic jitter
       const rawNoise = nextRand();
       const sentProgress = Math.max(0, Math.min(1, t / Math.max(0.2, naturalLenSec * timeFitScale)));
       let f0 = style.baseF0 * detune;
@@ -742,13 +750,30 @@ export function synthesizeVocalSpeech(
         const arch = Math.sin(sentProgress * Math.PI) * 0.07;
         const qLift = isQuestion && sentProgress > 0.72 ? (sentProgress - 0.72) * 0.95 : 0;
         const sylStress = seg.def.isVowel ? Math.sin(localU * Math.PI) * 0.045 : 0;
-        const vib = Math.sin(2 * Math.PI * 5.4 * t) * style.vibratoDepth;
+        const vib = Math.sin(2 * Math.PI * (style.melodyMode === "adlib" ? 6.1 : 5.4) * t) * style.vibratoDepth;
         const jitter = 1 + rawNoise * 0.0028;
-        f0 *= (declination + arch + qLift + sylStress + vib) * jitter;
+
+        let melodySemi = 0;
+        if (style.melodyMode === "rising") {
+          melodySemi = -3 + 8 * sentProgress;
+        } else if (style.melodyMode === "falling") {
+          melodySemi = 4 - 8 * sentProgress;
+        } else if (style.melodyMode === "arch") {
+          melodySemi = Math.sin(sentProgress * Math.PI) * 6.5 - 1.0;
+        } else if (style.melodyMode === "trap_chop") {
+          const steps = [0, 3, 7, 5, 10, 7, 3, 0];
+          const si = Math.min(steps.length - 1, Math.floor(sentProgress * steps.length));
+          melodySemi = steps[si];
+        } else if (style.melodyMode === "adlib") {
+          melodySemi = 2.0 * Math.sin(sentProgress * Math.PI * 2.0) + 3.0 * Math.pow(sentProgress, 1.5);
+        }
+
+        const melodyMul = Math.pow(2, melodySemi / 12);
+        f0 *= (declination + arch + qLift + sylStress + vib) * melodyMul * jitter;
       }
 
       if (style.autotune) {
-        // Snap pitch to nearest semitone
+        // Snap pitch to nearest semitone (minor pentatonic feel on trap_chop)
         const midi = 69 + 12 * Math.log2(Math.max(40, f0) / 440);
         f0 = 440 * Math.pow(2, (Math.round(midi) - 69) / 12);
       }

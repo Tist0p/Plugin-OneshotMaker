@@ -493,6 +493,114 @@ int main()
         assert(!engine.supportsSoundType(5));
     }
 
+    // 12. Test Etape 40 : Formant-Shifter vocal, Prosodie melodique, Nommage intelligent & Batch Preference JSONL
+    {
+        OnnxAudioEngine engine;
+
+        auto vocalBase = PromptConditioner::parsePromptToDsp("voix feminine claire", "Pop", 700, 0, 18);
+        vocalBase.vocalText = "the cake is a lie";
+        vocalBase.vocalGender = 0;
+        vocalBase.vocalFormantShift = 0.0;
+        vocalBase.vocalMelodyMode = 0;
+
+        auto vocalDark = vocalBase;
+        vocalDark.vocalFormantShift = -0.65;
+
+        auto vocalBright = vocalBase;
+        vocalBright.vocalFormantShift = 0.65;
+
+        const auto vBase = engine.renderFromDspParams("voix feminine claire", "Pop", vocalBase, false, 42, 18);
+        const auto vDark = engine.renderFromDspParams("voix feminine claire", "Pop", vocalDark, false, 42, 18);
+        const auto vBright = engine.renderFromDspParams("voix feminine claire", "Pop", vocalBright, false, 42, 18);
+
+        assert(vBase.buffer != nullptr && vDark.buffer != nullptr && vBright.buffer != nullptr);
+        const int vn = std::min({ vBase.buffer->getNumSamples(),
+                                  vDark.buffer->getNumSamples(),
+                                  vBright.buffer->getNumSamples() });
+        assert(vn > 2000);
+        double diffDark = 0.0;
+        double diffBright = 0.0;
+        for (int i = 0; i < vn; ++i)
+        {
+            const float b = vBase.buffer->getSample(0, i);
+            const float d = vDark.buffer->getSample(0, i);
+            const float r = vBright.buffer->getSample(0, i);
+            assert(std::isfinite(b) && std::isfinite(d) && std::isfinite(r));
+            diffDark += std::abs(b - d);
+            diffBright += std::abs(b - r);
+        }
+        assert((diffDark / std::max(1, vn)) > 0.005);
+        assert((diffBright / std::max(1, vn)) > 0.005);
+
+        // Prosodie melodique (0..5) sans NaN/Inf ni clipping
+        for (int mode = 0; mode < 6; ++mode)
+        {
+            auto vm = vocalBase;
+            vm.vocalMelodyMode = mode;
+            const auto res = engine.renderFromDspParams("voix feminine claire", "Pop", vm, false, 77, 18);
+            assert(res.buffer != nullptr);
+            float maxAbs = 0.0f;
+            for (int i = 0; i < res.buffer->getNumSamples(); ++i)
+            {
+                const float s = res.buffer->getSample(0, i);
+                assert(std::isfinite(s));
+                maxAbs = std::max(maxAbs, std::abs(s));
+            }
+            assert(maxAbs > 0.1f && maxAbs <= 0.99f);
+        }
+
+        // Nommage intelligent & assainissement contre path-traversal
+        const auto formatted = PromptConditioner::formatExportFilename(
+            "{cat}_{sound}_{genre}_{key}_{bpm}_{seed}",
+            "Drums", "kick", "Trap / Hip-Hop", "F#1", 140, 12345);
+        assert(formatted.contains("kick"));
+        assert(formatted.contains("140"));
+        assert(!formatted.contains("/"));
+        assert(!formatted.contains(".."));
+
+        const auto safeTrav = PromptConditioner::formatExportFilename(
+            "../../etc/{sound}", "Drums", "snare", "Techno", "free", 120, 9);
+        assert(!safeTrav.contains(".."));
+        assert(!safeTrav.contains("/"));
+        assert(!safeTrav.contains("\\"));
+
+        // Enregistrement Batch Preference JSONL (A/B/C/D)
+        const auto tempBatchDir = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                      .getChildFile("oneshotforge_test_batch_" + juce::String(juce::Time::getMillisecondCounter()));
+        tempBatchDir.deleteRecursively();
+
+        BatchPreferenceInput bp;
+        bp.batchId = "batch_test_1";
+        bp.soundType = 18;
+        bp.category = "vocals";
+        bp.prompt = "female clear voice";
+        bp.vocalText = "the cake is a lie";
+        bp.vocalGender = 0;
+        bp.vocalFormantShift = 0.25;
+        bp.vocalMelodyMode = 4;
+        bp.genre = "Trap / Hip-Hop";
+        bp.lockedKeyIndex = 6;
+        bp.chosenIndex = 2; // C
+        bp.candidateSeeds = { 101, 102, 103, 104 };
+        bp.candidatePeakDb = { -0.4f, -0.4f, -0.4f, -0.4f };
+        bp.candidateRmsDb = { -11.0f, -10.5f, -10.2f, -12.0f };
+        bp.chosenDspParams = vocalBase;
+
+        const auto bpRes = FeedbackStore::recordBatchPreference(tempBatchDir, bp);
+        assert(bpRes.ok);
+        assert(bpRes.jsonlFile.existsAsFile());
+        juce::StringArray bpLines;
+        bpRes.jsonlFile.readLines(bpLines);
+        bpLines.removeEmptyStrings();
+        assert(bpLines.size() == 1);
+        const auto parsedBp = juce::JSON::parse(bpLines[0]);
+        assert(static_cast<int>(parsedBp.getProperty("chosen_index", -1)) == 2);
+        assert(static_cast<int>(parsedBp.getProperty("chosen_seed", 0)) == 103);
+        const auto* rejected = parsedBp.getProperty("rejected_seeds", juce::var()).getArray();
+        assert(rejected != nullptr && rejected->size() == 3);
+        tempBatchDir.deleteRecursively();
+    }
+
     std::cout << "OneShotForge C++ EngineTests OK\n";
     return 0;
 }

@@ -2462,12 +2462,25 @@ bool OnnxAudioEngine::exportMp3ToFile(const juce::AudioBuffer<float>& buffer,
 juce::File OnnxAudioEngine::writeTempWavForDragDrop(const juce::AudioBuffer<float>& buffer,
                                                     const juce::String& baseName)
 {
+    return writeTempFileForDragDrop(buffer, baseName, false);
+}
+
+juce::File OnnxAudioEngine::writeTempFileForDragDrop(const juce::AudioBuffer<float>& buffer,
+                                                     const juce::String& baseName,
+                                                     bool asMp3)
+{
     auto tempDir = juce::File::getSpecialLocation(juce::File::tempDirectory)
                        .getChildFile("OneShotForge");
     tempDir.createDirectory();
 
     const juce::String safeName = baseName.isNotEmpty() ? baseName : "oneshot_kick";
+    if (asMp3)
+    {
+        auto mp3File = tempDir.getChildFile(safeName + ".mp3");
+        exportMp3ToFile(buffer, mp3File, 320);
+        return mp3File;
+    }
     auto wavFile = tempDir.getChildFile(safeName + ".wav");
-    exportWavToFile(buffer, wavFile);
+    exportWavToFile(buffer, wavFile, 24);
     return wavFile;
 }

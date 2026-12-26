@@ -1,0 +1,18 @@
+# OneShot Forge V4 — Dépendances dédiées TTS / Alignement forcé (VITS / Piper / Kokoro)
+# Installées dans un virtualenv isolé : model/.venv_tts/ via ./setup_v4_tts_env.sh
+
+numpy>=1.24,<2.1
+scipy>=1.10
+soundfile>=0.12
+librosa>=0.10
+tqdm>=4.66
+torch>=2.1
+torchaudio>=2.1
+onnx>=1.15
+onnxruntime>=1.17
+phonemizer>=3.2
+piper-tts>=1.2.0
+faster-whisper>=1.0.3
+# Optionnel pour alignement forcé phonème/mot haute précision :
+# montreal-forced-aligner (préférable via conda/mamba install -c conda-forge montreal-forced-aligner)
+# kokoro>=0.9.2

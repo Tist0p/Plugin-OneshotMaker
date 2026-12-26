@@ -873,6 +873,92 @@ private:
     juce::Colour accentBrightColour { 0xffb3ddff };
 };
 
+class ManualBookButton : public juce::Component
+{
+public:
+    explicit ManualBookButton(std::function<void()> onClicked)
+        : clickCallback(std::move(onClicked))
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip("Ouvrir / fermer le manuel d'utilisation");
+    }
+
+    void setOpen(bool shouldBeOpen)
+    {
+        if (open != shouldBeOpen)
+        {
+            open = shouldBeOpen;
+            repaint();
+        }
+    }
+
+    void setAccentColour(juce::Colour accent, juce::Colour bright)
+    {
+        accentColour = accent;
+        accentBrightColour = bright;
+        repaint();
+    }
+
+    bool isOpen() const noexcept { return open; }
+
+    void paint(juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds().toFloat().reduced(0.5f);
+        const juce::Colour openBg       = juce::Colour(0xff141921).interpolatedWith(accentColour, 0.20f);
+        const juce::Colour openHoverBg  = juce::Colour(0xff141921).interpolatedWith(accentColour, 0.30f);
+
+        const juce::Colour bg = open
+            ? (hovered ? openHoverBg : openBg)
+            : (hovered ? juce::Colour(0xff232a36) : juce::Colour(0xff1c212a));
+        g.setColour(juce::Colour(0x850a0c10));
+        g.fillRoundedRectangle(b.translated(0.0f, 1.5f), 2.0f);
+        g.setColour(bg);
+        g.fillRoundedRectangle(b, 2.0f);
+        g.setColour(juce::Colour(0x14dae8f5));
+        g.drawHorizontalLine(static_cast<int>(b.getY() + 1.0f), b.getX() + 2.0f, b.getRight() - 2.0f);
+        g.setColour(open ? accentColour : (hovered ? juce::Colour(0xff3a4556) : juce::Colour(0xff2b3340)));
+        g.drawRoundedRectangle(b, 2.0f, 1.0f);
+
+        const float cx = b.getCentreX();
+        const float cy = b.getCentreY() + (pressed ? 1.0f : 0.0f);
+        const juce::Colour iconCol = open ? accentBrightColour : juce::Colour(0xffdce4ee);
+        g.setColour(iconCol);
+
+        // Open book precision vector icon (matching gear button weight)
+        juce::Path leftPage, rightPage;
+        leftPage.startNewSubPath(cx, cy - 5.2f);
+        leftPage.quadraticTo(cx - 4.0f, cy - 6.8f, cx - 7.8f, cy - 5.2f);
+        leftPage.lineTo(cx - 7.8f, cy + 5.2f);
+        leftPage.quadraticTo(cx - 4.0f, cy + 3.8f, cx, cy + 5.5f);
+        rightPage.startNewSubPath(cx, cy - 5.2f);
+        rightPage.quadraticTo(cx + 4.0f, cy - 6.8f, cx + 7.8f, cy - 5.2f);
+        rightPage.lineTo(cx + 7.8f, cy + 5.2f);
+        rightPage.quadraticTo(cx + 4.0f, cy + 3.8f, cx, cy + 5.5f);
+        g.strokePath(leftPage, juce::PathStrokeType(1.35f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.strokePath(rightPage, juce::PathStrokeType(1.35f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.drawLine(cx, cy - 5.2f, cx, cy + 5.5f, 1.25f);
+    }
+
+    void mouseEnter(const juce::MouseEvent&) override { hovered = true; repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { hovered = false; pressed = false; repaint(); }
+    void mouseDown(const juce::MouseEvent&) override { pressed = true; repaint(); }
+    void mouseUp(const juce::MouseEvent& e) override
+    {
+        pressed = false;
+        repaint();
+        if (getLocalBounds().contains(e.getPosition()) && clickCallback)
+            clickCallback();
+    }
+
+private:
+    std::function<void()> clickCallback;
+    bool open = false;
+    bool hovered = false;
+    bool pressed = false;
+    juce::Colour accentColour       { 0xff5cb8ff };
+    juce::Colour accentBrightColour { 0xffb3ddff };
+};
+
 class OneShotForgeAudioProcessorEditor : public juce::AudioProcessorEditor,
                                          public juce::DragAndDropContainer,
                                          private juce::AudioProcessorValueTreeState::Listener,
@@ -906,7 +992,10 @@ private:
     void chooseAndExportMp3();
     void paintCanvas(juce::Graphics& g);
     void paintModLayer(juce::Graphics& g);
+    void paintManualLayer(juce::Graphics& g);
     void setModLayerVisible(bool visible);
+    void setManualLayerVisible(bool visible);
+    void refreshBatchButtons();
     void layoutContent();
 
     static constexpr int kBaseWidth  = 1120;
@@ -916,6 +1005,8 @@ private:
     StudioLookAndFeel studioLookAndFeel;
     ChassisRootComponent contentRoot;
     ChassisRootComponent modLayerRoot;
+    ChassisRootComponent manualLayerRoot;
+    ManualBookButton manualToggleButton;
     SettingsGearButton settingsToggleButton;
 
     // Top bar
@@ -926,6 +1017,10 @@ private:
     juce::ComboBox soundTypeBox;
     juce::Label vocalGenderLabel { {}, "VOIX" };
     juce::ComboBox vocalGenderBox;
+    juce::Label vocalFormantLabel { {}, "FORMANT" };
+    juce::Slider vocalFormantSlider;
+    juce::Label vocalMelodyLabel { {}, "PROSODIE" };
+    juce::ComboBox vocalMelodyBox;
     juce::ComboBox genreBox;
     juce::ComboBox keyLockBox;
     VerticalModeToggleButton channelModeToggle;
@@ -940,7 +1035,9 @@ private:
     juce::TextEditor promptEditor;
     juce::Label vocalTextLabel { {}, "TEXTE A PRONONCER" };
     juce::TextEditor vocalTextEditor;
-    juce::TextButton generateButton { "Generer le One-Shot" };
+    juce::TextButton generateButton { "Generer" };
+    juce::TextButton batchButton { "Batch x4" };
+    std::array<juce::TextButton, 4> batchTakeButtons;
     juce::TextButton randomPromptButton { "Random" };
     juce::TextButton loadOnnxButton { "Charger .onnx" };
     juce::Label statusLabel;
@@ -950,6 +1047,9 @@ private:
     juce::TextButton reverseButton { "Reverse" };
     juce::Label normLabel { {}, "NORM" };
     std::array<juce::TextButton, 3> normButtons;
+    juce::Label filenameLabel { {}, "NOM" };
+    juce::TextEditor filenameTemplateEditor;
+    juce::ComboBox dragFormatBox;
 
     // Transport + BPM slider directly under Loop button + Export/Drag
     juce::TextButton playButton { "" };
@@ -997,6 +1097,8 @@ private:
     juce::Rectangle<int> bankBBounds;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> vocalGenderAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> vocalFormantAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> vocalMelodyAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> genreAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> keyLockAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> durationAttachment;
@@ -1009,9 +1111,11 @@ private:
     bool updatingSoundTypeUi = false;
     bool simpleStyleMode = false;
     bool modLayerVisible = false;
+    bool manualLayerVisible = false;
     KickDspParams xyBaseParams;
     uint64_t lastSyncedHistoryRevision = 0;
     uint64_t lastSyncedUndoRevision = 0;
+    uint64_t lastSyncedBatchRevision = 0;
     uint64_t randomPromptCounter = 1;
     juce::Colour activeAccent       { 0xff5cb8ff };
     juce::Colour activeAccentBright { 0xffb3ddff };

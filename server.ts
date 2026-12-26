@@ -17,13 +17,33 @@ app.use(express.json({ limit: "2mb" }));
 const FEEDBACK_DIR = path.resolve(__dirname, "model", "data", "human_feedback");
 const FEEDBACK_AUDIO_DIR = path.resolve(FEEDBACK_DIR, "audio");
 const FEEDBACK_JSONL_PATH = path.resolve(FEEDBACK_DIR, "feedback.jsonl");
+const BATCH_PREF_JSONL_PATH = path.resolve(FEEDBACK_DIR, "batch_preferences.jsonl");
 
 const SOUND_TYPE_MAP: Record<string, number> = {
   kick: 0,
   snare: 1,
   hihat: 2,
+  synth_lead: 3,
+  vocal_en: 4,
+  bass: 5,
   openhat: 6,
   tom: 7,
+  bell: 8,
+  flute: 9,
+  harp: 10,
+  violin: 11,
+  piano: 12,
+  guitar: 13,
+  accordion: 14,
+  riser: 15,
+  trumpet: 16,
+  noise_texture: 17,
+  synth_pad: 18,
+  synth_stab: 19,
+  synth_acid: 20,
+  synth_brass: 21,
+  pluck: 22,
+  vocal_fr: 23,
 };
 
 const ai = new GoogleGenAI({
@@ -337,6 +357,110 @@ app.post("/api/feedback", async (req, res) => {
   } catch (err) {
     console.error("[/api/feedback] Error:", err instanceof Error ? err.message : "unknown");
     res.status(500).json({ error: "Impossible d'enregistrer le feedback localement." });
+  }
+});
+
+app.get("/api/batch-preference", async (_req, res) => {
+  try {
+    const content = await fs.readFile(BATCH_PREF_JSONL_PATH, "utf8").catch(() => "");
+    const lines = content
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    res.json({ count: lines.length });
+  } catch {
+    res.status(500).json({ error: "Impossible de lire les préférences batch." });
+  }
+});
+
+app.post("/api/batch-preference", async (req, res) => {
+  try {
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    const batchIdRaw = typeof body.batchId === "string" ? body.batchId : `batch_${Date.now()}`;
+    const batchId = batchIdRaw.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 64) || `batch_${Date.now()}`;
+
+    const soundTypeName = typeof body.soundType === "string" ? body.soundType.trim().toLowerCase() : "kick";
+    if (!(soundTypeName in SOUND_TYPE_MAP)) {
+      res.status(400).json({ error: "Type de son invalide." });
+      return;
+    }
+
+    const chosenIndex = Number(body.chosenIndex);
+    if (!Number.isInteger(chosenIndex) || chosenIndex < 0 || chosenIndex > 3) {
+      res.status(400).json({ error: "Index choisi invalide (0..3)." });
+      return;
+    }
+
+    const labels = ["A", "B", "C", "D"];
+    const candidatesRaw = Array.isArray(body.candidates) ? body.candidates.slice(0, 4) : [];
+    const candidates = candidatesRaw.map((c, idx) => {
+      const obj = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
+      const seed = Number.isFinite(Number(obj.seed)) ? Math.max(0, Math.floor(Number(obj.seed))) : idx + 1;
+      const peakDb = Number.isFinite(Number(obj.peakDb)) ? Number(clamp(Number(obj.peakDb), -60, 6).toFixed(2)) : -0.1;
+      const rmsDb = Number.isFinite(Number(obj.rmsDb)) ? Number(clamp(Number(obj.rmsDb), -60, 6).toFixed(2)) : -10;
+      return {
+        label: labels[idx] ?? String(idx),
+        seed,
+        peak_db: peakDb,
+        rms_db: rmsDb,
+      };
+    });
+
+    if (candidates.length < 2) {
+      res.status(400).json({ error: "Au moins 2 variantes candidates sont requises." });
+      return;
+    }
+
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 1000) : "";
+    const vocalText = typeof body.vocalText === "string" ? body.vocalText.trim().slice(0, 500) : "";
+    const vocalGender = body.vocalGender === "male" ? "male" : "female";
+    const vocalMelodyMode = typeof body.vocalMelodyMode === "string" ? body.vocalMelodyMode.slice(0, 24) : "spoken";
+    const vocalFormantShift = Number.isFinite(Number(body.vocalFormantShift))
+      ? Number(clamp(Number(body.vocalFormantShift), -1, 1).toFixed(3))
+      : 0;
+    const genre = typeof body.genre === "string" && body.genre.trim() ? body.genre.trim().slice(0, 64) : "Techno";
+    const category = typeof body.category === "string" ? body.category.trim().slice(0, 32) : "drums";
+    const lockedKeyId = typeof body.lockedKeyId === "string" ? body.lockedKeyId.slice(0, 16) : "free";
+    const chosenCandidate = candidates[chosenIndex] ?? candidates[0];
+    const rejectedSeeds = candidates
+      .filter((_, idx) => idx !== chosenIndex)
+      .map((c) => c.seed);
+
+    await fs.mkdir(FEEDBACK_DIR, { recursive: true });
+    const resolvedJsonl = path.resolve(FEEDBACK_DIR, "batch_preferences.jsonl");
+    if (!resolvedJsonl.startsWith(FEEDBACK_DIR + path.sep)) {
+      res.status(400).json({ error: "Chemin non autorisé." });
+      return;
+    }
+
+    const record = {
+      id: `${batchId}_${chosenCandidate.label}`,
+      batch_id: batchId,
+      timestamp: new Date().toISOString(),
+      source: "web_batch_abcd",
+      category,
+      sound_type: SOUND_TYPE_MAP[soundTypeName],
+      sound_type_name: soundTypeName,
+      genre,
+      locked_key_id: lockedKeyId,
+      prompt,
+      vocal_text: vocalText || undefined,
+      vocal_gender: category === "vocals" ? vocalGender : undefined,
+      vocal_formant_shift: category === "vocals" ? vocalFormantShift : undefined,
+      vocal_melody_mode: category === "vocals" ? vocalMelodyMode : undefined,
+      chosen_index: chosenIndex,
+      chosen_label: labels[chosenIndex],
+      chosen_seed: chosenCandidate.seed,
+      rejected_seeds: rejectedSeeds,
+      candidates,
+      dsp_params: sanitizeDspPayload(body.params),
+    };
+
+    await fs.appendFile(resolvedJsonl, JSON.stringify(record) + "\n", "utf8");
+    res.status(201).json({ ok: true, id: record.id, chosenLabel: record.chosen_label });
+  } catch (err) {
+    console.error("[/api/batch-preference] Error:", err instanceof Error ? err.message : "unknown");
+    res.status(500).json({ error: "Impossible d'enregistrer la préférence batch." });
   }
 });
 

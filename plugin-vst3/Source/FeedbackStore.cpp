@@ -31,6 +31,12 @@ juce::String FeedbackStore::soundTypeToName(int soundType)
         case 15: return "riser";
         case 16: return "trumpet";
         case 17: return "noise_texture";
+        case 18: return "synth_pad";
+        case 19: return "synth_stab";
+        case 20: return "synth_acid";
+        case 21: return "synth_brass";
+        case 22: return "pluck";
+        case 23: return "vocal_fr";
         default: return "kick";
     }
 }
@@ -110,6 +116,9 @@ juce::DynamicObject::Ptr FeedbackStore::dspParamsToObject(const KickDspParams& p
     obj->setProperty("lowpass_cutoff_hz", p.lowpassCutoffHz);
     obj->setProperty("punch_boost_db", p.punchBoostDb);
     obj->setProperty("tail_shape", tailShapeToName(p.tailShape));
+    obj->setProperty("vocal_gender", p.vocalGender == 1 ? "male" : "female");
+    obj->setProperty("vocal_formant_shift", p.vocalFormantShift);
+    obj->setProperty("vocal_melody_mode", p.vocalMelodyMode);
     return obj;
 }
 
@@ -195,5 +204,84 @@ FeedbackSubmissionResult FeedbackStore::submitFeedback(const juce::File& baseDir
     res.rawOnnxWavFile = rawWavFile;
     res.jsonlFile = jsonlFile;
     res.message = "Feedback " + juce::String(input.rating) + "/5 enregistre (" + wavFile.getFileName() + ")";
+    return res;
+}
+
+BatchPreferenceResult FeedbackStore::recordBatchPreference(const juce::File& baseDir,
+                                                           const BatchPreferenceInput& input)
+{
+    BatchPreferenceResult res;
+    if (input.chosenIndex < 0 || input.chosenIndex > 3)
+    {
+        res.message = "Index batch invalide (0..3 attendu)";
+        return res;
+    }
+    if (!baseDir.createDirectory())
+    {
+        res.message = "Impossible de creer le dossier feedback : " + baseDir.getFullPathName();
+        return res;
+    }
+
+    static constexpr const char* kLabels[4] = { "A", "B", "C", "D" };
+    const auto now = juce::Time::getCurrentTime();
+    const juce::String batchId = input.batchId.isNotEmpty()
+        ? sanitizeSlug(input.batchId)
+        : ("batch_" + juce::String(now.toMilliseconds()));
+    const juce::String chosenLabel(kLabels[input.chosenIndex]);
+
+    juce::Array<juce::var> candidatesArr;
+    juce::Array<juce::var> rejectedArr;
+    uint64_t chosenSeed = 0;
+
+    for (size_t i = 0; i < input.candidateSeeds.size() && i < 4; ++i)
+    {
+        const uint64_t seed = input.candidateSeeds[i];
+        auto* cObj = new juce::DynamicObject();
+        cObj->setProperty("label", juce::String(kLabels[i]));
+        cObj->setProperty("seed", static_cast<juce::int64>(seed));
+        cObj->setProperty("peak_db", i < input.candidatePeakDb.size() ? static_cast<double>(input.candidatePeakDb[i]) : -0.1);
+        cObj->setProperty("rms_db", i < input.candidateRmsDb.size() ? static_cast<double>(input.candidateRmsDb[i]) : -10.0);
+        candidatesArr.add(juce::var(cObj));
+
+        if (static_cast<int>(i) == input.chosenIndex)
+            chosenSeed = seed;
+        else
+            rejectedArr.add(static_cast<juce::int64>(seed));
+    }
+
+    juce::DynamicObject::Ptr root = new juce::DynamicObject();
+    root->setProperty("id", batchId + "_" + chosenLabel);
+    root->setProperty("batch_id", batchId);
+    root->setProperty("timestamp", now.toISO8601(true));
+    root->setProperty("source", "vst3_batch_abcd");
+    root->setProperty("category", input.category);
+    root->setProperty("sound_type", input.soundType);
+    root->setProperty("sound_type_name", soundTypeToName(input.soundType));
+    root->setProperty("genre", input.genre);
+    root->setProperty("locked_key_index", input.lockedKeyIndex);
+    root->setProperty("prompt", input.prompt);
+    if (input.vocalText.isNotEmpty())
+        root->setProperty("vocal_text", input.vocalText);
+    root->setProperty("vocal_gender", input.vocalGender == 1 ? "male" : "female");
+    root->setProperty("vocal_formant_shift", input.vocalFormantShift);
+    root->setProperty("vocal_melody_mode", input.vocalMelodyMode);
+    root->setProperty("chosen_index", input.chosenIndex);
+    root->setProperty("chosen_label", chosenLabel);
+    root->setProperty("chosen_seed", static_cast<juce::int64>(chosenSeed));
+    root->setProperty("rejected_seeds", rejectedArr);
+    root->setProperty("candidates", candidatesArr);
+    root->setProperty("dsp_params", juce::var(dspParamsToObject(input.chosenDspParams).get()));
+
+    const juce::String jsonLine = juce::JSON::toString(juce::var(root.get()), true) + "\n";
+    const juce::File jsonlFile = baseDir.getChildFile("batch_preferences.jsonl");
+    if (!jsonlFile.appendText(jsonLine, false, false, nullptr))
+    {
+        res.message = "Erreur ecriture batch_preferences.jsonl";
+        return res;
+    }
+
+    res.ok = true;
+    res.jsonlFile = jsonlFile;
+    res.message = "Prise " + chosenLabel + " memorisee (batch_preferences.jsonl)";
     return res;
 }

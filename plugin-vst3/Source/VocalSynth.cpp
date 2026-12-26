@@ -5,6 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
+#include <cstdint>
+#include <list>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -650,6 +654,338 @@ void applyStudioVocalMastering(std::vector<float>& buf,
     }
 }
 
+// --- Piper In-Memory LRU + Disk Cache ---
+constexpr size_t kMaxPiperMemCache = 24;
+constexpr int kMaxPiperDiskCacheFiles = 40;
+
+struct PiperCacheEntry
+{
+    std::string key;
+    std::vector<float> mono;
+};
+
+std::mutex gPiperCacheMutex;
+std::list<PiperCacheEntry> gPiperMemLru;
+std::unordered_map<std::string, std::list<PiperCacheEntry>::iterator> gPiperMemMap;
+
+uint64_t fnv1a64(const std::string& s)
+{
+    uint64_t h = 14695981039346656037ULL;
+    for (unsigned char c : s)
+    {
+        h ^= static_cast<uint64_t>(c);
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+juce::File getPiperCacheDir()
+{
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+        .getChildFile("OneShotForge")
+        .getChildFile("cache")
+        .getChildFile("piper");
+}
+
+std::string buildPiperCacheKey(bool isFrench,
+                               const SelectedPiperVoice& voice,
+                               const juce::String& cleanText,
+                               const juce::String& lsStr,
+                               const juce::String& nsStr,
+                               const juce::String& nwStr)
+{
+    std::string k;
+    k.reserve(256);
+    k += isFrench ? "fr|" : "en|";
+    k += voice.modelFile.getFullPathName().toStdString();
+    k += "|spk=" + std::to_string(voice.speakerId);
+    k += "|ls=" + lsStr.toStdString();
+    k += "|ns=" + nsStr.toStdString();
+    k += "|nw=" + nwStr.toStdString();
+    k += "|txt=" + cleanText.toStdString();
+    return k;
+}
+
+bool lookupPiperMemCache(const std::string& key, std::vector<float>& outMono)
+{
+    std::lock_guard<std::mutex> lock(gPiperCacheMutex);
+    auto it = gPiperMemMap.find(key);
+    if (it == gPiperMemMap.end())
+        return false;
+    gPiperMemLru.splice(gPiperMemLru.begin(), gPiperMemLru, it->second);
+    outMono = it->second->mono;
+    return !outMono.empty();
+}
+
+void storePiperMemCache(const std::string& key, const std::vector<float>& mono)
+{
+    if (mono.empty())
+        return;
+    std::lock_guard<std::mutex> lock(gPiperCacheMutex);
+    auto it = gPiperMemMap.find(key);
+    if (it != gPiperMemMap.end())
+    {
+        it->second->mono = mono;
+        gPiperMemLru.splice(gPiperMemLru.begin(), gPiperMemLru, it->second);
+        return;
+    }
+    gPiperMemLru.push_front({ key, mono });
+    gPiperMemMap[key] = gPiperMemLru.begin();
+    while (gPiperMemLru.size() > kMaxPiperMemCache)
+    {
+        const auto& backKey = gPiperMemLru.back().key;
+        gPiperMemMap.erase(backKey);
+        gPiperMemLru.pop_back();
+    }
+}
+
+bool loadWavMonoAtRate(const juce::File& wavFile, double targetSampleRate, std::vector<float>& outMono)
+{
+    if (!wavFile.existsAsFile() || wavFile.getSize() < 128)
+        return false;
+    juce::WavAudioFormat wavFormat;
+    std::unique_ptr<juce::FileInputStream> stream(wavFile.createInputStream());
+    if (stream == nullptr)
+        return false;
+    std::unique_ptr<juce::AudioFormatReader> reader(wavFormat.createReaderFor(stream.release(), true));
+    if (reader == nullptr || reader->sampleRate < 8000.0 || reader->lengthInSamples <= 0)
+        return false;
+
+    const int64_t maxSamples = static_cast<int64_t>(reader->sampleRate * 10.0);
+    const int numSamples = static_cast<int>(juce::jmin<int64_t>(reader->lengthInSamples, maxSamples));
+    const int numCh = juce::jmax(1, static_cast<int>(reader->numChannels));
+
+    juce::AudioBuffer<float> buf(numCh, numSamples);
+    if (!reader->read(&buf, 0, numSamples, 0, true, numCh > 1))
+        return false;
+
+    std::vector<float> rawMono(static_cast<size_t>(numSamples), 0.0f);
+    const float chScale = 1.0f / static_cast<float>(numCh);
+    for (int ch = 0; ch < numCh; ++ch)
+    {
+        const float* p = buf.getReadPointer(ch);
+        for (int i = 0; i < numSamples; ++i)
+            rawMono[static_cast<size_t>(i)] += p[i] * chScale;
+    }
+
+    const double srRatio = reader->sampleRate / targetSampleRate;
+    outMono = (std::abs(srRatio - 1.0) < 0.001) ? std::move(rawMono) : resampleMonoHermite(rawMono, srRatio);
+    return !outMono.empty();
+}
+
+void savePiperDiskCache(const juce::File& targetWav, const std::vector<float>& mono, double sampleRate)
+{
+    if (mono.empty())
+        return;
+    const auto dir = targetWav.getParentDirectory();
+    if (!dir.createDirectory())
+        return;
+
+    juce::AudioBuffer<float> buf(1, static_cast<int>(mono.size()));
+    buf.copyFrom(0, 0, mono.data(), static_cast<int>(mono.size()));
+
+    targetWav.deleteFile();
+    std::unique_ptr<juce::FileOutputStream> stream(targetWav.createOutputStream());
+    if (!stream || !stream->openedOk())
+        return;
+    juce::WavAudioFormat wavFormat;
+    std::unique_ptr<juce::AudioFormatWriter> writer(
+        wavFormat.createWriterFor(stream.get(), sampleRate, 1, 24, {}, 0));
+    if (!writer)
+        return;
+    stream.release();
+    writer->writeFromAudioSampleBuffer(buf, 0, buf.getNumSamples());
+
+    // Prune oldest cache entries above kMaxPiperDiskCacheFiles
+    juce::Array<juce::File> files = dir.findChildFiles(juce::File::findFiles, false, "*.wav");
+    if (files.size() > kMaxPiperDiskCacheFiles)
+    {
+        std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) {
+            return a.getLastModificationTime() < b.getLastModificationTime();
+        });
+        const int toRemove = files.size() - kMaxPiperDiskCacheFiles;
+        for (int i = 0; i < toRemove; ++i)
+            files[i].deleteFile();
+    }
+}
+
+// --- Zero-dependency radix-2 FFT pitch-preserving spectral-envelope formant shifter ---
+void radix2FFT(std::vector<std::complex<double>>& a, bool inverse)
+{
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i)
+    {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1)
+            j ^= bit;
+        j ^= bit;
+        if (i < j)
+            std::swap(a[i], a[j]);
+    }
+    constexpr double pi = 3.14159265358979323846;
+    for (size_t len = 2; len <= n; len <<= 1)
+    {
+        const double ang = (inverse ? 2.0 : -2.0) * pi / static_cast<double>(len);
+        const std::complex<double> wlen(std::cos(ang), std::sin(ang));
+        for (size_t i = 0; i < n; i += len)
+        {
+            std::complex<double> w(1.0, 0.0);
+            for (size_t j = 0; j < len / 2; ++j)
+            {
+                const auto u = a[i + j];
+                const auto v = a[i + j + len / 2] * w;
+                a[i + j] = u + v;
+                a[i + j + len / 2] = u - v;
+                w *= wlen;
+            }
+        }
+    }
+    if (inverse)
+    {
+        const double invN = 1.0 / static_cast<double>(n);
+        for (auto& x : a)
+            x *= invN;
+    }
+}
+
+void applyFormantShiftFFT(std::vector<float>& mono, double formantShift)
+{
+    if (mono.size() < 256 || std::abs(formantShift) < 0.01)
+        return;
+
+    const double ratio = std::pow(2.0, juce::jlimit(-1.0, 1.0, formantShift) * 0.45);
+    constexpr size_t fftSize = 1024;
+    constexpr size_t hop = fftSize / 4; // 75% overlap
+    constexpr size_t half = fftSize / 2;
+    constexpr double pi = 3.14159265358979323846;
+
+    std::vector<double> win(fftSize, 0.0);
+    for (size_t i = 0; i < fftSize; ++i)
+        win[i] = 0.5 * (1.0 - std::cos((2.0 * pi * static_cast<double>(i)) / static_cast<double>(fftSize - 1)));
+
+    const size_t origLen = mono.size();
+    std::vector<double> outAcc(origLen + fftSize, 0.0);
+    std::vector<double> winAcc(origLen + fftSize, 0.0);
+
+    std::vector<std::complex<double>> spec(fftSize);
+    std::vector<double> mag(half + 1, 0.0);
+    std::vector<double> logEnv(half + 1, 0.0);
+    std::vector<double> envSmooth(half + 1, 0.0);
+
+    for (size_t pos = 0; pos < origLen; pos += hop)
+    {
+        for (size_t i = 0; i < fftSize; ++i)
+        {
+            const double s = (pos + i < origLen) ? static_cast<double>(mono[pos + i]) : 0.0;
+            spec[i] = std::complex<double>(s * win[i], 0.0);
+        }
+        radix2FFT(spec, false);
+
+        for (size_t k = 0; k <= half; ++k)
+        {
+            mag[k] = std::abs(spec[k]);
+            logEnv[k] = std::log(mag[k] + 1e-6);
+        }
+
+        // Moving-average smoothing in log-magnitude domain extracts the vocal-tract spectral envelope
+        constexpr int smoothRadius = 9;
+        for (size_t k = 0; k <= half; ++k)
+        {
+            const int lo = juce::jmax(0, static_cast<int>(k) - smoothRadius);
+            const int hi = juce::jmin(static_cast<int>(half), static_cast<int>(k) + smoothRadius);
+            double sum = 0.0;
+            for (int j = lo; j <= hi; ++j)
+                sum += logEnv[static_cast<size_t>(j)];
+            envSmooth[k] = sum / static_cast<double>(hi - lo + 1);
+        }
+
+        // Warp envelope by 1/ratio while keeping harmonic peaks & phases at original pitch
+        for (size_t k = 1; k < half; ++k)
+        {
+            const double srcBin = static_cast<double>(k) / ratio;
+            const double origE = std::exp(envSmooth[k]);
+            double warpedE = origE;
+            if (srcBin >= 0.0 && srcBin < static_cast<double>(half))
+            {
+                const size_t b0 = static_cast<size_t>(srcBin);
+                const size_t b1 = juce::jmin(half, b0 + 1);
+                const double frac = srcBin - static_cast<double>(b0);
+                warpedE = std::exp(envSmooth[b0] * (1.0 - frac) + envSmooth[b1] * frac);
+            }
+            const double gain = juce::jlimit(0.18, 4.5, warpedE / juce::jmax(1e-6, origE));
+            spec[k] *= gain;
+            spec[fftSize - k] *= gain;
+        }
+
+        radix2FFT(spec, true);
+        for (size_t i = 0; i < fftSize; ++i)
+        {
+            const double w = win[i];
+            outAcc[pos + i] += spec[i].real() * w;
+            winAcc[pos + i] += w * w;
+        }
+    }
+
+    for (size_t i = 0; i < origLen; ++i)
+    {
+        const double denom = winAcc[i] > 1e-6 ? winAcc[i] : 1.0;
+        mono[i] = static_cast<float>(outAcc[i] / denom);
+    }
+}
+
+// --- 6-mode Melodic Pitch Contour / Prosody generator ---
+double evaluateMelodySemitones(int mode, double u, double tSec)
+{
+    constexpr double pi = 3.14159265358979323846;
+    switch (mode)
+    {
+        case 1: return -2.0 + 7.5 * std::pow(juce::jlimit(0.0, 1.0, u), 1.15); // Montant
+        case 2: return 5.0 - 7.5 * std::pow(juce::jlimit(0.0, 1.0, u), 0.95);  // Descendant
+        case 3: return std::sin(juce::jlimit(0.0, 1.0, u) * pi) * 5.0;         // Arche
+        case 4: // Trap Chop (stepped pentatonic vocal chop contour)
+        {
+            static constexpr double kSteps[6] = { 0.0, 3.0, 5.0, 3.0, 7.0, 0.0 };
+            const size_t idx = juce::jmin<size_t>(5, static_cast<size_t>(juce::jlimit(0.0, 0.999, u) * 6.0));
+            return kSteps[idx];
+        }
+        case 5: // Ad-lib Vibrato
+            return std::sin(juce::jlimit(0.0, 1.0, u) * pi) * 4.0 + std::sin(2.0 * pi * 5.8 * tSec) * 0.55;
+        default:
+            return 0.0;
+    }
+}
+
+std::vector<float> applyMelodicContourToMono(const std::vector<float>& src, int mode, double sampleRate)
+{
+    if (mode <= 0 || src.size() < 64)
+        return src;
+    const size_t n = src.size();
+    std::vector<float> out(n, 0.0f);
+    double readPos = 0.0;
+    const double totalSec = static_cast<double>(n) / sampleRate;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double u = static_cast<double>(i) / static_cast<double>(n);
+        const double tSec = u * totalSec;
+        const double semi = evaluateMelodySemitones(mode, u, tSec);
+        const double rate = std::pow(2.0, semi / 12.0);
+        const size_t idx = static_cast<size_t>(readPos);
+        if (idx + 1 >= n)
+            break;
+        const double f = readPos - static_cast<double>(idx);
+        const double s0 = src[idx > 0 ? idx - 1 : idx];
+        const double s1 = src[idx];
+        const double s2 = src[idx + 1];
+        const double s3 = src[idx + 2 < n ? idx + 2 : n - 1];
+        const double a = -0.5 * s0 + 1.5 * s1 - 1.5 * s2 + 0.5 * s3;
+        const double b = s0 - 2.5 * s1 + 2.0 * s2 - 0.5 * s3;
+        const double c = -0.5 * s0 + 0.5 * s2;
+        out[i] = static_cast<float>(((a * f + b) * f + c) * f + s1);
+        readPos += rate;
+    }
+    return out;
+}
+
 bool trySynthesizeWithLocalPiper(bool isFrench,
                                   const juce::String& spoken,
                                   double lengthScale,
@@ -668,6 +1004,25 @@ bool trySynthesizeWithLocalPiper(bool isFrench,
     if (cleanText.isEmpty())
         return false;
 
+    const juce::String lsStr(juce::jlimit(0.65, 1.55, lengthScale), 2);
+    const juce::String nsStr(juce::jlimit(0.20, 0.95, noiseScale), 2);
+    const juce::String nwStr(juce::jlimit(0.20, 1.05, noiseW), 2);
+
+    // 1) Instant in-memory LRU cache lookup
+    const std::string cacheKey = buildPiperCacheKey(isFrench, voice, cleanText, lsStr, nsStr, nwStr);
+    if (lookupPiperMemCache(cacheKey, outMono))
+        return true;
+
+    // 2) Persistent disk cache lookup (~/Documents/OneShotForge/cache/piper/<hash>.wav)
+    const uint64_t hash = fnv1a64(cacheKey);
+    const juce::File diskCacheFile = getPiperCacheDir().getChildFile(
+        "p_" + juce::String::toHexString(static_cast<juce::int64>(hash)) + ".wav");
+    if (loadWavMonoAtRate(diskCacheFile, targetSampleRate, outMono))
+    {
+        storePiperMemCache(cacheKey, outMono);
+        return true;
+    }
+
     const auto tempDir = juce::File::getSpecialLocation(juce::File::tempDirectory);
     const juce::String tag = juce::Uuid().toDashedString();
     const auto txtFile = tempDir.getChildFile("osf_piper_" + tag + ".txt");
@@ -682,9 +1037,6 @@ bool trySynthesizeWithLocalPiper(bool isFrench,
     if (!txtFile.replaceWithText(cleanText + "\n", false, false, "\n"))
         return false;
 
-    const juce::String lsStr(juce::jlimit(0.65, 1.55, lengthScale), 2);
-    const juce::String nsStr(juce::jlimit(0.20, 0.95, noiseScale), 2);
-    const juce::String nwStr(juce::jlimit(0.20, 1.05, noiseW), 2);
     const bool useSpeaker = voice.speakerId > 0;
     const juce::String spkStr(voice.speakerId);
     juce::ChildProcess proc;
@@ -735,39 +1087,7 @@ bool trySynthesizeWithLocalPiper(bool isFrench,
         return false;
     }
 
-    if (proc.getExitCode() != 0 || !wavFile.existsAsFile() || wavFile.getSize() < 128)
-        return false;
-
-    juce::WavAudioFormat wavFormat;
-    std::unique_ptr<juce::FileInputStream> stream(wavFile.createInputStream());
-    if (stream == nullptr)
-        return false;
-
-    std::unique_ptr<juce::AudioFormatReader> reader(wavFormat.createReaderFor(stream.release(), true));
-    if (reader == nullptr || reader->sampleRate < 8000.0 || reader->lengthInSamples <= 0)
-        return false;
-
-    const int64_t maxSamples = static_cast<int64_t>(reader->sampleRate * 10.0);
-    const int numSamples = static_cast<int>(juce::jmin<int64_t>(reader->lengthInSamples, maxSamples));
-    const int numCh = juce::jmax(1, static_cast<int>(reader->numChannels));
-
-    juce::AudioBuffer<float> buf(numCh, numSamples);
-    if (!reader->read(&buf, 0, numSamples, 0, true, numCh > 1))
-        return false;
-
-    std::vector<float> rawMono(static_cast<size_t>(numSamples), 0.0f);
-    const float chScale = 1.0f / static_cast<float>(numCh);
-    for (int ch = 0; ch < numCh; ++ch)
-    {
-        const float* p = buf.getReadPointer(ch);
-        for (int i = 0; i < numSamples; ++i)
-            rawMono[static_cast<size_t>(i)] += p[i] * chScale;
-    }
-
-    // Cubic Hermite resample from Piper native rate (e.g. 22050 Hz) to engine rate (44100 Hz)
-    const double srRatio = reader->sampleRate / targetSampleRate;
-    outMono = resampleMonoHermite(rawMono, srRatio);
-    if (outMono.empty())
+    if (proc.getExitCode() != 0 || !loadWavMonoAtRate(wavFile, targetSampleRate, outMono))
         return false;
 
     // Trim excess silence cleanly while keeping natural attack/tail breathing room
@@ -787,6 +1107,12 @@ bool trySynthesizeWithLocalPiper(bool isFrench,
     const size_t trimEnd = juce::jmin(outMono.size(), last + 1 + postPad);
     outMono.assign(outMono.begin() + static_cast<std::ptrdiff_t>(trimStart),
                    outMono.begin() + static_cast<std::ptrdiff_t>(trimEnd));
+
+    if (!outMono.empty())
+    {
+        storePiperMemCache(cacheKey, outMono);
+        savePiperDiskCache(diskCacheFile, outMono, targetSampleRate);
+    }
     return !outMono.empty();
 }
 } // namespace
@@ -847,6 +1173,11 @@ void synthesizePhysicalVocal(bool isFrench,
         formantScale = selectedFemale ? 1.09 : 0.89;
     }
 
+    // Dedicated pitch-independent formant shifter (vocals only)
+    const double userFormantShift = juce::jlimit(-1.0, 1.0, params.vocalFormantShift);
+    formantScale *= std::pow(2.0, userFormantShift * 0.45);
+    const int melodyMode = juce::jlimit(0, 5, params.vocalMelodyMode);
+
     if (params.lockedKeyIndex > 0 && params.endFreqHz > 25.0)
     {
         double target = params.endFreqHz;
@@ -904,6 +1235,14 @@ void synthesizePhysicalVocal(bool isFrench,
 
         if (std::abs(pitchRatio - 1.0) > 0.01)
             piperMono = resampleMonoHermite(piperMono, pitchRatio);
+
+        // Apply melodic pitch contour / prosody mode (if selected)
+        if (melodyMode > 0)
+            piperMono = applyMelodicContourToMono(piperMono, melodyMode, sampleRate);
+
+        // Apply dedicated pitch-preserving FFT formant shifter (vocals only)
+        if (std::abs(userFormantShift) > 0.01)
+            applyFormantShiftFFT(piperMono, userFormantShift);
 
         const double targetDur = juce::jlimit(0.35, 3.6, params.durationMs / 1000.0);
         const size_t targetN = static_cast<size_t>(targetDur * sampleRate);
@@ -1150,9 +1489,10 @@ void synthesizePhysicalVocal(bool isFrench,
                 const double stress = d.isVowel ? std::sin(localU * pi) * 0.045 : 0.0;
                 const double vib = std::sin(twoPi * 5.4 * t) * vibratoDepth;
                 const double jitter = 1.0 + wn * 0.0028;
-                f0 *= (decl + arch + qLift + stress + vib) * jitter;
+                const double melodyMul = melodyMode > 0 ? std::pow(2.0, evaluateMelodySemitones(melodyMode, sentU, t) / 12.0) : 1.0;
+                f0 *= (decl + arch + qLift + stress + vib) * jitter * melodyMul;
             }
-            if (autotune)
+            if (autotune || melodyMode == 4)
             {
                 const double midi = 69.0 + 12.0 * std::log2(juce::jmax(40.0, f0) / 440.0);
                 f0 = 440.0 * std::pow(2.0, (std::round(midi) - 69.0) / 12.0);
