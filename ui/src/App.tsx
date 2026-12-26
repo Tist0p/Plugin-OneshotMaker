@@ -1736,14 +1736,14 @@ export default function App() {
                       id="vocal-gender-select"
                       value={vocalGender}
                       onChange={(e) => handleVocalGenderChange(e.target.value as VocalGender)}
-                      title="V3 entraîne en priorité la voix féminine anglaise. Les 3 autres combinaisons restent utilisables et seront affinées en V4."
+                      title="Sélection du timbre vocal (Femme / Homme) actif sur les 4 combinaisons EN/FR via Kokoro-82M."
                       className="hw-input text-xs font-medium px-2.5 py-1.5 cursor-pointer"
                     >
                       <option value="female" className="bg-[#0E1116]">
-                        {soundType === "vocal_fr" ? "Femme (V4)" : "Femme (V3)"}
+                        Femme
                       </option>
                       <option value="male" className="bg-[#0E1116]">
-                        Homme (V4)
+                        Homme
                       </option>
                     </select>
                   </div>

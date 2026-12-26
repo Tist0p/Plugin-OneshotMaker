@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Synthèse vocale studio 100 % locale et hors-ligne via Kokoro-82M (kokoro-onnx).
 
-Supporte le mélange vectoriel de styles (style blending) pour créer des timbres
-féminins anglais ultra-naturels, intimes ou expressifs sans API cloud.
+Couvre les 4 catégories vocales :
+  - EN Female : mélanges vectoriels (style blending) sur 8 voix studio US/UK
+  - EN Male   : mélanges vectoriels (style blending) sur les voix masculines US/UK
+  - FR Female : ff_siwis natif (découverte auto de nouvelles voix ff_* si présentes)
+  - FR Male   : voix native fm_* si présente, sinon conversion vocale masculine
+                propre à partir de ff_siwis (prononciation française authentique
+                + abaissement pitch/formants/chaleur thoracique)
 """
 
 from __future__ import annotations
@@ -14,10 +19,10 @@ from pathlib import Path
 from typing import Any
 
 
-# Recettes de mélange de styles (somme des poids = 1.0)
 EN_FEMALE_BLENDS: dict[str, list[tuple[str, float]]] = {
     "whisper":   [("af_nicole", 0.72), ("af_bella", 0.28)],
     "warm":      [("af_sarah", 0.58), ("af_heart", 0.42)],
+    "deep":      [("af_sarah", 0.55), ("af_nicole", 0.45)],
     "bright":    [("af_sky", 0.56), ("af_nova", 0.44)],
     "energetic": [("af_sky", 0.52), ("af_aoede", 0.48)],
     "british":   [("bf_emma", 0.68), ("af_heart", 0.32)],
@@ -34,16 +39,25 @@ EN_FEMALE_ROTATION: list[list[tuple[str, float]]] = [
     [("af_aoede", 0.52), ("af_sarah", 0.48)],
 ]
 
+EN_MALE_BLENDS: dict[str, list[tuple[str, float]]] = {
+    "whisper":   [("am_onyx", 0.58), ("bm_george", 0.42)],
+    "warm":      [("am_michael", 0.60), ("bm_george", 0.40)],
+    "deep":      [("am_onyx", 0.62), ("am_fenrir", 0.38)],
+    "bright":    [("am_puck", 0.56), ("am_liam", 0.44)],
+    "energetic": [("am_fenrir", 0.55), ("am_puck", 0.45)],
+    "british":   [("bm_george", 0.64), ("bm_daniel", 0.36)],
+    "cinematic": [("bm_george", 0.54), ("am_onyx", 0.46)],
+    "default":   [("am_michael", 0.62), ("am_adam", 0.38)],
+}
+
 EN_MALE_ROTATION: list[list[tuple[str, float]]] = [
     [("am_michael", 0.65), ("am_adam", 0.35)],
     [("am_adam", 0.60), ("bm_george", 0.40)],
     [("bm_george", 0.64), ("am_michael", 0.36)],
     [("bm_lewis", 0.58), ("am_adam", 0.42)],
+    [("am_onyx", 0.56), ("am_liam", 0.44)],
+    [("am_fenrir", 0.54), ("bm_daniel", 0.46)],
 ]
-
-FR_FEMALE_RECIPES: dict[str, list[tuple[str, float]]] = {
-    "default": [("ff_siwis", 1.0)],
-}
 
 
 def resolve_available_voices(kokoro: Any) -> set[str]:
@@ -57,34 +71,57 @@ def resolve_available_voices(kokoro: Any) -> set[str]:
     return set()
 
 
-def pick_blend_recipe(lang: str, gender: str, style: str, seed: int) -> tuple[list[tuple[str, float]], str]:
-    is_fr = lang.startswith("fr")
+def pick_blend_recipe(
+    lang: str,
+    gender: str,
+    style: str,
+    seed: int,
+    available: set[str] | None = None,
+) -> tuple[list[tuple[str, float]], str, bool]:
+    """Retourne (recipe, effective_lang, needs_fr_male_conversion)."""
+    is_fr = lang.lower().startswith("fr")
     is_male = gender.lower() == "male"
     st = style.lower().strip()
+    avail = available or set()
 
     if is_fr:
-        return FR_FEMALE_RECIPES["default"], "fr-fr"
+        if is_male:
+            native_fm = sorted(v for v in avail if v.startswith("fm_"))
+            if native_fm:
+                v0 = native_fm[abs(int(seed)) % len(native_fm)]
+                return [(v0, 1.0)], "fr-fr", False
+            # Pas de voix fm_* native dans kokoro v1.0 : synthèse FR authentique via ff_siwis + conversion masculine studio
+            return [("ff_siwis", 1.0)], "fr-fr", True
+        native_ff = sorted(v for v in avail if v.startswith("ff_"))
+        if len(native_ff) > 1:
+            v0 = native_ff[abs(int(seed)) % len(native_ff)]
+            v1 = native_ff[(abs(int(seed)) + 1) % len(native_ff)]
+            return [(v0, 0.70), (v1, 0.30)], "fr-fr", False
+        return [("ff_siwis", 1.0)], "fr-fr", False
 
     if is_male:
-        if st in {"british", "cinematic"}:
-            return [("bm_george", 0.68), ("bm_lewis", 0.32)], "en-gb"
-        idx = abs(int(seed)) % len(EN_MALE_ROTATION)
-        recipe = EN_MALE_ROTATION[idx]
-        use_lang = "en-gb" if recipe[0][0].startswith("b") else "en-us"
-        return recipe, use_lang
+        if st in EN_MALE_BLENDS and st != "default":
+            recipe = EN_MALE_BLENDS[st]
+        else:
+            recipe = EN_MALE_ROTATION[abs(int(seed)) % len(EN_MALE_ROTATION)]
+        use_lang = "en-gb" if (st in {"british", "cinematic"} or lang.lower() == "en-gb" or recipe[0][0].startswith("bm_")) else "en-us"
+        return recipe, use_lang, False
 
-    # EN Female (V3 flagship studio quality)
+    # EN Female
     if st in EN_FEMALE_BLENDS and st != "default":
         recipe = EN_FEMALE_BLENDS[st]
     else:
-        idx = abs(int(seed)) % len(EN_FEMALE_ROTATION)
-        recipe = EN_FEMALE_ROTATION[idx]
-
-    use_lang = "en-gb" if (st in {"british", "cinematic"} or lang == "en-gb" or recipe[0][0].startswith("bf_")) else "en-us"
-    return recipe, use_lang
+        recipe = EN_FEMALE_ROTATION[abs(int(seed)) % len(EN_FEMALE_ROTATION)]
+    use_lang = "en-gb" if (st in {"british", "cinematic"} or lang.lower() == "en-gb" or recipe[0][0].startswith("bf_")) else "en-us"
+    return recipe, use_lang, False
 
 
-def build_voice_embedding(kokoro: Any, recipe: list[tuple[str, float]], available: set[str], np: Any) -> Any:
+def build_voice_embedding(
+    kokoro: Any,
+    recipe: list[tuple[str, float]],
+    available: set[str],
+    np: Any,
+) -> tuple[Any, str]:
     weighted_sum = None
     total_w = 0.0
     used_names: list[str] = []
@@ -107,8 +144,7 @@ def build_voice_embedding(kokoro: Any, recipe: list[tuple[str, float]], availabl
     if weighted_sum is not None and total_w > 0.0:
         return weighted_sum / total_w, "+".join(used_names)
 
-    # Fallback: first valid voice from bundle
-    fallback_candidates = ["af_heart", "af_bella", "af_sarah", "ff_siwis", "am_michael"]
+    fallback_candidates = ["af_heart", "af_bella", "af_sarah", "ff_siwis", "am_michael", "am_adam"]
     if available:
         for cand in fallback_candidates:
             if cand in available:
@@ -133,13 +169,65 @@ def resample_audio(samples: Any, src_sr: int, dst_sr: int, np: Any) -> Any:
         return np.interp(x_new, x_old, samples).astype(np.float32)
 
 
+def convert_french_female_to_male(samples: Any, sr: int, style: str, seed: int, np: Any) -> Any:
+    """Conversion masculine naturelle pour FR (prononciation ff_siwis conservée + pitch/tract/chaleur)."""
+    y = np.asarray(samples, dtype=np.float32).reshape(-1)
+    if y.size < 64:
+        return y
+
+    # Semitones down slightly varied per seed/style for distinct male personas
+    base_semitones = -5.2
+    if style == "deep":
+        base_semitones = -6.6
+    elif style == "bright":
+        base_semitones = -4.3
+    elif style == "cinematic":
+        base_semitones = -5.8
+    jitter_st = ((abs(int(seed)) % 5) - 2) * 0.25
+    pitch_ratio = 2.0 ** ((base_semitones + jitter_st) / 12.0)  # ~0.70 - 0.78
+
+    # Smooth resample lowers both f0 and formants coherently (natural male chest tract)
+    n_out = max(64, int(round(y.size / pitch_ratio)))
+    x_old = np.linspace(0.0, 1.0, num=y.size, endpoint=False)
+    x_new = np.linspace(0.0, 1.0, num=n_out, endpoint=False)
+    y_m = np.interp(x_new, x_old, y).astype(np.float32)
+
+    # Subtle male chest warmth (~150 Hz boost) + gentle smoothing of high sibilance
+    spec = np.fft.rfft(y_m)
+    freqs = np.fft.rfftfreq(y_m.size, d=1.0 / float(sr))
+    chest = 1.0 + 0.34 * np.exp(-((freqs - 155.0) / 95.0) ** 2)
+    presence = 1.0 + 0.14 * np.exp(-((freqs - 2600.0) / 1100.0) ** 2)
+    tilt = np.where(freqs > 6500.0, 0.88, 1.0)
+    y_m = np.fft.irfft(spec * chest * presence * tilt, n=y_m.size).astype(np.float32)
+    return y_m
+
+
+def apply_style_micro_shaping(samples: Any, sr: int, is_fr: bool, style: str, np: Any) -> Any:
+    """Raffinement spectral léger selon le style (utile surtout pour ff_siwis FR monovoix)."""
+    if not is_fr or style in {"default", ""}:
+        return samples
+    y = np.asarray(samples, dtype=np.float32).reshape(-1)
+    if y.size < 64:
+        return y
+    spec = np.fft.rfft(y)
+    freqs = np.fft.rfftfreq(y.size, d=1.0 / float(sr))
+    eq = np.ones_like(freqs, dtype=np.float32)
+    if style == "warm" or style == "deep":
+        eq *= (1.0 + 0.22 * np.exp(-((freqs - 240.0) / 160.0) ** 2)).astype(np.float32)
+        eq *= np.where(freqs > 5500.0, 0.86, 1.0).astype(np.float32)
+    elif style in {"bright", "energetic"}:
+        eq *= (1.0 + 0.20 * np.exp(-((freqs - 3800.0) / 1600.0) ** 2)).astype(np.float32)
+    elif style == "whisper":
+        eq *= (1.0 + 0.18 * np.exp(-((freqs - 2800.0) / 1500.0) ** 2)).astype(np.float32)
+        eq *= np.where(freqs < 160.0, 0.72, 1.0).astype(np.float32)
+    return np.fft.irfft(spec * eq, n=y.size).astype(np.float32)
+
+
 def polish_waveform(samples: Any, sr: int, np: Any) -> Any:
     y = np.asarray(samples, dtype=np.float32).reshape(-1)
     if y.size == 0:
         return y
-    # DC offset removal
     y = y - float(np.mean(y))
-    # Trim excess outer silence while keeping subtle natural breath room
     thr = 0.0035
     idx = np.flatnonzero(np.abs(y) > thr)
     if idx.size > 0:
@@ -154,9 +242,41 @@ def polish_waveform(samples: Any, sr: int, np: Any) -> Any:
     return y.astype(np.float32, copy=False)
 
 
+def synthesize_kokoro_array(
+    kokoro: Any,
+    available: set[str],
+    text: str,
+    lang: str,
+    gender: str,
+    style: str,
+    seed: int,
+    speed: float,
+    target_sr: int,
+    np: Any,
+) -> tuple[Any, str, str]:
+    recipe, effective_lang, convert_fr_male = pick_blend_recipe(lang, gender, style, seed, available)
+    voice_emb, blend_label = build_voice_embedding(kokoro, recipe, available, np)
+    eff_speed = max(0.65, min(1.45, float(speed)))
+    if style.lower() == "whisper":
+        eff_speed = max(0.72, eff_speed * 0.94)
+    if convert_fr_male:
+        eff_speed = min(1.38, eff_speed * 1.12)  # Compense l'étirement dû au pitch-drop -5 st
+        blend_label += "->fr_male"
+
+    samples, sr = kokoro.create(text=text, voice=voice_emb, speed=eff_speed, lang=effective_lang)
+    out = np.asarray(samples, dtype=np.float32)
+    if convert_fr_male:
+        out = convert_french_female_to_male(out, int(sr), style.lower(), seed, np)
+    else:
+        out = apply_style_micro_shaping(out, int(sr), effective_lang.startswith("fr"), style.lower(), np)
+    out = resample_audio(out, int(sr), int(target_sr), np)
+    out = polish_waveform(out, int(target_sr), np)
+    return out, effective_lang, blend_label
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Synthèse vocale locale haute qualité via Kokoro-82M ONNX avec mélange de styles."
+        description="Synthèse vocale locale haute qualité via Kokoro-82M ONNX (EN/FR, Femme/Homme, Style Blending)."
     )
     parser.add_argument("--model", type=Path, required=True, help="Chemin vers kokoro-v1.0.onnx ou kokoro-v1.0.int8.onnx")
     parser.add_argument("--voices", type=Path, required=True, help="Chemin vers voices-v1.0.bin")
@@ -165,7 +285,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=None, help="Fichier WAV de sortie.")
     parser.add_argument("--lang", type=str, default="en-us", help="Langue (en-us, en-gb, fr-fr).")
     parser.add_argument("--gender", choices=["female", "male"], default="female")
-    parser.add_argument("--style", type=str, default="default", help="Style: default, warm, bright, whisper, british, cinematic, energetic")
+    parser.add_argument("--style", type=str, default="default", help="Style: default, warm, deep, bright, whisper, british, cinematic, energetic")
     parser.add_argument("--seed", type=int, default=0, help="Graine de variation du mélange vocal.")
     parser.add_argument("--speed", type=float, default=1.0, help="Vitesse de parole (0.65 - 1.45).")
     parser.add_argument("--sample-rate", type=int, default=44100, help="Fréquence d'échantillonnage WAV de sortie.")
@@ -195,21 +315,22 @@ def main() -> None:
     if args.output is None:
         raise SystemExit("[kokoro] Fichier de sortie requis (--output).")
 
-    recipe, effective_lang = pick_blend_recipe(args.lang, args.gender, args.style, args.seed)
-    voice_emb, blend_label = build_voice_embedding(kokoro, recipe, available, np)
-    speed = max(0.65, min(1.45, float(args.speed)))
-
-    # Whisper style uses a slightly softer, more intimate delivery speed
-    if args.style.lower() == "whisper":
-        speed = max(0.72, speed * 0.94)
-
-    samples, sr = kokoro.create(text=text, voice=voice_emb, speed=speed, lang=effective_lang)
-    out = resample_audio(np.asarray(samples, dtype=np.float32), int(sr), int(args.sample_rate), np)
-    out = polish_waveform(out, int(args.sample_rate), np)
+    out, effective_lang, blend_label = synthesize_kokoro_array(
+        kokoro=kokoro,
+        available=available,
+        text=text,
+        lang=args.lang,
+        gender=args.gender,
+        style=args.style,
+        seed=args.seed,
+        speed=args.speed,
+        target_sr=args.sample_rate,
+        np=np,
+    )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(args.output), out, int(args.sample_rate), subtype="PCM_16")
-    print(f"[kokoro] OK ({effective_lang}, {blend_label}, {len(out)} samples @ {args.sample_rate} Hz)", file=sys.stderr)
+    print(f"[kokoro] OK ({effective_lang}, {args.gender}, {blend_label}, {len(out)} samples @ {args.sample_rate} Hz)", file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -1425,10 +1425,12 @@ void synthesizePhysicalVocal(bool isFrench,
     const double piperNoiseScale = robot ? 0.34 : (expressive ? 0.78 : (whisper ? 0.70 : 0.64));
     const double piperNoiseW = robot ? 0.42 : (expressive ? 0.90 : 0.78);
 
-    // Resolve prompt-driven style cue for Kokoro-82M voice blending
+    // Resolve prompt-driven style cue for Kokoro-82M voice blending (all 4 voice categories)
     juce::String kokoroStyle = "default";
     if (whisper)
         kokoroStyle = "whisper";
+    else if (hasCue({ "deep", "grave", "baryton", "baritone", "demon", "monstre", "monster", "sub" }))
+        kokoroStyle = "deep";
     else if (hasCue({ "british", "uk", "london", "bbc", "royal", "posh" }))
         kokoroStyle = "british";
     else if (hasCue({ "cinemat", "epic", "dramat", "majest", "dark", "sombre", "myst" }))

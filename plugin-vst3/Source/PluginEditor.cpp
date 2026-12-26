@@ -340,9 +340,9 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     vocalGenderLabel.setVisible(false);
     contentRoot.addChildComponent(vocalGenderLabel);
 
-    vocalGenderBox.addItem("Femme (V3)", 1);
-    vocalGenderBox.addItem("Homme (V4)", 2);
-    vocalGenderBox.setTooltip("V3 entraine en priorite la voix feminine anglaise. Les 3 autres combinaisons restent utilisables (V4).");
+    vocalGenderBox.addItem("Femme", 1);
+    vocalGenderBox.addItem("Homme", 2);
+    vocalGenderBox.setTooltip("Selection du timbre vocal (Femme / Homme) unifie sur les 4 categories EN/FR via Kokoro-82M.");
     vocalGenderBox.setVisible(false);
     contentRoot.addChildComponent(vocalGenderBox);
     vocalGenderAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
@@ -1053,8 +1053,8 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
     vocalTextEditor.setVisible(isVocalCat);
     if (isVocalCat)
     {
-        vocalGenderBox.changeItemText(1, targetSound == 23 ? "Femme (V4)" : "Femme (V3)");
-        vocalGenderBox.changeItemText(2, "Homme (V4)");
+        vocalGenderBox.changeItemText(1, "Femme");
+        vocalGenderBox.changeItemText(2, "Homme");
         promptEditor.setTextToShowWhenEmpty(
             targetSound == 23
                 ? juce::String::fromUTF8("Voix grave, robotique, femme douce...")
