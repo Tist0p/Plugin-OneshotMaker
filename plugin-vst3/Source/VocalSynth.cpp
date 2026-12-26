@@ -35,8 +35,8 @@ struct PhonemeDef
 const PhonemeDef& lookupPhoneme(const std::string& key)
 {
     static const std::unordered_map<std::string, PhonemeDef> kTable = {
-        { "_",   { 500, 1500, 2500, 120, 150, 200, -1, -1, -1, false, false, false, true,  0.00, 3200, 1.4, false,  75, 0.00 } },
-        { "__",  { 500, 1500, 2500, 120, 150, 200, -1, -1, -1, false, false, false, true,  0.00, 3200, 1.4, false, 190, 0.00 } },
+        { "_",   { 500, 1500, 2500, 120, 150, 200, -1, -1, -1, false, false, false, true,  0.00, 3200, 1.4, false,  20, 0.00 } },
+        { "__",  { 500, 1500, 2500, 120, 150, 200, -1, -1, -1, false, false, false, true,  0.00, 3200, 1.4, false, 115, 0.00 } },
         { "i",   { 280, 2280, 3000,  60,  95, 140, -1, -1, -1, true,  true,  false, false, 0.00, 3200, 1.4, false,  92, 0.92 } },
         { "I",   { 390, 1990, 2550,  65, 100, 145, -1, -1, -1, true,  true,  false, false, 0.00, 3200, 1.4, false,  78, 0.90 } },
         { "e",   { 390, 2140, 2680,  60,  95, 140, -1, -1, -1, true,  true,  false, false, 0.00, 3200, 1.4, false,  92, 0.96 } },
@@ -1196,7 +1196,7 @@ void synthesizePhysicalVocal(bool isFrench,
 
     if (hasCue({ "lent", "slow", "cinemat", "epic", "dramat", "majest" })) speedMul *= 0.78;
     if (hasCue({ "rapide", "fast", "quick", "speed", "rap", "urgent", "energi" })) speedMul *= 1.28;
-    if (whisper) breathAmt = 0.62;
+    if (whisper) breathAmt = 0.34;
     if (gritty) satBoost += 0.45;
     const double vibratoDepth = hasCue({ "vibrato", "opera", "chante", "sung", "melod", "express", "soul", "diva" })
         ? 0.022 : (robot ? 0.0 : 0.006);
@@ -1212,8 +1212,8 @@ void synthesizePhysicalVocal(bool isFrench,
     const bool expressive = hasCue({ "express", "dramat", "epic", "energi", "soul", "opera", "chant", "emo" });
 
     const auto selectedVoice = selectBestPiperVoice(isFrench, wantMale, wantFemale, variationSeed);
-    const double piperLengthScale = juce::jlimit(0.68, 1.45, 1.0 / speed);
-    const double piperNoiseScale = robot ? 0.34 : (expressive ? 0.78 : (whisper ? 0.85 : 0.64));
+    const double piperLengthScale = juce::jlimit(0.66, 1.38, 0.92 / speed);
+    const double piperNoiseScale = robot ? 0.34 : (expressive ? 0.78 : (whisper ? 0.70 : 0.64));
     const double piperNoiseW = robot ? 0.42 : (expressive ? 0.90 : 0.78);
 
     std::vector<float> piperMono;
@@ -1239,6 +1239,60 @@ void synthesizePhysicalVocal(bool isFrench,
         // Apply melodic pitch contour / prosody mode (if selected)
         if (melodyMode > 0)
             piperMono = applyMelodicContourToMono(piperMono, melodyMode, sampleRate);
+
+        // Compact overly long internal silence pauses between words for tighter legato flow
+        if (piperMono.size() > static_cast<size_t>(sampleRate * 0.25))
+        {
+            const size_t maxGap = static_cast<size_t>(sampleRate * 0.042);
+            const size_t keepEdge = static_cast<size_t>(sampleRate * 0.018);
+            const size_t xfade = static_cast<size_t>(sampleRate * 0.010);
+            constexpr float silThr = 0.014f;
+            std::vector<float> tightened;
+            tightened.reserve(piperMono.size());
+            size_t idx = 0;
+            while (idx < piperMono.size())
+            {
+                if (std::abs(piperMono[idx]) < silThr)
+                {
+                    size_t end = idx;
+                    while (end < piperMono.size() && std::abs(piperMono[end]) < silThr)
+                        ++end;
+                    const size_t runLen = end - idx;
+                    if (runLen > maxGap && idx > 0 && end < piperMono.size())
+                    {
+                        for (size_t k = 0; k < keepEdge; ++k)
+                            tightened.push_back(piperMono[idx + k]);
+                        const size_t startTail = end - keepEdge;
+                        for (size_t k = 0; k < keepEdge; ++k)
+                        {
+                            float v = piperMono[startTail + k];
+                            if (k < xfade && tightened.size() >= xfade)
+                            {
+                                const float a = static_cast<float>(k) / static_cast<float>(xfade);
+                                const size_t ti = tightened.size() - xfade + k;
+                                tightened[ti] = tightened[ti] * (1.0f - a) + v * a;
+                            }
+                            else
+                            {
+                                tightened.push_back(v);
+                            }
+                        }
+                        idx = end;
+                        continue;
+                    }
+                    for (size_t k = idx; k < end; ++k)
+                        tightened.push_back(piperMono[k]);
+                    idx = end;
+                }
+                else
+                {
+                    tightened.push_back(piperMono[idx]);
+                    ++idx;
+                }
+            }
+            if (tightened.size() >= static_cast<size_t>(sampleRate * 0.12))
+                piperMono.swap(tightened);
+        }
 
         // Apply dedicated pitch-preserving FFT formant shifter (vocals only)
         if (std::abs(userFormantShift) > 0.01)
@@ -1292,7 +1346,7 @@ void synthesizePhysicalVocal(bool isFrench,
         std::vector<double> robotLine(combDelay, 0.0);
         size_t robotPos = 0;
         BiquadBP whisperFlt;
-        whisperFlt.update(sampleRate, 2400.0, 2200.0);
+        whisperFlt.update(sampleRate, 2600.0, 1800.0);
 
         const size_t fadeInN = juce::jmax<size_t>(1, static_cast<size_t>(sampleRate * 0.008));
         const size_t fadeOutN = juce::jmax<size_t>(1, static_cast<size_t>(sampleRate * 0.04));
@@ -1306,8 +1360,10 @@ void synthesizePhysicalVocal(bool isFrench,
 
             if (whisper)
             {
-                const double wNoise = whisperFlt.tick(nextRand()) * (0.35 + envFollow * 2.8);
-                s = s * 0.34 + wNoise * 0.72;
+                // Intimate studio breathy voice: keep primary voice clear & strictly gate breath to voice envelope (no hiss floor)
+                const double breathGain = juce::jlimit(0.0, 0.42, envFollow * 1.15);
+                const double wNoise = whisperFlt.tick(nextRand()) * breathGain;
+                s = s * 0.78 + wNoise * 0.30;
             }
             if (robot)
             {
@@ -1422,7 +1478,14 @@ void synthesizePhysicalVocal(bool isFrench,
                 tF3 = (d.f3 + ((d.f3End > 0.0 ? d.f3End : d.f3) - d.f3) * gs) * fScale;
             }
 
-            constexpr double smooth = 0.0038;
+            const PhonemeDef* prevDef = (segIdx > 0) ? segs[segIdx - 1].def : nullptr;
+            const PhonemeDef* nextDef = (segIdx + 1 < segs.size()) ? segs[segIdx + 1].def : nullptr;
+            const bool prevIsBreak = !prevDef || prevDef->isPause || (prevDef->plosive && !prevDef->voiced);
+            const bool nextIsBreak = !nextDef || nextDef->isPause || (nextDef->plosive && !nextDef->voiced);
+            const double inFloor  = prevIsBreak ? 0.08 : ((d.voiced && prevDef->voiced) ? 0.80 : 0.46);
+            const double outFloor = nextIsBreak ? 0.08 : ((d.voiced && nextDef->voiced) ? 0.80 : 0.46);
+
+            constexpr double smooth = 0.0031;
             curF1 += (tF1 - curF1) * smooth;
             curF2 += (tF2 - curF2) * smooth;
             curF3 += (tF3 - curF3) * smooth;
@@ -1435,39 +1498,43 @@ void synthesizePhysicalVocal(bool isFrench,
             {
                 if (d.plosive)
                 {
-                    if (localU < 0.42)
+                    if (localU < 0.24)
                     {
-                        tAmp = d.voiced ? 0.18 : 0.0;
-                        tVoiced = d.voiced ? 0.35 : 0.0;
+                        tAmp = d.voiced ? 0.28 : 0.08;
+                        tVoiced = d.voiced ? 0.45 : 0.0;
                     }
                     else
                     {
-                        const double burstU = (localU - 0.42) / 0.58;
-                        const double burstEnv = std::exp(-burstU * 6.5);
-                        tAmp = d.amp * (0.45 + 0.9 * burstEnv);
-                        tVoiced = d.voiced ? 0.55 : 0.0;
-                        tNoise = d.noiseGain * (0.35 + 1.25 * burstEnv);
+                        const double burstU = (localU - 0.24) / 0.76;
+                        const double burstEnv = std::exp(-burstU * 6.0);
+                        tAmp = d.amp * (0.58 + 0.78 * burstEnv);
+                        tVoiced = d.voiced ? 0.65 : 0.0;
+                        tNoise = d.noiseGain * (0.28 + 1.1 * burstEnv);
                     }
                 }
                 else
                 {
-                    const double envIn = juce::jmin(1.0, localU / 0.14);
-                    const double envOut = juce::jmin(1.0, (1.0 - localU) / 0.16);
+                    const double envIn = inFloor + (1.0 - inFloor) * juce::jmin(1.0, localU / 0.16);
+                    const double envOut = outFloor + (1.0 - outFloor) * juce::jmin(1.0, (1.0 - localU) / 0.18);
                     tAmp = d.amp * juce::jmin(envIn, envOut);
-                    tVoiced = d.voiced ? (whisper ? 0.0 : 1.0) : 0.0;
-                    tNoise = d.noiseGain + (d.voiced ? breathAmt * (d.isVowel ? 0.25 : 0.12) : 0.0);
+                    // Retain soft tonal core in whisper mode so speech stays intimate and intelligible
+                    tVoiced = d.voiced ? (whisper ? 0.42 : 1.0) : 0.0;
+                    tNoise = d.noiseGain + (d.voiced ? breathAmt * (d.isVowel ? 0.20 : 0.10) : 0.0);
                     if (whisper && d.isVowel)
-                    {
-                        tNoise = juce::jmax(tNoise, 0.46);
-                        tAmp *= 0.85;
-                    }
+                        tNoise = juce::jmax(tNoise, 0.26);
                 }
             }
+            else if (d.isPause && d.durMs <= 30.0 && prevDef && nextDef && !prevDef->isPause && !nextDef->isPause)
+            {
+                // Gentle micro-liaison across short inter-word boundary instead of dead silence drop
+                tAmp = (prevDef->voiced && nextDef->voiced) ? 0.22 : 0.04;
+                tVoiced = (prevDef->voiced && nextDef->voiced) ? (whisper ? 0.25 : 0.55) : 0.0;
+            }
 
-            const double envSmooth = d.plosive ? 0.032 : 0.0085;
+            const double envSmooth = d.plosive ? 0.028 : 0.0062;
             curAmp += (tAmp - curAmp) * envSmooth;
-            curVoiced += (tVoiced - curVoiced) * 0.012;
-            curNoise += (tNoise - curNoise) * 0.018;
+            curVoiced += (tVoiced - curVoiced) * 0.010;
+            curNoise += (tNoise - curNoise) * 0.014;
 
             if ((i & 31u) == 0u)
             {
@@ -1524,7 +1591,7 @@ void synthesizePhysicalVocal(bool isFrench,
                 if (gritty) glottal = std::tanh(glottal * 2.4);
             }
 
-            const double exc = glottal * curVoiced + wn * (whisper ? 0.55 : breathAmt * 0.34 * curVoiced);
+            const double exc = glottal * curVoiced + wn * (whisper ? 0.22 * (0.35 + curVoiced) : breathAmt * 0.30 * curVoiced);
             const double voicedOut = flt1.tick(exc) * 1.08 + flt2.tick(exc) * 0.78 + flt3.tick(exc) * 0.46
                 + (d.isNasal ? chestFlt.tick(exc) * 0.38 : 0.0);
             const double consOut = noiseFlt.tick(wn) * curNoise * 0.92;

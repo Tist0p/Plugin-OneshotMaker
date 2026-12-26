@@ -27,9 +27,9 @@ interface PhonemeDef {
 }
 
 const PHONEMES: Record<string, PhonemeDef> = {
-  // Pause
-  "_":   { f1: 500, f2: 1500, f3: 2500, bw1: 120, bw2: 150, bw3: 200, voiced: false, isVowel: false, isPause: true, durMs: 75, amp: 0 },
-  "__":  { f1: 500, f2: 1500, f3: 2500, bw1: 120, bw2: 150, bw3: 200, voiced: false, isVowel: false, isPause: true, durMs: 190, amp: 0 },
+  // Pause (compact micro-bridge for connected, natural speech)
+  "_":   { f1: 500, f2: 1500, f3: 2500, bw1: 120, bw2: 150, bw3: 200, voiced: false, isVowel: false, isPause: true, durMs: 20, amp: 0 },
+  "__":  { f1: 500, f2: 1500, f3: 2500, bw1: 120, bw2: 150, bw3: 200, voiced: false, isVowel: false, isPause: true, durMs: 115, amp: 0 },
 
   // Oral vowels
   "i":   { f1: 280, f2: 2280, f3: 3000, bw1: 60, bw2: 95, bw3: 140, voiced: true, isVowel: true, durMs: 92, amp: 0.92 },
@@ -563,7 +563,7 @@ function parseVoiceStyle(promptText: string, params: KickDspParams): VoiceStyle 
 
   if (/(lent|slow|cinemat|epic|dramat|majest)/.test(p)) speedMul *= 0.78;
   if (/(rapide|fast|quick|speed|rap|urgent|energi)/.test(p)) speedMul *= 1.28;
-  if (whisper) breathAmt = 0.62;
+  if (whisper) breathAmt = 0.34;
   if (gritty) satBoost += 0.45;
   // Pitch-independent formant shifter (-1..+1 => ~0.73x..1.37x vocal tract shift without shifting f0)
   const formantShift = Math.max(-1, Math.min(1, params.vocalFormantShift ?? 0));
@@ -688,7 +688,16 @@ export function synthesizeVocalSpeech(
         targetF3 = (seg.def.f3 + ((seg.def.f3End ?? seg.def.f3) - seg.def.f3) * gs) * fScale;
       }
 
-      const smooth = 0.0038;
+      const prevDef = segIdx > 0 ? segs[segIdx - 1].def : null;
+      const nextDef = segIdx < segs.length - 1 ? segs[segIdx + 1].def : null;
+      const prevIsBreak = !prevDef || prevDef.isPause || (prevDef.plosive && !prevDef.voiced);
+      const nextIsBreak = !nextDef || nextDef.isPause || (nextDef.plosive && !nextDef.voiced);
+      const legatoPrev = !prevIsBreak && (seg.def.voiced && prevDef!.voiced ? 0.80 : 0.46);
+      const legatoNext = !nextIsBreak && (seg.def.voiced && nextDef!.voiced ? 0.80 : 0.46);
+      const inFloor = prevIsBreak ? 0.08 : (legatoPrev as number);
+      const outFloor = nextIsBreak ? 0.08 : (legatoNext as number);
+
+      const smooth = 0.0031;
       curF1 += (targetF1 - curF1) * smooth;
       curF2 += (targetF2 - curF2) * smooth;
       curF3 += (targetF3 - curF3) * smooth;
@@ -701,36 +710,40 @@ export function synthesizeVocalSpeech(
       let targetNoise = 0;
       if (inSpeech) {
         if (seg.def.plosive) {
-          // Short closure gap followed by crisp transient burst
-          if (localU < 0.42) {
-            targetAmp = seg.def.voiced ? 0.18 : 0.0;
-            targetVoiced = seg.def.voiced ? 0.35 : 0.0;
+          // Compact closure gap followed by crisp transient burst (keeps words linked)
+          if (localU < 0.24) {
+            targetAmp = seg.def.voiced ? 0.28 : 0.08;
+            targetVoiced = seg.def.voiced ? 0.45 : 0.0;
             targetNoise = 0.0;
           } else {
-            const burstU = (localU - 0.42) / 0.58;
-            const burstEnv = Math.exp(-burstU * 6.5);
-            targetAmp = seg.def.amp * (0.45 + 0.9 * burstEnv);
-            targetVoiced = seg.def.voiced ? 0.55 : 0.0;
-            targetNoise = (seg.def.noiseGain ?? 0.4) * (0.35 + 1.25 * burstEnv);
+            const burstU = (localU - 0.24) / 0.76;
+            const burstEnv = Math.exp(-burstU * 6.0);
+            targetAmp = seg.def.amp * (0.58 + 0.78 * burstEnv);
+            targetVoiced = seg.def.voiced ? 0.65 : 0.0;
+            targetNoise = (seg.def.noiseGain ?? 0.4) * (0.28 + 1.1 * burstEnv);
           }
         } else {
-          // Gentle attack/release envelope per phoneme
-          const envIn = Math.min(1, localU / 0.14);
-          const envOut = Math.min(1, (1 - localU) / 0.16);
+          // Legato coarticulation envelope: keep voiced syllables smoothly connected
+          const envIn = inFloor + (1 - inFloor) * Math.min(1, localU / 0.16);
+          const envOut = outFloor + (1 - outFloor) * Math.min(1, (1 - localU) / 0.18);
           targetAmp = seg.def.amp * Math.min(envIn, envOut);
-          targetVoiced = seg.def.voiced ? (style.whisper ? 0.0 : 1.0) : 0.0;
-          targetNoise = (seg.def.noiseGain ?? 0) + (seg.def.voiced ? style.breathAmt * (seg.def.isVowel ? 0.25 : 0.12) : 0);
+          // Retain soft tonal core even when whispering (intimate half-whisper, never pure hiss)
+          targetVoiced = seg.def.voiced ? (style.whisper ? 0.42 : 1.0) : 0.0;
+          targetNoise = (seg.def.noiseGain ?? 0) + (seg.def.voiced ? style.breathAmt * (seg.def.isVowel ? 0.20 : 0.10) : 0);
           if (style.whisper && seg.def.isVowel) {
-            targetNoise = Math.max(targetNoise, 0.46);
-            targetAmp *= 0.85;
+            targetNoise = Math.max(targetNoise, 0.26);
           }
         }
+      } else if (seg.def.isPause && seg.def.durMs <= 30 && prevDef && nextDef && !prevDef.isPause && !nextDef.isPause) {
+        // Gentle micro-liaison across short inter-word boundary instead of dead silence drop
+        targetAmp = (prevDef.voiced && nextDef.voiced) ? 0.22 : 0.04;
+        targetVoiced = (prevDef.voiced && nextDef.voiced) ? (style.whisper ? 0.25 : 0.55) : 0.0;
       }
 
-      const envSmooth = seg.def.plosive ? 0.032 : 0.0085;
+      const envSmooth = seg.def.plosive ? 0.028 : 0.0062;
       curAmp += (targetAmp - curAmp) * envSmooth;
-      curVoiced += (targetVoiced - curVoiced) * 0.012;
-      curNoise += (targetNoise - curNoise) * 0.018;
+      curVoiced += (targetVoiced - curVoiced) * 0.010;
+      curNoise += (targetNoise - curNoise) * 0.014;
 
       if (i % ctrlStep === 0) {
         updateBP(flt1, sampleRate, curF1, curBw1);
@@ -801,7 +814,7 @@ export function synthesizeVocalSpeech(
         }
       }
 
-      const excitation = glottal * curVoiced + rawNoise * (style.whisper ? 0.55 : style.breathAmt * 0.34 * curVoiced);
+      const excitation = glottal * curVoiced + rawNoise * (style.whisper ? 0.22 * (0.35 + curVoiced) : style.breathAmt * 0.30 * curVoiced);
 
       // Parallel weighted 3-formant bank for intelligibility
       const y1 = tickBP(flt1, excitation) * 1.08;
