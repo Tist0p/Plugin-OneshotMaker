@@ -3,17 +3,38 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLUGIN_DIR="${ROOT_DIR}/plugin-vst3"
-BUILD_DIR="${PLUGIN_DIR}/build-release"
+BUILD_DIR="${1:-${PLUGIN_DIR}/build-onnx}"
 DIST_ROOT="${ROOT_DIR}/dist"
 STAGE_DIR="${DIST_ROOT}/OneShotForge-linux-x64"
 VERSION="${ONESHOTFORGE_VERSION:-3.1.0}"
 JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
 ARCHIVE_PATH="${DIST_ROOT}/OneShotForge-v${VERSION}-linux-x64.tar.gz"
 
-echo "[release-linux] Packaging OneShot Forge v${VERSION} (${JOBS} threads)..."
+echo "[release-linux] Packaging OneShot Forge v${VERSION} (${JOBS} threads, build=${BUILD_DIR})..."
 
-# 1. Configure & build Release
-cmake -S "${PLUGIN_DIR}" -B "${BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release
+# Auto-detection ONNX Runtime (meme logique que compile.sh)
+if [[ -z "${ONNXRUNTIME_ROOT:-}" ]]; then
+  for candidate in \
+    "${HOME}"/onnxruntime/onnxruntime-linux-x64-* \
+    "${HOME}"/onnxruntime \
+    /opt/onnxruntime \
+    /usr/local/onnxruntime; do
+    if [[ -d "${candidate}/include" && -d "${candidate}/lib" ]]; then
+      ONNXRUNTIME_ROOT="${candidate}"
+      break
+    fi
+  done
+fi
+
+# 1. Configure (if needed) & build Release
+if [[ ! -f "${BUILD_DIR}/CMakeCache.txt" ]]; then
+  CMAKE_ARGS=(-S "${PLUGIN_DIR}" -B "${BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release)
+  if [[ -n "${ONNXRUNTIME_ROOT:-}" ]]; then
+    echo "[release-linux] ONNX Runtime detecte : ${ONNXRUNTIME_ROOT}"
+    CMAKE_ARGS+=(-DONNXRUNTIME_ROOT="${ONNXRUNTIME_ROOT}")
+  fi
+  cmake "${CMAKE_ARGS[@]}"
+fi
 cmake --build "${BUILD_DIR}" --config Release -j "${JOBS}"
 
 # 2. Run C++ DSP & regression tests

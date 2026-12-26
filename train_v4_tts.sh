@@ -20,9 +20,17 @@ MAX_UTTERANCES="${MAX_UTTERANCES:-1500}"
 echo "=== [OneShot Forge V4 TTS] Pipeline Voix Dédié (VITS / Piper + Alignement Forcé) ==="
 python3 "${ROOT_DIR}/model/scripts/prepare_v4_tts_env.py" --dataset-dir "${DATASET_DIR}"
 
+if [[ ! -d "${DATASET_DIR}/wavs" && -d "${ROOT_DIR}/model/data/downloads/LJSpeech-1.1/wavs" ]]; then
+  DATASET_DIR="${ROOT_DIR}/model/data/downloads/LJSpeech-1.1"
+fi
+
 if [[ ! -d "${DATASET_DIR}/wavs" ]]; then
   echo "[V4 TTS] LJSpeech-1.1 introuvable — téléchargement..."
-  python3 "${ROOT_DIR}/model/scripts/download_en_female_vocals.py" --skip-piper-check
+  python3 "${ROOT_DIR}/model/scripts/download_en_female_vocals.py" \
+    --source ljspeech \
+    --downloads-dir "${ROOT_DIR}/model/data/vocals_en_female" \
+    --out-dir "${ROOT_DIR}/model/data/raw_vocals/en_female" \
+    --no-download-piper
 fi
 
 echo "[V4 TTS] 1/2 Alignement forcé mot-à-mot (engine=${ALIGN_ENGINE})..."
