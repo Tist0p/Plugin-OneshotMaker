@@ -117,8 +117,29 @@ def align_with_energy(samples: list[float], sr: int, transcript: str) -> list[tu
     return result
 
 
-def align_with_whisper(model: Any, wav_path: Path) -> list[tuple[str, float, float]]:
-    segments, _ = model.transcribe(str(wav_path), language="en", word_timestamps=True, vad_filter=True)
+def _resample_to_16k_float32(samples: list[float], sr: int) -> Any:
+    import numpy as np
+
+    arr = np.asarray(samples, dtype=np.float32)
+    target_sr = 16000
+    if sr == target_sr or arr.size == 0:
+        return arr
+    try:
+        from scipy.signal import resample_poly
+
+        g = math.gcd(int(sr), target_sr)
+        return resample_poly(arr, target_sr // g, int(sr) // g).astype(np.float32, copy=False)
+    except Exception:
+        n_out = max(1, int(round(arr.size * target_sr / float(sr))))
+        x_old = np.linspace(0.0, 1.0, num=arr.size, endpoint=False)
+        x_new = np.linspace(0.0, 1.0, num=n_out, endpoint=False)
+        return np.interp(x_new, x_old, arr).astype(np.float32)
+
+
+def align_with_whisper(model: Any, samples: list[float], sr: int) -> list[tuple[str, float, float]]:
+    # Pass raw 16 kHz float32 PCM directly to bypass PyAV's av.open(..., metadata_errors="ignore") issue on av>=14
+    audio_16k = _resample_to_16k_float32(samples, sr)
+    segments, _ = model.transcribe(audio_16k, language="en", word_timestamps=True, vad_filter=True)
     out: list[tuple[str, float, float]] = []
     for seg in segments:
         for word in getattr(seg, "words", None) or []:
@@ -221,7 +242,7 @@ def main() -> None:
                 tg_path = args.textgrid_dir / f"{utt_id}.TextGrid"
                 spans = parse_textgrid_words(tg_path) if tg_path.is_file() else []
             elif engine == "whisper":
-                spans = align_with_whisper(whisper_model, wav_path)
+                spans = align_with_whisper(whisper_model, samples, sr)
             else:
                 spans = align_with_energy(samples, sr, transcript)
 
@@ -260,6 +281,12 @@ def main() -> None:
                 piper_writer.writerow([clip_id, word, word])
                 exported += 1
             processed += 1
+            if processed % 100 == 0 or processed == args.max_utterances:
+                print(
+                    f"[align_ljspeech_words] Progression : {processed}/{args.max_utterances} phrases "
+                    f"({exported} mots extraits)...",
+                    flush=True,
+                )
 
     print(f"[align_ljspeech_words] Terminé : {processed} phrases -> {exported} mots isolés")
     print(f"  Manifeste : {manifest_path}")
