@@ -873,7 +873,7 @@ private:
     juce::Colour accentBrightColour { 0xffb3ddff };
 };
 
-class ManualBookButton : public juce::Component
+class ManualBookButton : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit ManualBookButton(std::function<void()> onClicked)
