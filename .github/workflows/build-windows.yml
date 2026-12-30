@@ -21,20 +21,28 @@ on:
       - main
     paths:
       - "plugin-vst3/**"
+      - "tools/AlienFinisherUpdater.cs"
       - ".github/workflows/build-windows.yml"
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     env:
       ONNXRUNTIME_VERSION: "1.20.1"
+      PLUGIN_NAME: ${{ inputs.plugin_name || 'Alien Finisher' }}
+      TESTER_NAME: ${{ inputs.tester_name || 'Adrien' }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
       - name: Download ONNX Runtime (Windows x64)
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_onnx }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_onnx == true }}
         shell: pwsh
         run: |
           $url = "https://github.com/microsoft/onnxruntime/releases/download/v$env:ONNXRUNTIME_VERSION/onnxruntime-win-x64-$env:ONNXRUNTIME_VERSION.zip"
@@ -52,8 +60,7 @@ jobs:
       - name: Configure CMake (MSVC Release)
         shell: pwsh
         run: |
-          $pluginName = "${{ inputs.plugin_name }}"
-          if ([string]::IsNullOrWhiteSpace($pluginName)) { $pluginName = "Alien Finisher" }
+          $pluginName = $env:PLUGIN_NAME
           $cmakeArgs = @(
             "-S", "plugin-vst3",
             "-B", "plugin-vst3/build-win",
@@ -77,55 +84,60 @@ jobs:
           ctest --test-dir plugin-vst3/build-win --build-config Release --output-on-failure
 
       - name: Run pluginval (Strictness Level 5, optional)
+        continue-on-error: true
         shell: pwsh
         run: |
-          $pluginName = "${{ inputs.plugin_name }}"
-          if ([string]::IsNullOrWhiteSpace($pluginName)) { $pluginName = "Alien Finisher" }
-          $vst3Dir = "plugin-vst3\build-win\OneShotForge_artefacts\Release\VST3\$pluginName.vst3"
+          $vst3Dir = "plugin-vst3\build-win\OneShotForge_artefacts\Release\VST3\$($env:PLUGIN_NAME).vst3"
           if (-not (Test-Path $vst3Dir)) {
             Write-Warning "VST3 introuvable pour pluginval : $vst3Dir"
             exit 0
           }
-          try {
-            $pvZip = "$env:RUNNER_TEMP\pluginval.zip"
-            $pvDir = "$env:RUNNER_TEMP\pluginval"
-            Invoke-WebRequest -Uri "https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip" -OutFile $pvZip
-            Expand-Archive -Path $pvZip -DestinationPath $pvDir -Force
-            $pvExe = Get-ChildItem -Path $pvDir -Filter "pluginval.exe" -Recurse | Select-Object -First 1
-            if ($pvExe) {
-              & $pvExe.FullName --strictness-level 5 --validate-in-process --timeout-ms 60000 $vst3Dir
-              if ($LASTEXITCODE -ne 0) { throw "pluginval strictness 5 a echoue ($LASTEXITCODE)" }
+          $pvZip = "$env:RUNNER_TEMP\pluginval.zip"
+          $pvDir = "$env:RUNNER_TEMP\pluginval"
+          Invoke-WebRequest -Uri "https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip" -OutFile $pvZip
+          Expand-Archive -Path $pvZip -DestinationPath $pvDir -Force
+          $pvExe = Get-ChildItem -Path $pvDir -Filter "pluginval.exe" -Recurse | Select-Object -First 1
+          if ($pvExe) {
+            & $pvExe.FullName --strictness-level 5 --validate-in-process --timeout-ms 60000 $vst3Dir
+            if ($LASTEXITCODE -ne 0) {
+              Write-Warning "pluginval strictness 5 a echoue ($LASTEXITCODE)"
             }
-          } catch {
-            Write-Warning "Verification pluginval ignoree : $_"
           }
 
-      - name: Authenticode Sign Binaries (when signing secrets configured)
-        if: ${{ env.WIN_CERT_PFX_BASE64 != '' && env.WIN_CERT_PASSWORD != '' }}
+      - name: Authenticode Sign Binaries (optional)
         shell: pwsh
         env:
           WIN_CERT_PFX_BASE64: ${{ secrets.WIN_CERT_PFX_BASE64 }}
           WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
         run: |
-          $pluginName = "${{ inputs.plugin_name }}"
-          if ([string]::IsNullOrWhiteSpace($pluginName)) { $pluginName = "Alien Finisher" }
-          $pfxPath = "$env:RUNNER_TEMP\codesign.pfx"
-          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WIN_CERT_PFX_BASE64))
-          $artefacts = "plugin-vst3\build-win\OneShotForge_artefacts\Release"
-          $targets = @(
-            (Join-Path $artefacts "Standalone\$pluginName.exe"),
-            (Join-Path $artefacts "VST3\$pluginName.vst3\Contents\x86_64-win\$pluginName.vst3")
-          )
-          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match "x64" } | Sort-Object FullName -Descending | Select-Object -First 1
-          if ($signtool) {
-            foreach ($t in $targets) {
-              if (Test-Path $t) {
-                & $signtool.FullName sign /f $pfxPath /p $env:WIN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $t
-              }
-            }
+          if ([string]::IsNullOrWhiteSpace($env:WIN_CERT_PFX_BASE64) -or [string]::IsNullOrWhiteSpace($env:WIN_CERT_PASSWORD)) {
+            Write-Host "[INFO] Aucun certificat configure : signature Authenticode ignoree."
+            exit 0
           }
-          Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          $pluginName = $env:PLUGIN_NAME
+          $pfxPath = "$env:RUNNER_TEMP\codesign.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WIN_CERT_PFX_BASE64))
+            $artefacts = "plugin-vst3\build-win\OneShotForge_artefacts\Release"
+            $targets = @(
+              (Join-Path $artefacts "Standalone\$pluginName.exe"),
+              (Join-Path $artefacts "VST3\$pluginName.vst3\Contents\x86_64-win\$pluginName.vst3")
+            )
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match "x64" } | Sort-Object FullName -Descending | Select-Object -First 1
+            if ($signtool) {
+              foreach ($t in $targets) {
+                if (Test-Path $t) {
+                  & $signtool.FullName sign /f $pfxPath /p $env:WIN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $t
+                  if ($LASTEXITCODE -ne 0) { throw "Signature echouee pour $t" }
+                }
+              }
+            } else {
+              Write-Warning "signtool.exe introuvable : signature ignoree."
+            }
+          } finally {
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          }
 
       - name: Build Windows Updater EXE
         shell: pwsh
@@ -139,10 +151,8 @@ jobs:
       - name: Package USB-ready folder
         shell: pwsh
         run: |
-          $pluginName = "${{ inputs.plugin_name }}"
-          if ([string]::IsNullOrWhiteSpace($pluginName)) { $pluginName = "Alien Finisher" }
-          $testerName = "${{ inputs.tester_name }}"
-          if ([string]::IsNullOrWhiteSpace($testerName)) { $testerName = "Adrien" }
+          $pluginName = $env:PLUGIN_NAME
+          $testerName = $env:TESTER_NAME
           $safeTester = ($testerName.ToLower() -replace '[^a-z0-9]+', '_').Trim('_')
           if ([string]::IsNullOrWhiteSpace($safeTester)) { $safeTester = "testeur" }
 

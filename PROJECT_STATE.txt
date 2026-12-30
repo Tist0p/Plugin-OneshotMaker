@@ -1564,5 +1564,12 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       TooltipWindow dedie a l'editeur ; suppression du repli LookAndFeel_V4::drawLinearSlider.
 ================================================================================
 
-
-
+[2026-12-30 - Etape 48] Nettoyage & correction du workflow GitHub Actions Windows :
+  - .github/workflows/build-windows.yml :
+      * Correction de l'etape Authenticode Sign (retrait du if: invalide sur env: de la meme etape,
+        verification des secrets dans PowerShell + nettoyage PFX garanti en finally).
+      * Ajout de concurrency (annulation des runs obsoletes), timeout-minutes: 45, chemin
+        tools/AlienFinisherUpdater.cs dans push.paths et centralisation PLUGIN_NAME/TESTER_NAME en env.
+      * Passage de pluginval en continue-on-error: true pour ne jamais bloquer le build Windows.
+      * Validation statique OK (YAML propre, 0 tab, indentation paire, heredocs PowerShell alignes).
+================================================================================
