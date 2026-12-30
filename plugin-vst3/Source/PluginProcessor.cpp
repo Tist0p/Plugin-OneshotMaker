@@ -354,10 +354,12 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     const int channels = juce::jmin(buffer.getNumChannels(), localBuf->getNumChannels());
     const double baseStep = 44100.0 / currentSampleRate;
     const int midiNote = lastMidiNote.load();
-    const bool isPitchTracked = (st == 3 || st == 4 || st == 5 || (st >= 8 && st <= 14) || st == 16 || (st >= 18 && st <= 23));
+    const bool isPitchTracked = (st == 3 || st == 4 || st == 5 || (st >= 8 && st <= 14) || st == 16
+                              || (st >= 18 && st <= 23) || (st >= 29 && st <= 43));
+    const bool isBassPitch = (st == 5 || (st >= 29 && st <= 33));
     const int keyIdx = juce::roundToInt(apvts.getRawParameterValue("lockedKeyIndex")->load());
-    const int refNote = (st == 5) ? ((keyIdx > 0) ? (23 + keyIdx) : 36)
-                                  : ((keyIdx > 0) ? (47 + keyIdx) : 60);
+    const int refNote = isBassPitch ? ((keyIdx > 0) ? (23 + keyIdx) : 36)
+                                    : ((keyIdx > 0) ? (47 + keyIdx) : 60);
 
     for (int i = 0; i < numOutSamples; ++i)
     {
@@ -687,7 +689,7 @@ void OneShotForgeAudioProcessor::applyXyMacro(const KickDspParams& baseParams, f
     if (!isParamLocked(6))
         next.driveAmount = juce::jlimit(0.0, 1.0, baseParams.driveAmount + dx * 0.25);
     if (!isParamLocked(3))
-        next.bodyDecayMs = juce::jlimit(90, 1150, juce::roundToInt(static_cast<double>(baseParams.bodyDecayMs) * std::pow(1.9, dy)));
+        next.bodyDecayMs = juce::jlimit(90, 3200, juce::roundToInt(static_cast<double>(baseParams.bodyDecayMs) * std::pow(1.9, dy)));
     if (!isParamLocked(2))
         next.pitchDecayMs = juce::jlimit(14, 160, baseParams.pitchDecayMs + juce::roundToInt(dy * 35.0));
     if (!isParamLocked(7))
@@ -1333,14 +1335,25 @@ void OneShotForgeAudioProcessor::applyDspParamsToApvts(const KickDspParams& p, i
 
     if (soundTypeOverride >= 0)
     {
-        int catIdx = 0; // Drums
-        if (soundTypeOverride == 5)                                                       catIdx = 1; // Basse
-        else if (soundTypeOverride == 10 || soundTypeOverride == 11 || soundTypeOverride == 13) catIdx = 2; // Cordes
-        else if (soundTypeOverride == 9 || soundTypeOverride == 14 || soundTypeOverride == 16) catIdx = 3; // Vent
-        else if (soundTypeOverride == 8 || soundTypeOverride == 12 || soundTypeOverride == 22) catIdx = 4; // Claviers
-        else if (soundTypeOverride == 3 || (soundTypeOverride >= 18 && soundTypeOverride <= 21)) catIdx = 5; // Synth
-        else if (soundTypeOverride == 4 || soundTypeOverride == 23)                       catIdx = 6; // Vocals
-        else if (soundTypeOverride == 15 || soundTypeOverride == 17)                      catIdx = 7; // VFX
+        int catIdx = 0; // Drums (0, 1, 2, 6, 7, 24..28)
+        if (soundTypeOverride == 5 || (soundTypeOverride >= 29 && soundTypeOverride <= 33))
+            catIdx = 1; // Basse
+        else if (soundTypeOverride == 10 || soundTypeOverride == 11 || soundTypeOverride == 13
+              || (soundTypeOverride >= 34 && soundTypeOverride <= 36))
+            catIdx = 2; // Cordes
+        else if (soundTypeOverride == 9 || soundTypeOverride == 14 || soundTypeOverride == 16
+              || (soundTypeOverride >= 37 && soundTypeOverride <= 39))
+            catIdx = 3; // Vent
+        else if (soundTypeOverride == 8 || soundTypeOverride == 12 || soundTypeOverride == 22
+              || (soundTypeOverride >= 40 && soundTypeOverride <= 42))
+            catIdx = 4; // Claviers
+        else if (soundTypeOverride == 3 || (soundTypeOverride >= 18 && soundTypeOverride <= 21))
+            catIdx = 5; // Synth
+        else if (soundTypeOverride == 4 || soundTypeOverride == 23 || soundTypeOverride == 43)
+            catIdx = 6; // Vocals
+        else if (soundTypeOverride == 15 || soundTypeOverride == 17
+              || (soundTypeOverride >= 44 && soundTypeOverride <= 59))
+            catIdx = 7; // VFX
         setParam("category", static_cast<float>(catIdx));
         setParam("soundType", static_cast<float>(soundTypeOverride));
     }
