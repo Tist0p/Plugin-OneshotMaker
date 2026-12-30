@@ -819,7 +819,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     modLayerRoot.setInterceptsMouseClicks(true, true);
     contentRoot.addChildComponent(modLayerRoot);
 
-    // 10 machined rotary knobs (laid out in 2 banks of 5 inside overlay layer)
+    // 10 vertical hardware sliders (laid out in 2 banks of 5 inside overlay layer)
     for (size_t i = 0; i < dspControls.size(); ++i)
     {
         auto& ctrl = dspControls[i];
@@ -832,9 +832,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         ctrl.label.setJustificationType(juce::Justification::centred);
         modLayerRoot.addAndMakeVisible(ctrl.label);
 
-        ctrl.slider.setSliderStyle(juce::Slider::RotaryVerticalDrag);
-        ctrl.slider.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f,
-                                        juce::MathConstants<float>::pi * 2.75f, true);
+        ctrl.slider.setSliderStyle(juce::Slider::LinearVertical);
         ctrl.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 17);
         ctrl.slider.setTextBoxIsEditable(true);
         ctrl.slider.setVelocityBasedMode(false);
@@ -1958,7 +1956,7 @@ void OneShotForgeAudioProcessorEditor::paintManualLayer(juce::Graphics& g)
     auto body = manualLayerRoot.getLocalBounds().reduced(24, 18);
     g.setColour(activeAccent);
     g.setFont(StudioTheme::makeDisplay(11.0f));
-    g.drawText("DOCUMENTATION EMBARQUEE — 100 % HORS-LIGNE", body.removeFromTop(16), juce::Justification::centredLeft);
+    g.drawText("DOCUMENTATION EMBARQUEE - 100 % HORS-LIGNE", body.removeFromTop(16), juce::Justification::centredLeft);
     g.setColour(p.textPrimary);
     g.setFont(StudioTheme::makeDisplay(18.0f));
     g.drawText("Manuel OneShot Forge", body.removeFromTop(26), juce::Justification::centredLeft);
@@ -1984,29 +1982,26 @@ void OneShotForgeAudioProcessorEditor::paintManualLayer(juce::Graphics& g)
     const juce::Rectangle<int> c3(body.getX(), body.getY() + rowH + gap, colW, rowH);
     const juce::Rectangle<int> c4(body.getX() + colW + gap, body.getY() + rowH + gap, colW, rowH);
 
-    drawCard(c1, "1. GENERATION & BATCH A/B/C/D",
-             "Choisissez une categorie, le son (ou langue), le genre et la tonalite Sub. "
+    drawCard(c1, "1. GENERATION (60 SONS) & BATCH A/B/C/D",
+             "Choisissez une categorie, le son, le genre et la tonalite Sub. "
              "Changer d'instrument vide automatiquement le prompt.\n"
-             "Batch x4 genere 4 variantes (A/B/C/D) en un clic : cliquer une prise la joue "
-             "et sauvegarde votre preference dans ~/Documents/OneShotForge/feedback/batch_preferences.jsonl.");
-    drawCard(c2, "2. VOIX, FORMANT & PROSODIE",
-             "En mode Vocals : decrivez la voix a gauche, ecrivez la phrase a droite. "
-             "Random change uniquement la voix et pre-remplit la phrase si vide.\n"
-             "Formant (-100% a +100%) modifie le timbre sans effet chipmunk (FFT sans changer le pitch). "
-             "Prosodie ajoute un contour : Parle, Montant, Descendant, Arche, Trap Chop ou Ad-lib.\n"
-             "Un cache memoire LRU + disque evite de relancer Piper lors d'ajustements DSP.");
-    drawCard(c3, "3. RACCOURCIS CLAVIER",
-             "Espace : Ecouter le one-shot\n"
-             "G : Generer le one-shot\n"
-             "R : Prompt aleatoire\n"
-             "M : Ouvrir / fermer Modification audio\n"
-             "Ctrl+Z / Ctrl+Y : Annuler / Retablir (20 etapes)\n"
-             "Echap : Fermer le panneau ouvert (Manuel ou DSP)");
-    drawCard(c4, "4. EXPORT, DRAG-DROP & MARQUEURS CRT",
-             "Choisissez Drag WAV (24-bit) ou Drag MP3 (320 kbps) puis glissez vers FL Studio.\n"
-             "Gabarit de nom intelligent : {cat} {sound} {genre} {key} {bpm} {date} {seed}\n"
-             "L'oscilloscope affiche subtilement TR (transitoire), CORPS, PK (pic sub) et la boucle active.\n"
-             "Scripts V4 TTS locaux : ./setup_v4_tts_env.sh puis ./train_v4_tts.sh");
+             "Random (R) cree un prompt combinatoire unique. "
+             "Batch x4 genere 4 prises (A/B/C/D) et sauvegarde votre preference dans batch_preferences.jsonl.");
+    drawCard(c2, "2. SLIDERS DSP, ADSR & TRIM ZERO-CROSS",
+             "Ouvrez DSP & Master (M) : 10 sliders verticaux avec cadenas, "
+             "Shift+drag fin, double-clic reset et saisie numerique directe.\n"
+             "Sur l'onde : poignees Trim/Fades, bouton Trim (auto-trim -52 dB + snap zero-crossing) "
+             "et mode ADSR graphique (Exp / Lin / Log).");
+    drawCard(c3, "3. MASTER, SYNC TEMPO & VOIX",
+             "Master & Sync : oversampling 1x/2x/4x, limiteur/clipper SOFT/HARD (-0.1, -0.3, -1.0 dBTP, GR live) "
+             "et suppression DC offset auto. Sync cale la duree sur le BPM DAW (1/16 a 1B).\n"
+             "Mode Vocals : description a gauche, phrase a droite (Formant & Prosodie). "
+             "Vocal Chop / Choir reste instrumental.");
+    drawCard(c4, "4. RACCOURCIS, THEMES & EXPORT",
+             "Espace: Ecouter | G: Generer | R: Random | M: Sliders DSP | T: Theme (Sombre/Clair)\n"
+             "Ctrl+Z / Ctrl+Y: Annuler/Retablir (20 etapes) | Echap: Fermer le panneau\n"
+             "Drag WAV (24-bit) ou MP3 (320k) vers FL Studio.\n"
+             "Nommage: {cat} {sound} {genre} {key} {bpm} {date} {seed}");
 }
 
 void OneShotForgeAudioProcessorEditor::resized()
@@ -2256,10 +2251,10 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     resetTrimButton.setBounds(mRow.removeFromLeft(100));
 
     modArea.removeFromTop(8);
-    // Reserve bottom-right margin so corner gear/manual icons never overlap rotary knobs
+    // Reserve bottom-right margin so corner gear/manual icons never overlap sliders
     modArea.removeFromBottom(42);
 
-    // 2 banks of 5 machined rotary knobs (5 | gap | 5)
+    // 2 banks of 5 vertical studio sliders (5 | gap | 5)
     const int bankGap = 16;
     const int bankW = (modArea.getWidth() - bankGap) / 2;
     bankABounds = modArea.removeFromLeft(bankW);
@@ -2286,8 +2281,8 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
                 labelRow.removeFromRight(2);
             }
             ctrl.label.setBounds(labelRow);
-            ctrl.slider.setBounds(cell.withSizeKeepingCentre(juce::jmin(cell.getWidth(), 94),
-                                                             juce::jmin(cell.getHeight(), 112)));
+            ctrl.slider.setBounds(cell.withSizeKeepingCentre(juce::jmin(cell.getWidth(), 82),
+                                                             juce::jmin(cell.getHeight(), 126)));
         }
     };
 

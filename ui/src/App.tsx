@@ -2634,58 +2634,57 @@ export default function App() {
                 className="hw-mod-overlay absolute inset-0 z-30 p-5 pb-16 overflow-y-auto"
               >
                 <div className="max-w-4xl mx-auto space-y-4">
-                  <div className="flex items-center justify-between border-b border-[#2B3340] pb-2.5">
+                  <div className="flex items-center justify-between border-b border-[var(--hw-border-strong)] pb-2.5">
                     <div>
                       <p className="hw-micro-label">Documentation embarquée</p>
-                      <h2 className="font-display text-base font-semibold text-[#DCE4EE] tracking-[-0.02em]">
+                      <h2 className="font-display text-base font-bold uppercase tracking-[0.04em] text-[var(--hw-text)]">
                         Manuel OneShot Forge
                       </h2>
                     </div>
-                    <span className="text-[10.5px] font-mono text-[#8592A3]">
-                      Échap pour fermer · 100 % local
+                    <span className="text-[10.5px] font-mono text-[var(--hw-text-muted)]">
+                      Échap pour fermer · 100 % hors-ligne
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-relaxed text-[#B5BFC9]">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-relaxed text-[var(--hw-text-secondary)]">
                     <div className="hw-subpanel p-3.5 space-y-1.5">
                       <h3 className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--hw-accent)" }}>
-                        1. Génération &amp; Catégories
+                        1. Génération (60 Sons) &amp; Batch ×4
                       </h3>
-                      <p>Choisissez une catégorie (Drums, Basse, Cordes, Vent, Claviers, Synth, Vocals, VFX), le son ou la langue, le genre et la tonalité Sub.</p>
-                      <p>Le changement d&apos;instrument vide le prompt pour repartir proprement. <strong>Batch ×4</strong> crée 4 prises <strong>A / B / C / D</strong> : votre choix est mémorisé dans <code>batch_preferences.jsonl</code> pour entraîner l&apos;IA.</p>
+                      <p>Choisissez une catégorie (Drums, Basse, Cordes, Vent, Claviers, Synth, Vocals, VFX), le son, le genre et la tonalité Sub. Changer d&apos;instrument vide le prompt.</p>
+                      <p><strong>Random (R)</strong> crée un prompt combinatoire unique. <strong>Batch ×4</strong> génère 4 prises <strong>A / B / C / D</strong> et enregistre votre préférence dans <code>batch_preferences.jsonl</code>.</p>
                     </div>
 
                     <div className="hw-subpanel p-3.5 space-y-1.5">
                       <h3 className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--hw-accent)" }}>
-                        2. Voix, Formant &amp; Prosodie
+                        2. Sliders DSP, ADSR &amp; Trim Zéro-Cross
                       </h3>
-                      <p>En mode <strong>Vocals</strong> : décrivez le timbre à gauche et écrivez la phrase à prononcer à droite. <strong>Random</strong> ne change que la voix et pré-remplit une phrase si la zone texte est vide.</p>
-                      <p>Les réglages <strong>Formant</strong> (-100% à +100%, indépendant du pitch) et <strong>Prosodie</strong> (Parlé, Montant, Descendant, Arche, Trap Chop, Ad-lib) n&apos;apparaissent que sur les voix.</p>
+                      <p>Ouvrez <strong>DSP &amp; Master (M)</strong> pour régler les <strong>10 sliders verticaux</strong> (verrouillage cadenas, <strong>Shift+drag</strong> fin, double-clic reset, clic sur la valeur), le sélecteur <strong>Tail</strong> et le pad <strong>Macro XY</strong>.</p>
+                      <p>Sur la forme d&apos;onde : déplacez les poignées <strong>Trim / Fades</strong>, cliquez <strong>Trim</strong> pour couper le silence (-52 dB, snap zéro-crossing) ou activez <strong>ADSR</strong> (courbe Exp / Lin / Log).</p>
                     </div>
 
                     <div className="hw-subpanel p-3.5 space-y-1.5">
                       <h3 className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--hw-accent)" }}>
-                        3. Raccourcis Clavier
+                        3. Master, Sync Tempo &amp; Voix
                       </h3>
-                      <div className="grid grid-cols-[90px_1fr] gap-y-1 font-mono text-[11px]">
-                        <span className="text-[#DCE4EE]">Espace</span><span>Écouter / Stopper la boucle</span>
-                        <span className="text-[#DCE4EE]">G</span><span>Générer le one-shot</span>
-                        <span className="text-[#DCE4EE]">R</span><span>Prompt aléatoire</span>
-                        <span className="text-[#DCE4EE]">M</span><span>Ouvrir / fermer Modification audio</span>
-                        <span className="text-[#DCE4EE]">Ctrl + Z / Y</span><span>Annuler / Rétablir (20 étapes)</span>
-                        <span className="text-[#DCE4EE]">Échap</span><span>Fermer le panneau actif</span>
+                      <p>Bandeau <strong>Master &amp; Sync</strong> : oversampling <strong>1× / 2× / 4×</strong>, limiteur/clipper <strong>SOFT / HARD</strong> (plafonds -0.1, -0.3, -1.0 dBTP, réduction de gain GR mesurée) et suppression automatique du DC offset. <strong>Sync</strong> cale la durée sur le BPM (1/16 à 1B).</p>
+                      <p>En mode <strong>Vocals</strong> : décrivez le timbre à gauche et la phrase à droite (Formant &amp; Prosodie). <em>Vocal Chop / Choir</em> reste instrumental sans texte.</p>
+                    </div>
+
+                    <div className="hw-subpanel p-3.5 space-y-1.5">
+                      <h3 className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--hw-accent)" }}>
+                        4. Raccourcis &amp; Export
+                      </h3>
+                      <div className="grid grid-cols-[94px_1fr] gap-y-0.5 font-mono text-[10.5px]">
+                        <span className="text-[var(--hw-text)]">Espace</span><span>Écouter / Stopper</span>
+                        <span className="text-[var(--hw-text)]">G / R</span><span>Générer / Random</span>
+                        <span className="text-[var(--hw-text)]">M / T</span><span>Sliders DSP / Thème Sombre-Clair</span>
+                        <span className="text-[var(--hw-text)]">Ctrl + Z / Y</span><span>Annuler / Rétablir (20 étapes)</span>
+                        <span className="text-[var(--hw-text)]">Échap</span><span>Fermer le panneau actif</span>
                       </div>
-                    </div>
-
-                    <div className="hw-subpanel p-3.5 space-y-1.5">
-                      <h3 className="font-mono text-[11px] uppercase tracking-[0.08em]" style={{ color: "var(--hw-accent)" }}>
-                        4. Export &amp; Nommage Intelligent
-                      </h3>
-                      <p>Sélectionnez <strong>Drag WAV</strong> ou <strong>Drag MP3</strong> puis glissez vers FL Studio. Tokens supportés dans le champ <strong>Nom</strong> :</p>
-                      <p className="font-mono text-[10.5px] text-[#DCE4EE]">
-                        &#123;cat&#125; &#123;sound&#125; &#123;genre&#125; &#123;key&#125; &#123;bpm&#125; &#123;date&#125; &#123;seed&#125;
+                      <p className="text-[11px] text-[var(--hw-text-muted)] pt-0.5">
+                        Drag <strong>WAV / MP3</strong> vers FL Studio · Tokens : <code>&#123;cat&#125; &#123;sound&#125; &#123;genre&#125; &#123;key&#125; &#123;bpm&#125; &#123;date&#125; &#123;seed&#125;</code>
                       </p>
-                      <p className="text-[11px] text-[#8592A3]">L&apos;oscilloscope affiche subtilement les repères <code>TR</code>, <code>CORPS</code> et <code>PK</code>.</p>
                     </div>
                   </div>
                 </div>
@@ -2738,7 +2737,7 @@ export default function App() {
           {/* 24px Engineer Footer Bar with Ableton-style Info View */}
           <footer className="hw-engineer-footer">
             <span className="truncate">
-              {infoHover || "Survol d'un contrôle pour info · Espace: lire · G: générer · R: random · M: knobs · T: thème"}
+              {infoHover || "Survol d'un contrôle pour info · Espace: lire · G: générer · R: random · M: sliders · T: thème"}
             </span>
             <span className="shrink-0 tabular-nums opacity-85">
               44.1 kHz · OS {postParams.oversamplingFactor}× · DC {((postMetrics?.dcOffsetAfter ?? 0) * 100).toFixed(2)}% · GR -{(postMetrics?.gainReductionDb ?? 0).toFixed(1)} dB · {postParams.tempoSyncDiv !== "free" ? postParams.tempoSyncDiv.toUpperCase() : "FREE"}

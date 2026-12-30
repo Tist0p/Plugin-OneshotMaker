@@ -44,7 +44,7 @@ interface ParameterRackProps {
   onHoverInfo?: (text: string) => void;
 }
 
-interface KnobDef {
+interface SliderDef {
   key: keyof KickDspParams;
   label: string;
   min: number;
@@ -56,7 +56,7 @@ interface KnobDef {
   format?: (v: number) => string;
 }
 
-const KNOBS: KnobDef[] = [
+const SLIDERS: SliderDef[] = [
   { key: "startFreqHz", label: "Attaque", min: 110, max: 460, step: 2, defaultValue: 245, unit: "Hz" },
   {
     key: "endFreqHz",
@@ -146,19 +146,7 @@ function getStyleLabels(soundType: SoundType): Partial<Record<keyof KickDspParam
   };
 }
 
-function polarToXY(cx: number, cy: number, r: number, angleDeg: number) {
-  const rad = ((angleDeg - 90) * Math.PI) / 180;
-  return { x: cx + Math.cos(rad) * r, y: cy + Math.sin(rad) * r };
-}
-
-function describeArc(cx: number, cy: number, r: number, startAngle: number, endAngle: number) {
-  const s = polarToXY(cx, cy, r, endAngle);
-  const e = polarToXY(cx, cy, r, startAngle);
-  const large = endAngle - startAngle <= 180 ? "0" : "1";
-  return `M ${s.x.toFixed(2)} ${s.y.toFixed(2)} A ${r} ${r} 0 ${large} 0 ${e.x.toFixed(2)} ${e.y.toFixed(2)}`;
-}
-
-interface RotaryKnobProps {
+interface VerticalFaderProps {
   id: string;
   label: string;
   value: number;
@@ -177,10 +165,9 @@ interface RotaryKnobProps {
   onHoverInfo?: (text: string) => void;
 }
 
-const KNURL_ANGLES = Array.from({ length: 18 }, (_, i) => i * 20);
-const TICK_ANGLES = Array.from({ length: 9 }, (_, i) => -135 + (i / 8) * 270);
+const FADER_TICKS = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
 
-const MachinedRotaryKnob: React.FC<RotaryKnobProps> = ({
+const VerticalStudioFader: React.FC<VerticalFaderProps> = ({
   id,
   label,
   value,
@@ -198,6 +185,7 @@ const MachinedRotaryKnob: React.FC<RotaryKnobProps> = ({
   onChange,
   onHoverInfo,
 }) => {
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef(false);
   const lastYRef = useRef(0);
   const accRef = useRef(value);
@@ -206,10 +194,7 @@ const MachinedRotaryKnob: React.FC<RotaryKnobProps> = ({
   const [draft, setDraft] = useState(displayValue);
 
   const ratio = Math.max(0, Math.min(1, (value - min) / Math.max(1e-6, max - min)));
-  const startDeg = -135;
-  const endDeg = 135;
-  const angleDeg = startDeg + ratio * (endDeg - startDeg);
-  const strokeCol = locked ? "var(--hw-warn)" : accentColor;
+  const activeCol = locked ? "var(--hw-warn)" : accentColor;
 
   const snapClamp = (raw: number) => {
     const clamped = Math.max(min, Math.min(max, raw));
@@ -226,6 +211,18 @@ const MachinedRotaryKnob: React.FC<RotaryKnobProps> = ({
       return;
     }
     onChange(snapClamp(isPercent ? parsed / 100 : parsed));
+  };
+
+  const setFromClientY = (clientY: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const usable = Math.max(1, rect.height - 14);
+    const rel = 1 - Math.max(0, Math.min(1, (clientY - rect.top - 7) / usable));
+    const nextVal = snapClamp(min + rel * (max - min));
+    accRef.current = nextVal;
+    onChange(nextVal);
+    onHoverInfo?.(`${label} : ${isPercent ? Math.round(nextVal * 100) : nextVal} ${unit}`);
   };
 
   return (
@@ -253,7 +250,7 @@ const MachinedRotaryKnob: React.FC<RotaryKnobProps> = ({
           type="button"
           onClick={onToggleLock}
           aria-pressed={locked}
-          aria-label={locked ? `Deverrouiller ${label}` : `Verrouiller ${label}`}
+          aria-label={locked ? `Déverrouiller ${label}` : `Verrouiller ${label}`}
           className={`w-[14px] h-[14px] rounded-[1px] flex items-center justify-center shrink-0 border cursor-pointer transition-colors ${
             locked
               ? "bg-[color-mix(in_srgb,var(--hw-warn)_20%,var(--hw-surface-1))] border-[var(--hw-warn)] text-[var(--hw-warn)]"
@@ -264,11 +261,13 @@ const MachinedRotaryKnob: React.FC<RotaryKnobProps> = ({
         </button>
       </div>
 
-      {/* Machined SVG Rotary Knob */}
+      {/* Hardware Vertical Studio Fader */}
       <div
+        ref={trackRef}
         id={id}
         role="slider"
         tabIndex={0}
+        aria-orientation="vertical"
         aria-label={label}
         aria-valuemin={min}
         aria-valuemax={max}
@@ -282,16 +281,23 @@ const MachinedRotaryKnob: React.FC<RotaryKnobProps> = ({
           lastYRef.current = e.clientY;
           accRef.current = value;
           setDragging(true);
+          if (!e.shiftKey) {
+            setFromClientY(e.clientY);
+          }
         }}
         onPointerMove={(e) => {
           if (!dragRef.current) return;
-          const dy = lastYRef.current - e.clientY;
-          lastYRef.current = e.clientY;
-          const sens = e.shiftKey ? 0.16 : 0.72;
-          accRef.current = Math.max(min, Math.min(max, accRef.current + (dy / 110) * (max - min) * sens));
-          const next = snapClamp(accRef.current);
-          onChange(next);
-          onHoverInfo?.(`${label} : ${isPercent ? Math.round(next * 100) : next} ${unit}`);
+          if (e.shiftKey) {
+            const dy = lastYRef.current - e.clientY;
+            lastYRef.current = e.clientY;
+            accRef.current = Math.max(min, Math.min(max, accRef.current + (dy / 220) * (max - min) * 0.35));
+            const next = snapClamp(accRef.current);
+            onChange(next);
+            onHoverInfo?.(`${label} : ${isPercent ? Math.round(next * 100) : next} ${unit}`);
+          } else {
+            lastYRef.current = e.clientY;
+            setFromClientY(e.clientY);
+          }
         }}
         onPointerUp={(e) => {
           dragRef.current = false;
@@ -312,85 +318,70 @@ const MachinedRotaryKnob: React.FC<RotaryKnobProps> = ({
             onChange(snapClamp(value - s));
           }
         }}
-        className="w-[62px] h-[62px] cursor-ns-resize touch-none rounded-full focus-visible:outline-2 focus-visible:outline-[var(--hw-accent)]"
+        className="relative w-[42px] h-[94px] flex items-center justify-center cursor-ns-resize touch-none rounded-[2px] focus-visible:outline-2 focus-visible:outline-[var(--hw-accent)]"
       >
-        <svg viewBox="0 0 64 64" className="w-full h-full overflow-visible">
-          {/* Silkscreen radial ticks */}
-          {TICK_ANGLES.map((ta, i) => {
-            const major = i === 0 || i === 4 || i === 8;
-            const p0 = polarToXY(32, 32, 26.5, ta);
-            const p1 = polarToXY(32, 32, major ? 30 : 28.5, ta);
-            return (
-              <line
-                key={ta}
-                x1={p0.x}
-                y1={p0.y}
-                x2={p1.x}
-                y2={p1.y}
-                stroke="var(--hw-text-muted)"
-                strokeOpacity={major ? 0.8 : 0.35}
-                strokeWidth={major ? 1.1 : 0.8}
+        {/* Silkscreen calibrated ticks on both sides */}
+        {FADER_TICKS.map((t) => {
+          const major = t === 0 || t === 0.5 || t === 1;
+          const pct = 7 + (1 - t) * 80;
+          return (
+            <React.Fragment key={t}>
+              <span
+                className="absolute pointer-events-none"
+                style={{
+                  top: `${pct}px`,
+                  left: major ? "5px" : "8px",
+                  width: major ? "7px" : "4px",
+                  height: "1px",
+                  backgroundColor: "var(--hw-text-muted)",
+                  opacity: major ? 0.72 : 0.34,
+                }}
               />
-            );
-          })}
+              <span
+                className="absolute pointer-events-none"
+                style={{
+                  top: `${pct}px`,
+                  right: major ? "5px" : "8px",
+                  width: major ? "7px" : "4px",
+                  height: "1px",
+                  backgroundColor: "var(--hw-text-muted)",
+                  opacity: major ? 0.72 : 0.34,
+                }}
+              />
+            </React.Fragment>
+          );
+        })}
 
-          {/* Track & active arc */}
-          <path
-            d={describeArc(32, 32, 23.5, startDeg, endDeg)}
-            fill="none"
-            stroke="var(--hw-border-strong)"
-            strokeWidth="2.1"
+        {/* Recessed fader slot */}
+        <div
+          className="relative w-[6px] h-[80px] rounded-[1px] overflow-hidden border border-[var(--hw-border-strong)]"
+          style={{ backgroundColor: "var(--hw-well)" }}
+        >
+          <div
+            className="absolute bottom-0 left-0 right-0 transition-[height] duration-[30ms]"
+            style={{
+              height: `${Math.round(ratio * 100)}%`,
+              backgroundColor: activeCol,
+              opacity: dragging ? 0.95 : 0.78,
+            }}
           />
-          {ratio > 0.005 && (
-            <path
-              d={describeArc(32, 32, 23.5, startDeg, angleDeg)}
-              fill="none"
-              stroke={strokeCol}
-              strokeWidth="2.3"
-            />
-          )}
+        </div>
 
-          {/* Directional hardware drop shadow */}
-          <circle cx="32" cy="34.2" r="19" fill="rgba(0,0,0,0.42)" />
-
-          {/* Knurled collar */}
-          <g transform={`rotate(${angleDeg} 32 32)`}>
-            <circle cx="32" cy="32" r="19" fill="#181c23" />
-            {KNURL_ANGLES.map((ka) => {
-              const k0 = polarToXY(32, 32, 16.5, ka);
-              const k1 = polarToXY(32, 32, 19, ka);
-              return (
-                <line
-                  key={ka}
-                  x1={k0.x}
-                  y1={k0.y}
-                  x2={k1.x}
-                  y2={k1.y}
-                  stroke="rgba(220,232,245,0.22)"
-                  strokeWidth="0.9"
-                />
-              );
-            })}
-            <circle
-              cx="32"
-              cy="32"
-              r="14.5"
-              fill="#262d38"
-              stroke={dragging ? strokeCol : "rgba(220,232,245,0.18)"}
-              strokeWidth="1"
-            />
-            <line
-              x1="32"
-              y1="28.5"
-              x2="32"
-              y2="18.8"
-              stroke={strokeCol}
-              strokeWidth="2.2"
-              strokeLinecap="butt"
-            />
-            <circle cx="32" cy="32" r="1.4" fill="rgba(220,232,245,0.18)" />
-          </g>
-        </svg>
+        {/* Tactile 3D horizontal-slit fader cap */}
+        <div
+          className="absolute left-1/2 -translate-x-1/2 w-[24px] h-[12px] rounded-[1.5px] pointer-events-none flex items-center justify-center border"
+          style={{
+            bottom: `${Math.round(ratio * 78) + 2}px`,
+            backgroundColor: "var(--hw-btn-bg)",
+            borderColor: dragging ? activeCol : "var(--hw-border-strong)",
+            boxShadow: "0 2px 3px rgba(0, 0, 0, 0.42)",
+          }}
+        >
+          <span
+            className="block w-[16px] h-[2px]"
+            style={{ backgroundColor: activeCol }}
+          />
+        </div>
       </div>
 
       {/* Click-to-edit numeric readout */}
@@ -637,7 +628,7 @@ export const ParameterRack: React.FC<ParameterRackProps> = ({
     });
   };
 
-  const renderBank = (defs: KnobDef[], bankLabel: string) => (
+  const renderBank = (defs: SliderDef[], bankLabel: string) => (
     <div className="hw-subpanel p-2 flex-1 min-w-[290px]">
       <div className="flex items-center justify-between pb-1 mb-1 border-b border-[var(--hw-border)] px-1">
         <span className="hw-micro-label">{bankLabel}</span>
@@ -653,7 +644,7 @@ export const ParameterRack: React.FC<ParameterRackProps> = ({
             (styleLabels?.[s.key] || s.label) +
             (s.key === "endFreqHz" && params.lockedKeyId !== "free" ? ` (${params.lockedKeyId})` : "");
           return (
-            <MachinedRotaryKnob
+            <VerticalStudioFader
               key={s.key}
               id={`dsp-${s.key}`}
               label={labelText}
@@ -860,10 +851,10 @@ export const ParameterRack: React.FC<ParameterRackProps> = ({
         </button>
       </div>
 
-      {/* 2 banks of 5 machined rotary knobs */}
+      {/* 2 banks of 5 vertical studio sliders */}
       <div className="flex flex-col xl:flex-row gap-2.5">
-        {renderBank(KNOBS.slice(0, 5), simpleStyleMode ? "Corps & Enveloppe" : "Oscillateur & Enveloppe")}
-        {renderBank(KNOBS.slice(5, 10), simpleStyleMode ? "Timbre & Caractere" : "Saturation & Filtre")}
+        {renderBank(SLIDERS.slice(0, 5), simpleStyleMode ? "Corps & Enveloppe" : "Oscillateur & Enveloppe")}
+        {renderBank(SLIDERS.slice(5, 10), simpleStyleMode ? "Timbre & Caractere" : "Saturation & Filtre")}
       </div>
     </section>
   );

@@ -428,29 +428,46 @@ void StudioLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
 
     if (style == juce::Slider::LinearVertical)
     {
-        const float slotW = 4.0f;
+        const bool isLocked = static_cast<bool>(slider.getProperties().getWithDefault("knobLocked", false));
+        const juce::Colour activeCol = isLocked ? palette.warn : (isDragging ? accentBrightColour : accentColour);
+        const float slotW = 5.0f;
         const float slotX = static_cast<float>(x) + static_cast<float>(width) * 0.5f - slotW * 0.5f;
-        const float slotTop = static_cast<float>(y) + 6.0f;
-        const float slotBot = static_cast<float>(y + height) - 6.0f;
-        const float slotH = juce::jmax(16.0f, slotBot - slotTop);
+        const float slotTop = static_cast<float>(y) + 7.0f;
+        const float slotBot = static_cast<float>(y + height) - 7.0f;
+        const float slotH = juce::jmax(18.0f, slotBot - slotTop);
 
+        // Calibrated silkscreen tick marks flanking both sides of the fader slot
+        constexpr int kTicks = 9;
+        for (int i = 0; i < kTicks; ++i)
+        {
+            const float t = static_cast<float>(i) / static_cast<float>(kTicks - 1);
+            const bool major = (i == 0 || i == 4 || i == 8);
+            const float ty = slotTop + t * slotH;
+            const float tickLen = major ? 7.0f : 4.0f;
+            g.setColour(major ? palette.textMuted.withAlpha(0.75f) : palette.textMuted.withAlpha(0.32f));
+            g.drawHorizontalLine(static_cast<int>(ty), slotX - 4.0f - tickLen, slotX - 4.0f);
+            g.drawHorizontalLine(static_cast<int>(ty), slotX + slotW + 4.0f, slotX + slotW + 4.0f + tickLen);
+        }
+
+        // Recessed slot track
         g.setColour(slotBg);
-        g.fillRect(slotX, slotTop, slotW, slotH);
-        g.setColour(palette.border);
-        g.drawRect(slotX, slotTop, slotW, slotH, 1.0f);
+        g.fillRoundedRectangle(slotX, slotTop, slotW, slotH, 1.0f);
+        g.setColour(palette.borderStrong);
+        g.drawRoundedRectangle(slotX, slotTop, slotW, slotH, 1.0f, 1.0f);
 
         const float clampedPos = juce::jlimit(slotTop, slotBot, sliderPos);
-        g.setColour(accentDimColour);
-        g.fillRect(slotX + 1.0f, clampedPos, slotW - 2.0f, slotBot - clampedPos);
+        g.setColour(activeCol.withAlpha(isDragging ? 0.95f : 0.78f));
+        g.fillRect(slotX + 1.0f, clampedPos, slotW - 2.0f, juce::jmax(0.0f, slotBot - clampedPos));
 
-        const juce::Rectangle<float> cap(slotX - 8.0f, clampedPos - 6.0f, 20.0f, 12.0f);
+        // Tactile hardware fader cap with engraved horizontal slit
+        const juce::Rectangle<float> cap(slotX - 9.5f, clampedPos - 6.0f, slotW + 19.0f, 12.0f);
         g.setColour(palette.shadowDense);
-        g.fillRect(cap.translated(0.0f, 1.5f));
-        g.setColour(palette.plate);
+        g.fillRect(cap.translated(0.0f, 1.8f));
+        g.setColour(isLight ? juce::Colour(0xff2c313a) : palette.plate);
         g.fillRoundedRectangle(cap, 1.5f);
-        g.setColour(isDragging ? accentBrightColour : accentColour);
-        g.fillRect(cap.getX() + 1.0f, cap.getCentreY() - 0.8f, cap.getWidth() - 2.0f, 1.6f);
-        g.setColour(isDragging ? accentColour : palette.borderStrong);
+        g.setColour(activeCol);
+        g.fillRect(cap.getX() + 3.0f, cap.getCentreY() - 1.0f, cap.getWidth() - 6.0f, 2.0f);
+        g.setColour(isDragging ? activeCol : palette.borderStrong);
         g.drawRoundedRectangle(cap, 1.5f, 1.0f);
         return;
     }

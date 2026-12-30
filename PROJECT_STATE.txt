@@ -1539,3 +1539,14 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       ASCII, equilibre syntaxique, headers). Rebuild/test local : git pull && ./compile.sh && ./plugin-vst3/scripts/validate_pluginval.sh.
 ================================================================================
 
+[2026-12-30 - Etape 46] Retour des 10 sliders verticaux DSP & mise a jour du manuel embarque (Web + VST3) :
+  - Web (ui/src/components/ParameterRack.tsx) : remplacement des 10 potards rotatifs par des sliders verticaux
+      calibres (graduations serigraphiees, verrouillage ambre, Shift+drag fin, double-clic reset, saisie numerique).
+  - VST3 (plugin-vst3/Source/PluginEditor.cpp + StudioLookAndFeel.cpp) : retour des 10 controles DSP en
+      LinearVertical avec graduations, surbrillance de verrouillage et adaptation des deux themes.
+  - Manuel embarque (ui/src/App.tsx + PluginEditor::paintManualLayer) : mise a jour complete couvrant
+      les 60 sons/VFX, sliders verticaux, Trim/Auto-Trim zero-cross, ADSR graphique, Oversampling, Limiteur/GR,
+      Tempo Sync, raccourcis (M/T/G/R/Espace) et export WAV/MP3.
+================================================================================
+
+
