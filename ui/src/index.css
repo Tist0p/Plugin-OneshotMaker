@@ -1,28 +1,70 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  /* Clair Labo — Braun / Teenage Engineering anodized light aluminum (default :root) */
   :root {
-    --font-display: 'Outfit', sans-serif;
-    --font-sans: 'Plus Jakarta Sans', sans-serif;
+    --font-display: 'Barlow Condensed', 'Outfit', sans-serif;
+    --font-sans: 'Inter', 'Plus Jakarta Sans', sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
 
-    /* High-Precision Blue-Slate Industrial DSP Palette (zero #000000 / #FFFFFF) */
-    --hw-canvas: #101318;
-    --hw-surface-1: #161A21;
-    --hw-surface-2: #1C212A;
-    --hw-well: #0E1116;
-    --hw-border: #2B3340;
-    --hw-border-strong: #3A4556;
-    --hw-highlight-top: rgba(218, 232, 245, 0.08);
-    --hw-shadow-dense: 0 2px 4px rgba(10, 12, 16, 0.52);
+    --hw-canvas: #cfd3d8;
+    --hw-surface-1: #e5e7ea;
+    --hw-surface-2: #d9dce1;
+    --hw-surface-header: #dcdfe4;
+    --hw-well: #171b21;
+    --hw-well-alt: #f1f2f4;
+    --hw-border: #b4bac3;
+    --hw-border-strong: #8d96a2;
+    --hw-bevel-dark: rgba(18, 22, 28, 0.24);
+    --hw-bevel-light: rgba(250, 251, 253, 0.8);
+    --hw-shadow-dense: 0 2px 4px rgba(18, 22, 28, 0.16);
+    --hw-btn-bg: #d9dce1;
+    --hw-btn-hover: #eceef1;
+    --hw-btn-text: #1b2028;
 
-    --hw-accent: #5CB8FF;
-    --hw-accent-bright: #B3DDFF;
-    --hw-accent-dim: #2D6C99;
-    --hw-ok: #6BC9A0;
-    --hw-text: #DCE4EE;
-    --hw-text-muted: #8592A3;
+    --hw-accent: #2c6ea8;
+    --hw-accent-bright: #184e7d;
+    --hw-accent-dim: #7ea8cf;
+    --hw-ok: #1d8a5e;
+    --hw-warn: #c47714;
+    --hw-clip: #c93028;
+    --hw-led-off: #262b33;
+    --hw-text: #1b2028;
+    --hw-text-secondary: #3e4652;
+    --hw-text-muted: #5d6674;
+    --hw-grain-opacity: 0.035;
     --hw-ease: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  /* Sombre Mat — Anthracite matte studio chassis */
+  .dark {
+    --hw-canvas: #0d1014;
+    --hw-surface-1: #151920;
+    --hw-surface-2: #1c212a;
+    --hw-surface-header: #1a1f27;
+    --hw-well: #0b0e12;
+    --hw-well-alt: #0f1217;
+    --hw-border: #28303c;
+    --hw-border-strong: #3a4454;
+    --hw-bevel-dark: rgba(6, 8, 11, 0.72);
+    --hw-bevel-light: rgba(220, 232, 245, 0.12);
+    --hw-shadow-dense: 0 2px 4px rgba(6, 8, 11, 0.56);
+    --hw-btn-bg: #1f252f;
+    --hw-btn-hover: #28303d;
+    --hw-btn-text: #cfd7e3;
+
+    --hw-accent: #4fa8eb;
+    --hw-accent-bright: #b3ddff;
+    --hw-accent-dim: #295f8a;
+    --hw-ok: #4ac48c;
+    --hw-warn: #e0a13e;
+    --hw-clip: #e04e46;
+    --hw-led-off: #1c2129;
+    --hw-text: #dfe5ee;
+    --hw-text-secondary: #aeb7c5;
+    --hw-text-muted: #778395;
+    --hw-grain-opacity: 0.032;
   }
 
   body {
@@ -30,11 +72,12 @@
     background-color: var(--hw-canvas);
     color: var(--hw-text);
     -webkit-font-smoothing: antialiased;
+    transition: background-color 140ms var(--hw-ease), color 140ms var(--hw-ease);
   }
 
   h1, h2, h3, .font-display {
     font-family: var(--font-display);
-    letter-spacing: -0.025em;
+    letter-spacing: 0.02em;
   }
 
   .font-mono,
@@ -53,257 +96,224 @@
 }
 
 @layer components {
-  /* Main anodized industrial chassis (flat tinted luminance steps + 1px top highlight) */
+  /* Anodized / matte powdercoat chassis with procedural micro-grain */
   .hw-chassis {
     background-color: var(--hw-surface-1);
-    border: 1px solid var(--hw-border);
-    border-top-color: rgba(218, 232, 245, 0.14);
-    border-radius: 4px;
+    border: 1px solid var(--hw-border-strong);
+    border-top-color: var(--hw-bevel-light);
+    border-radius: 2px;
     box-shadow: var(--hw-shadow-dense);
     position: relative;
+    overflow: hidden;
   }
 
-  /* Structural hairline sub-panel plate (no card-in-card rounded-2xl nesting) */
+  .hw-chassis::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: var(--hw-grain-opacity);
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 128 128' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    z-index: 0;
+  }
+
+  .hw-chassis > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Silkscreened 1px module frame with alignment feel */
   .hw-subpanel {
-    background-color: var(--hw-surface-2);
+    background-color: color-mix(in srgb, var(--hw-surface-2) 55%, var(--hw-surface-1));
     border: 1px solid var(--hw-border);
-    border-top-color: var(--hw-highlight-top);
-    border-radius: 3px;
+    border-top-color: var(--hw-bevel-light);
+    border-radius: 2px;
   }
 
-  /* Top hardware control face plate */
   .hw-header-plate {
-    background-color: #1A1F28;
-    border-bottom: 1px solid var(--hw-border);
-    box-shadow: inset 0 1px 0 var(--hw-highlight-top);
+    background-color: var(--hw-surface-header);
+    border-bottom: 1px solid var(--hw-border-strong);
+    box-shadow: inset 0 1px 0 var(--hw-bevel-light);
   }
 
-  /* Micro-label typography rule (uppercase, 10-11px, 0.08em tracking, muted opacity) */
   .hw-micro-label {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    line-height: 1.2;
+    font-family: var(--font-display);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.1;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: rgba(220, 228, 238, 0.6);
+    color: var(--hw-text-muted);
   }
 
-  /* Machined mounting screw (subtle hairline slot, no glow) */
+  /* Recessed OLED / glass display bay (dark inner top bevel + light bottom lip) */
+  .hw-crt-bezel {
+    background-color: color-mix(in srgb, var(--hw-surface-2) 48%, var(--hw-surface-1));
+    border: 1px solid var(--hw-border);
+    border-radius: 2px;
+  }
+
+  .hw-crt-screen {
+    position: relative;
+    background-color: var(--hw-well);
+    border: 1px solid var(--hw-border-strong);
+    border-top-color: var(--hw-bevel-dark);
+    border-left-color: var(--hw-bevel-dark);
+    border-bottom-color: var(--hw-bevel-light);
+    border-radius: 1px;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Machined corner screw */
   .hw-screw {
-    width: 9px;
-    height: 9px;
+    width: 8px;
+    height: 8px;
     border-radius: 9999px;
-    background-color: #252C38;
-    border: 1px solid #384354;
+    background-color: var(--hw-surface-2);
+    border: 1px solid var(--hw-border-strong);
     position: relative;
     flex-shrink: 0;
   }
-
   .hw-screw::before,
   .hw-screw::after {
     content: "";
     position: absolute;
     left: 50%;
     top: 50%;
-    background: #12161D;
+    background: var(--hw-text-muted);
+    opacity: 0.65;
   }
+  .hw-screw::before { width: 4px; height: 1px; transform: translate(-50%, -50%) rotate(-32deg); }
+  .hw-screw::after { width: 1px; height: 4px; transform: translate(-50%, -50%) rotate(-32deg); }
 
-  .hw-screw::before {
-    width: 5px;
-    height: 1px;
-    transform: translate(-50%, -50%) rotate(-32deg);
-  }
-
-  .hw-screw::after {
-    width: 1px;
-    height: 5px;
-    transform: translate(-50%, -50%) rotate(-32deg);
-  }
-
-  /* Recessed input & dropdown well */
+  /* Recessed input / dropdown well */
   .hw-input {
-    background-color: var(--hw-well);
-    border: 1px solid var(--hw-border);
+    background-color: var(--hw-well-alt);
+    border: 1px solid var(--hw-border-strong);
+    border-top-color: var(--hw-bevel-dark);
     border-radius: 2px;
     color: var(--hw-text);
-    transition: border-color 140ms var(--hw-ease), background-color 140ms var(--hw-ease);
+    transition: border-color 110ms var(--hw-ease);
   }
-
   .hw-input:hover:not(:disabled) {
-    border-color: var(--hw-border-strong);
+    border-color: var(--hw-text-muted);
   }
-
   .hw-input:focus {
     outline: none;
     border-color: var(--hw-accent);
-    background-color: #111720;
   }
 
-  .hw-input:focus-visible {
-    outline: 2px solid var(--hw-accent);
-    outline-offset: 2px;
-  }
-
-  /* Inline editable numeric value readout under faders */
   .hw-readout-input {
-    background-color: var(--hw-well);
+    background-color: var(--hw-well-alt);
     border: 1px solid var(--hw-border);
-    border-radius: 2px;
-    color: var(--hw-accent);
+    border-radius: 1px;
+    color: var(--hw-accent-bright);
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
-    transition: border-color 140ms var(--hw-ease), color 140ms var(--hw-ease), background-color 140ms var(--hw-ease);
+    transition: border-color 100ms var(--hw-ease), color 100ms var(--hw-ease);
   }
-
-  .hw-readout-input:hover {
-    border-color: var(--hw-border-strong);
+  .dark .hw-readout-input {
+    color: var(--hw-accent);
   }
-
   .hw-readout-input:focus {
     outline: none;
-    background-color: #131B24;
     border-color: var(--hw-accent);
-    color: var(--hw-accent-bright);
   }
 
-  /* Precision Tactile Keycap Push-Button (directional top edge + dense short shadow, zero glow) */
+  /* Precision Tactile Keycap Push-Button */
   .hw-btn-3d {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.4rem;
-    background-color: #212732;
+    gap: 0.35rem;
+    background-color: var(--hw-btn-bg);
     border: 1px solid var(--hw-border-strong);
-    border-top-color: rgba(218, 232, 245, 0.14);
+    border-top-color: var(--hw-bevel-light);
     border-radius: 2px;
-    color: #C8D3E1;
+    color: var(--hw-btn-text);
     box-shadow: var(--hw-shadow-dense);
     transition:
-      transform 120ms var(--hw-ease),
-      background-color 140ms var(--hw-ease),
-      border-color 140ms var(--hw-ease),
-      color 140ms var(--hw-ease);
+      transform 90ms var(--hw-ease),
+      background-color 100ms var(--hw-ease),
+      border-color 100ms var(--hw-ease),
+      color 100ms var(--hw-ease);
     cursor: pointer;
   }
 
   .hw-btn-3d:hover:not(:disabled) {
-    background-color: #28303E;
-    border-color: #49576B;
+    background-color: var(--hw-btn-hover);
+    border-color: var(--hw-text-muted);
     color: var(--hw-text);
   }
 
   .hw-btn-3d .hw-led-icon {
     color: var(--hw-text-muted);
-    transition: color 140ms var(--hw-ease);
+    transition: color 100ms var(--hw-ease);
   }
 
   .hw-btn-3d .hw-led-pip {
-    width: 7px;
+    width: 6px;
     height: 3px;
-    border-radius: 1px;
-    background-color: #151921;
-    border: 1px solid #3A4556;
-    transition: background-color 140ms var(--hw-ease), border-color 140ms var(--hw-ease);
+    border-radius: 0;
+    background-color: transparent;
+    border: 1px solid var(--hw-border-strong);
     flex-shrink: 0;
   }
 
   .hw-btn-3d:active:not(:disabled) {
     transform: translateY(1px);
-    background-color: color-mix(in srgb, var(--hw-accent) 12%, #13171E);
     border-color: var(--hw-accent);
-    color: var(--hw-accent-bright);
-    box-shadow: 0 1px 2px rgba(10, 12, 16, 0.5);
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
   }
 
-  .hw-btn-3d:active:not(:disabled) .hw-led-icon {
-    color: var(--hw-accent-bright);
-  }
-
-  .hw-btn-3d:active:not(:disabled) .hw-led-pip {
-    background-color: var(--hw-accent-bright);
-    border-color: var(--hw-accent);
-  }
-
-  /* Active ON toggle keycap (tinted by active category accent, zero diffuse halo) */
   .hw-btn-3d-active {
-    background-color: color-mix(in srgb, var(--hw-accent) 16%, #141921);
-    border-color: color-mix(in srgb, var(--hw-accent) 70%, #2B3340);
-    border-top-color: color-mix(in srgb, var(--hw-accent-bright) 42%, transparent);
+    background-color: color-mix(in srgb, var(--hw-accent) 20%, var(--hw-surface-1));
+    border-color: color-mix(in srgb, var(--hw-accent) 82%, var(--hw-border));
     color: var(--hw-accent-bright);
   }
+  .hw-btn-3d-active .hw-led-icon { color: var(--hw-accent); }
+  .hw-btn-3d-active .hw-led-pip { background-color: var(--hw-accent); border-color: var(--hw-accent); }
 
-  .hw-btn-3d-active:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--hw-accent) 22%, #141921);
-    border-color: var(--hw-accent);
-    color: var(--hw-accent-bright);
-  }
-
-  .hw-btn-3d-active .hw-led-icon {
-    color: var(--hw-accent);
-  }
-
-  .hw-btn-3d-active .hw-led-pip {
-    background-color: var(--hw-accent);
-    border-color: var(--hw-accent-bright);
-  }
-
-  /* Primary tactile action keycap */
   .hw-btn-3d-primary {
-    background-color: color-mix(in srgb, var(--hw-accent) 22%, #161A21);
-    border-color: color-mix(in srgb, var(--hw-accent) 82%, #2B3340);
-    border-top-color: color-mix(in srgb, var(--hw-accent-bright) 48%, transparent);
+    background-color: color-mix(in srgb, var(--hw-accent) 24%, var(--hw-surface-1));
+    border-color: var(--hw-accent);
     color: var(--hw-accent-bright);
   }
-
   .hw-btn-3d-primary:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--hw-accent) 28%, #161A21);
-    border-color: var(--hw-accent);
+    background-color: color-mix(in srgb, var(--hw-accent) 32%, var(--hw-surface-1));
     color: var(--hw-accent-bright);
   }
-
-  .hw-btn-3d-primary .hw-led-icon {
-    color: var(--hw-accent-bright);
-  }
-
-  .hw-btn-3d-primary .hw-led-pip {
-    background-color: var(--hw-accent-bright);
-    border-color: var(--hw-accent);
-  }
+  .hw-btn-3d-primary .hw-led-icon { color: var(--hw-accent-bright); }
+  .hw-btn-3d-primary .hw-led-pip { background-color: var(--hw-accent); border-color: var(--hw-accent-bright); }
 
   .hw-btn-3d:disabled {
     opacity: 0.36;
     cursor: not-allowed;
   }
 
-  .hw-btn-3d:focus-visible {
-    outline: 2px solid var(--hw-accent);
-    outline-offset: 2px;
-  }
-
-  /* Confirmed/submitted state */
   .hw-btn-3d-ok {
-    background-color: #182C25;
-    border-color: #469B77;
-    color: #9EDDC1;
+    background-color: color-mix(in srgb, var(--hw-ok) 18%, var(--hw-surface-1));
+    border-color: var(--hw-ok);
+    color: var(--hw-ok);
   }
 
-  /* Horizontal calibrated fader track (Durée & Tempo) */
+  /* Horizontal calibrated fader track */
   .hw-h-fader-wrap {
     position: relative;
     display: flex;
     align-items: center;
     background-image: repeating-linear-gradient(
       90deg,
-      rgba(220, 228, 238, 0.22) 0px,
-      rgba(220, 228, 238, 0.22) 1px,
+      color-mix(in srgb, var(--hw-text-muted) 38%, transparent) 0px,
+      color-mix(in srgb, var(--hw-text-muted) 38%, transparent) 1px,
       transparent 1px,
       transparent 8px
     );
-    background-size: 100% 4px;
+    background-size: 100% 3px;
     background-position: 0 0;
     background-repeat: no-repeat;
-    padding-top: 6px;
+    padding-top: 5px;
   }
 
   input[type="range"].studio-slider {
@@ -311,164 +321,96 @@
     appearance: none;
     background: transparent;
     cursor: ew-resize;
-    height: 18px;
+    height: 16px;
   }
-
   input[type="range"].studio-slider::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 1px;
-    background-color: var(--hw-well);
-    border: 1px solid var(--hw-border);
+    background-color: var(--hw-well-alt);
+    border: 1px solid var(--hw-border-strong);
   }
-
   input[type="range"].studio-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 12px;
-    height: 18px;
-    margin-top: -8px;
-    border-radius: 2px;
+    width: 10px;
+    height: 15px;
+    margin-top: -6.5px;
+    border-radius: 1px;
     background:
-      linear-gradient(
-        90deg,
-        transparent 42%,
-        var(--hw-accent) 44%,
-        var(--hw-accent) 56%,
-        transparent 58%
-      ),
-      #2C3544;
-    border: 1px solid #4A586C;
+      linear-gradient(90deg, transparent 40%, var(--hw-accent) 42%, var(--hw-accent) 58%, transparent 60%),
+      var(--hw-btn-bg);
+    border: 1px solid var(--hw-border-strong);
     box-shadow: var(--hw-shadow-dense);
-    transition: border-color 140ms var(--hw-ease);
   }
-
-  input[type="range"].studio-slider:hover::-webkit-slider-thumb {
-    border-color: var(--hw-accent);
-  }
-
   input[type="range"].studio-slider::-moz-range-track {
     height: 4px;
     border-radius: 1px;
-    background-color: var(--hw-well);
-    border: 1px solid var(--hw-border);
+    background-color: var(--hw-well-alt);
+    border: 1px solid var(--hw-border-strong);
   }
-
   input[type="range"].studio-slider::-moz-range-thumb {
-    width: 12px;
-    height: 18px;
-    border-radius: 2px;
+    width: 10px;
+    height: 15px;
+    border-radius: 1px;
     background:
-      linear-gradient(
-        90deg,
-        transparent 42%,
-        var(--hw-accent) 44%,
-        var(--hw-accent) 56%,
-        transparent 58%
-      ),
-      #2C3544;
-    border: 1px solid #4A586C;
-    box-shadow: var(--hw-shadow-dense);
+      linear-gradient(90deg, transparent 40%, var(--hw-accent) 42%, var(--hw-accent) 58%, transparent 60%),
+      var(--hw-btn-bg);
+    border: 1px solid var(--hw-border-strong);
   }
 
-  input[type="range"].studio-slider:focus-visible {
-    outline: 2px solid var(--hw-accent);
-    outline-offset: 2px;
-    border-radius: 2px;
-  }
-
-  /* Precision waveform scope housing */
-  .hw-crt-bezel {
-    background-color: var(--hw-surface-2);
-    border: 1px solid var(--hw-border);
-    border-top-color: var(--hw-highlight-top);
-    border-radius: 3px;
-  }
-
-  .hw-crt-screen {
-    position: relative;
-    background-color: var(--hw-well);
-    border: 1px solid #242C38;
-    border-radius: 2px;
-  }
-
-  /* Vertical mechanical slide switch (Pro/Style & Mono/Stéréo) */
+  /* Vertical mechanical slide switch */
   .hw-slide-switch {
     width: 24px;
     height: 36px;
     border-radius: 2px;
-    background-color: var(--hw-well);
+    background-color: var(--hw-well-alt);
     border: 1px solid var(--hw-border-strong);
     position: relative;
     padding: 2px;
   }
-
   .hw-slide-actuator {
     position: absolute;
     left: 2px;
     right: 2px;
     height: 15px;
     border-radius: 1px;
-    background:
-      repeating-linear-gradient(
-        0deg,
-        rgba(218, 232, 245, 0.14) 0px,
-        rgba(218, 232, 245, 0.14) 1px,
-        transparent 1px,
-        transparent 3.5px
-      ),
-      #2B3442;
-    border: 1px solid #4B596D;
-    box-shadow: 0 1px 2px rgba(10, 12, 16, 0.55);
-    transition: transform 140ms var(--hw-ease), border-color 140ms var(--hw-ease);
+    background-color: var(--hw-btn-bg);
+    border: 1px solid var(--hw-border-strong);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    transition: transform 110ms var(--hw-ease), border-color 110ms var(--hw-ease);
   }
+  .hw-slide-actuator-top { top: 2px; transform: translateY(0); }
+  .hw-slide-actuator-bot { top: 2px; transform: translateY(15px); border-color: var(--hw-accent); }
 
-  .hw-slide-actuator-top {
-    top: 2px;
-    transform: translateY(0);
-  }
-
-  .hw-slide-actuator-bot {
-    top: 2px;
-    transform: translateY(15px);
-    border-color: var(--hw-accent);
-  }
-
-  /* Machined rotary dial body (matte surface + hairline rim) */
-  .hw-knob-body {
-    background-color: #202631;
-    border: 1px solid #465367;
-    box-shadow:
-      inset 0 1px 0 rgba(218, 232, 245, 0.12),
-      var(--hw-shadow-dense);
-  }
-
-  /* Collapsible "Modification audio" overlay layer */
+  /* Collapsible overlay panel */
   .hw-mod-overlay {
-    background-color: rgba(16, 19, 24, 0.95);
+    background-color: color-mix(in srgb, var(--hw-surface-1) 97%, transparent);
     backdrop-filter: blur(8px);
     border-top: 1px solid var(--hw-border-strong);
-    box-shadow: 0 -4px 14px rgba(10, 12, 16, 0.62);
-    animation: hw-layer-in 160ms var(--hw-ease) both;
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.35);
+    animation: hw-layer-in 120ms var(--hw-ease) both;
+  }
+
+  /* Engineer Footer Bar */
+  .hw-engineer-footer {
+    background-color: color-mix(in srgb, var(--hw-surface-2) 60%, var(--hw-canvas));
+    border-top: 1px solid var(--hw-border-strong);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--hw-text-muted);
+    font-variant-numeric: tabular-nums;
   }
 
   @keyframes hw-layer-in {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
   }
 }
 
-/* Reduced motion safety */
 @media (prefers-reduced-motion: reduce) {
   .hw-btn-3d,
   .hw-slide-actuator,
   .hw-led-icon,
-  .hw-led-pip,
   .hw-mod-overlay {
     transition: none !important;
     animation: none !important;

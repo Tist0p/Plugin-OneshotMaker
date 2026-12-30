@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AudioPostChain.h"
 #include "FeedbackStore.h"
 #include "OnnxAudioEngine.h"
 #include "PromptConditioner.h"
@@ -69,6 +70,28 @@ public:
     void setNormTargetDb(float targetDb);
     float getNormTargetDb() const noexcept { return normTargetDb.load(); }
 
+    // Post-chain mastering: Trim/Fades/ZeroCross, ADSR, Oversampling 1x/2x/4x, Limiter/Clipper, Tempo Sync
+    void setPostChainParams(const PostChainParams& params, bool rerender = true);
+    PostChainParams getPostChainParams() const;
+    PostChainMetrics getPostChainMetrics() const;
+    std::array<float, AudioPostChain::kSpectrumBins> getSpectrumBins() const;
+    void applyAutoTrimZeroCross();
+    void resetTrimAndFades();
+
+    // Theme mode (0 = Dark Matte, 1 = Light Lab)
+    void setThemeMode(int mode) noexcept { themeMode.store(mode == 1 ? 1 : 0); }
+    int getThemeMode() const noexcept { return themeMode.load(); }
+
+    // Live metering & host telemetry (zero-alloc atomics written in processBlock)
+    float getLivePeakL() const noexcept { return livePeakL.load(); }
+    float getLivePeakR() const noexcept { return livePeakR.load(); }
+    float getLiveRmsL() const noexcept { return liveRmsL.load(); }
+    float getLiveRmsR() const noexcept { return liveRmsR.load(); }
+    bool consumeLiveClipFlag() noexcept { return liveClipFlag.exchange(false); }
+    float getHostBpm() const noexcept { return hostBpm.load(); }
+    float getEffectiveBpm() const noexcept;
+    float getCpuLoadPercent() const noexcept { return cpuLoadPct.load(); }
+
     // Undo / Redo (max 20 actions)
     void pushUndoSnapshot();
     bool undo();
@@ -134,9 +157,10 @@ private:
 
     static constexpr size_t kMaxUndoSteps = 20;
 
-    static std::shared_ptr<const juce::AudioBuffer<float>> applyPostTransformToBuffer(
+    std::shared_ptr<const juce::AudioBuffer<float>> applyPostTransformToBuffer(
         const juce::AudioBuffer<float>& src, bool reverse, float targetPeakDb, bool stereoOutput,
-        float& outPeakDb, float& outRmsDb);
+        float& outPeakDb, float& outRmsDb, PostChainMetrics* outMetrics = nullptr,
+        std::array<float, AudioPostChain::kSpectrumBins>* outSpectrum = nullptr) const;
     void refreshPostProcessedBuffer(bool autoPlay);
     KickDspParams mergeDspWithLocks(const KickDspParams& incoming, const KickDspParams& current) const;
     void applyUndoSnapshot(const UndoSnapshot& snap);
@@ -170,7 +194,11 @@ private:
     std::atomic<bool> reverseEnabled { false };
     std::atomic<bool> stereoOutputEnabled { true };
     std::atomic<float> normTargetDb { -0.1f };
+    std::atomic<int> themeMode { 0 };
     std::atomic<uint64_t> undoRevision { 0 };
+    PostChainParams postChainParams;
+    PostChainMetrics lastPostMetrics;
+    std::array<float, AudioPostChain::kSpectrumBins> cachedSpectrum {};
 
     juce::String currentPrompt {
         "Kick techno industriel tres sec et percutant, sub propre a 50Hz, attaque claquante et saturation analogique."
@@ -198,6 +226,13 @@ private:
     std::atomic<float> playheadProgress { 0.0f };
     std::atomic<float> lastPeakDb { -0.4f };
     std::atomic<float> lastRmsDb { -9.5f };
+    std::atomic<float> livePeakL { 0.0f };
+    std::atomic<float> livePeakR { 0.0f };
+    std::atomic<float> liveRmsL { 0.0f };
+    std::atomic<float> liveRmsR { 0.0f };
+    std::atomic<bool> liveClipFlag { false };
+    std::atomic<float> hostBpm { 0.0f };
+    std::atomic<float> cpuLoadPct { 0.0f };
     std::atomic<uint64_t> jobSequenceId { 0 };
     std::atomic<uint64_t> generationVariationSeed { 0 };
     std::atomic<uint64_t> historyRevision { 0 };

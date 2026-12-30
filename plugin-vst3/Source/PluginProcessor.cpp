@@ -281,10 +281,25 @@ bool OneShotForgeAudioProcessor::isBusesLayoutSupported(const BusesLayout& layou
 void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
+    const double blockStartTicks = juce::Time::getHighResolutionTicks();
     buffer.clear();
 
     const int numOutSamples = buffer.getNumSamples();
     const int st = activeSoundType.load();
+
+    // 0. Host DAW tempo detection (zero allocation)
+    if (auto* ph = getPlayHead())
+    {
+        if (auto pos = ph->getPosition())
+        {
+            if (auto bpmOpt = pos->getBpm())
+            {
+                const float hb = static_cast<float>(*bpmOpt);
+                if (hb >= 40.0f && hb <= 240.0f)
+                    hostBpm.store(hb);
+            }
+        }
+    }
 
     // 1. Déclenchement manuel depuis l'UI (bouton Écouter / clic oscilloscope)
     if (manualTriggerRequested.exchange(false))
@@ -345,6 +360,10 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
 
     if (!localBuf || localBuf->getNumSamples() == 0)
     {
+        livePeakL.store(0.0f);
+        livePeakR.store(0.0f);
+        liveRmsL.store(0.0f);
+        liveRmsR.store(0.0f);
         playingFlag.store(false);
         playheadProgress.store(0.0f);
         return;
@@ -418,6 +437,42 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         }
     }
 
+    // 4. Zero-alloc live stereo Peak/RMS/Clip telemetry
+    float peakL = 0.0f;
+    float peakR = 0.0f;
+    double sqL = 0.0;
+    double sqR = 0.0;
+    if (numOutSamples > 0 && buffer.getNumChannels() > 0)
+    {
+        const float* outL = buffer.getReadPointer(0);
+        const float* outR = buffer.getNumChannels() > 1 ? buffer.getReadPointer(1) : outL;
+        for (int i = 0; i < numOutSamples; ++i)
+        {
+            const float l = outL[i];
+            const float r = outR[i];
+            const float al = std::abs(l);
+            const float ar = std::abs(r);
+            if (al > peakL) peakL = al;
+            if (ar > peakR) peakR = ar;
+            sqL += static_cast<double>(l) * l;
+            sqR += static_cast<double>(r) * r;
+        }
+        const float invN = 1.0f / static_cast<float>(numOutSamples);
+        livePeakL.store(peakL);
+        livePeakR.store(peakR);
+        liveRmsL.store(std::sqrt(static_cast<float>(sqL) * invN));
+        liveRmsR.store(std::sqrt(static_cast<float>(sqR) * invN));
+        if (peakL >= 0.999f || peakR >= 0.999f)
+            liveClipFlag.store(true);
+    }
+
+    const double elapsedSec = juce::Time::highResolutionTicksToSeconds(
+        juce::Time::getHighResolutionTicks() - blockStartTicks);
+    const double blockSec = static_cast<double>(juce::jmax(1, numOutSamples)) / juce::jmax(8000.0, currentSampleRate);
+    const float cpuInst = juce::jlimit(0.0f, 100.0f, static_cast<float>((elapsedSec / blockSec) * 100.0));
+    const float prevCpu = cpuLoadPct.load();
+    cpuLoadPct.store(prevCpu * 0.85f + cpuInst * 0.15f);
+
     playingFlag.store(isPlayingSample);
     playheadProgress.store(isPlayingSample
         ? static_cast<float>(playheadPos / static_cast<double>(totalSampleLen))
@@ -426,85 +481,25 @@ void OneShotForgeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
 
 std::shared_ptr<const juce::AudioBuffer<float>> OneShotForgeAudioProcessor::applyPostTransformToBuffer(
     const juce::AudioBuffer<float>& src, bool reverse, float targetPeakDb, bool stereoOutput,
-    float& outPeakDb, float& outRmsDb)
+    float& outPeakDb, float& outRmsDb, PostChainMetrics* outMetrics,
+    std::array<float, AudioPostChain::kSpectrumBins>* outSpectrum) const
 {
-    const int srcCh = src.getNumChannels();
-    const int numSamples = src.getNumSamples();
-    const int outCh = juce::jmax(2, srcCh);
-    auto dst = std::make_shared<juce::AudioBuffer<float>>(outCh, numSamples);
-
-    if (srcCh <= 0 || numSamples <= 0)
+    PostChainParams pc;
     {
-        outPeakDb = -60.0f;
-        outRmsDb = -60.0f;
-        return dst;
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        pc = postChainParams;
     }
+    pc.tempoBpm = getEffectiveBpm();
 
-    const float* srcL = src.getReadPointer(0);
-    const float* srcR = (srcCh > 1) ? src.getReadPointer(1) : srcL;
-
-    std::vector<float> workL(static_cast<size_t>(numSamples), 0.0f);
-    std::vector<float> workR(static_cast<size_t>(numSamples), 0.0f);
-
-    constexpr double sr = 44100.0;
-    const float lpAlpha = static_cast<float>(1.0 - std::exp((-2.0 * juce::MathConstants<double>::pi * 180.0) / sr));
-    const int delayLen = juce::jlimit(12, juce::jmax(12, numSamples - 1), static_cast<int>(std::round(sr * 0.0068)));
-    std::vector<float> sideDelay(static_cast<size_t>(delayLen), 0.0f);
-    float lpMid = 0.0f;
-    int dIdx = 0;
-
-    float maxAbs = 0.0f;
-    for (int i = 0; i < numSamples; ++i)
-    {
-        const int srcIdx = reverse ? (numSamples - 1 - i) : i;
-        const float lIn = srcL[srcIdx];
-        const float rIn = srcR[srcIdx];
-        const float mid = 0.5f * (lIn + rIn);
-        const float sideIn = 0.5f * (lIn - rIn);
-
-        if (!stereoOutput)
-        {
-            workL[static_cast<size_t>(i)] = mid;
-            workR[static_cast<size_t>(i)] = mid;
-        }
-        else
-        {
-            lpMid += lpAlpha * (mid - lpMid);
-            const float hiMid = mid - lpMid;
-            const float delayedHi = sideDelay[static_cast<size_t>(dIdx)];
-            sideDelay[static_cast<size_t>(dIdx)] = hiMid;
-            dIdx = (dIdx + 1) % delayLen;
-
-            // Mono-compatible complementary high-band side (sub < 180 Hz stays strictly centered)
-            const float wideSide = sideIn * 1.15f + delayedHi * 0.36f;
-            workL[static_cast<size_t>(i)] = lpMid + hiMid + wideSide;
-            workR[static_cast<size_t>(i)] = lpMid + hiMid - wideSide;
-        }
-
-        maxAbs = juce::jmax(maxAbs, std::abs(workL[static_cast<size_t>(i)]), std::abs(workR[static_cast<size_t>(i)]));
-    }
-
-    const float targetLin = std::pow(10.0f, snapNormTargetDb(targetPeakDb) / 20.0f);
-    const float gain = (maxAbs > 1.0e-5f) ? (targetLin / maxAbs) : 1.0f;
-
-    float* outL = dst->getWritePointer(0);
-    float* outR = dst->getWritePointer(1);
-    double sumSq = 0.0;
-    float finalPeak = 0.0f;
-    for (int i = 0; i < numSamples; ++i)
-    {
-        const float sL = juce::jlimit(-1.0f, 1.0f, workL[static_cast<size_t>(i)] * gain);
-        const float sR = juce::jlimit(-1.0f, 1.0f, workR[static_cast<size_t>(i)] * gain);
-        outL[i] = sL;
-        outR[i] = sR;
-        finalPeak = juce::jmax(finalPeak, std::abs(sL), std::abs(sR));
-        sumSq += 0.5 * (static_cast<double>(sL) * static_cast<double>(sL)
-                      + static_cast<double>(sR) * static_cast<double>(sR));
-    }
-
-    const float rms = static_cast<float>(std::sqrt(sumSq / static_cast<double>(numSamples)));
-    outPeakDb = 20.0f * std::log10(juce::jmax(finalPeak, 1.0e-4f));
-    outRmsDb = 20.0f * std::log10(juce::jmax(rms, 1.0e-4f));
+    PostChainMetrics metrics;
+    auto dst = AudioPostChain::process(src, 44100.0, reverse, snapNormTargetDb(targetPeakDb),
+                                       stereoOutput, pc, metrics);
+    outPeakDb = metrics.peakDb;
+    outRmsDb = metrics.rmsDb;
+    if (outMetrics != nullptr)
+        *outMetrics = metrics;
+    if (outSpectrum != nullptr && dst != nullptr && dst->getNumSamples() > 0)
+        AudioPostChain::computeSpectrumBins(*dst, 44100.0, *outSpectrum);
     return dst;
 }
 
@@ -520,12 +515,17 @@ void OneShotForgeAudioProcessor::refreshPostProcessedBuffer(bool autoPlay)
 
     float peakDb = -0.1f;
     float rmsDb = -10.0f;
+    PostChainMetrics metrics;
+    std::array<float, AudioPostChain::kSpectrumBins> spec {};
     auto transformed = applyPostTransformToBuffer(
-        *rawCopy, reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load(), peakDb, rmsDb);
+        *rawCopy, reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load(),
+        peakDb, rmsDb, &metrics, &spec);
 
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
         activeBuffer = transformed;
+        lastPostMetrics = metrics;
+        cachedSpectrum = spec;
         if (activeHistoryId > 0)
             sampleHistory.updateEntryRender(activeHistoryId, cachedDspParams, rawCopy, peakDb, rmsDb);
     }
@@ -534,6 +534,101 @@ void OneShotForgeAudioProcessor::refreshPostProcessedBuffer(bool autoPlay)
     historyRevision.fetch_add(1);
     if (autoPlay)
         manualTriggerRequested.store(true);
+}
+
+void OneShotForgeAudioProcessor::setPostChainParams(const PostChainParams& params, bool rerender)
+{
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        postChainParams = params;
+        postChainParams.trimStartNorm = juce::jlimit(0.0f, 0.92f, postChainParams.trimStartNorm);
+        postChainParams.trimEndNorm = juce::jlimit(postChainParams.trimStartNorm + 0.04f, 1.0f, postChainParams.trimEndNorm);
+        postChainParams.fadeInMs = juce::jlimit(0.0f, 120.0f, postChainParams.fadeInMs);
+        postChainParams.fadeOutMs = juce::jlimit(0.0f, 250.0f, postChainParams.fadeOutMs);
+        postChainParams.adsrAttackMs = juce::jlimit(0.0f, 600.0f, postChainParams.adsrAttackMs);
+        postChainParams.adsrDecayMs = juce::jlimit(5.0f, 1500.0f, postChainParams.adsrDecayMs);
+        postChainParams.adsrSustain = juce::jlimit(0.0f, 1.0f, postChainParams.adsrSustain);
+        postChainParams.adsrReleaseMs = juce::jlimit(5.0f, 1500.0f, postChainParams.adsrReleaseMs);
+        postChainParams.adsrCurveMode = juce::jlimit(0, 2, postChainParams.adsrCurveMode);
+        postChainParams.clipperDrive = juce::jlimit(0.0f, 1.0f, postChainParams.clipperDrive);
+        postChainParams.tempoSyncDiv = juce::jlimit(0, 5, postChainParams.tempoSyncDiv);
+        if (postChainParams.oversamplingFactor >= 4) postChainParams.oversamplingFactor = 4;
+        else if (postChainParams.oversamplingFactor >= 2) postChainParams.oversamplingFactor = 2;
+        else postChainParams.oversamplingFactor = 1;
+        if (postChainParams.limiterCeilingDb <= -0.65f) postChainParams.limiterCeilingDb = -1.0f;
+        else if (postChainParams.limiterCeilingDb <= -0.2f) postChainParams.limiterCeilingDb = -0.3f;
+        else postChainParams.limiterCeilingDb = -0.1f;
+    }
+    if (rerender)
+        refreshPostProcessedBuffer(false);
+}
+
+PostChainParams OneShotForgeAudioProcessor::getPostChainParams() const
+{
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    return postChainParams;
+}
+
+PostChainMetrics OneShotForgeAudioProcessor::getPostChainMetrics() const
+{
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    return lastPostMetrics;
+}
+
+std::array<float, AudioPostChain::kSpectrumBins> OneShotForgeAudioProcessor::getSpectrumBins() const
+{
+    const juce::SpinLock::ScopedLockType lock(stateLock);
+    return cachedSpectrum;
+}
+
+void OneShotForgeAudioProcessor::applyAutoTrimZeroCross()
+{
+    std::shared_ptr<const juce::AudioBuffer<float>> rawCopy;
+    PostChainParams pc;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        rawCopy = rawRenderedBuffer;
+        pc = postChainParams;
+    }
+    if (!rawCopy || rawCopy->getNumSamples() < 64)
+        return;
+
+    float sNorm = 0.0f;
+    float eNorm = 1.0f;
+    AudioPostChain::detectAutoTrimBounds(*rawCopy, true, sNorm, eNorm, -52.0f);
+    if (reverseEnabled.load())
+    {
+        const float rs = 1.0f - eNorm;
+        const float re = 1.0f - sNorm;
+        sNorm = rs;
+        eNorm = re;
+    }
+    pc.autoTrimSilence = false;
+    pc.zeroCrossSnap = true;
+    pc.trimStartNorm = sNorm;
+    pc.trimEndNorm = eNorm;
+    setPostChainParams(pc, true);
+}
+
+void OneShotForgeAudioProcessor::resetTrimAndFades()
+{
+    auto pc = getPostChainParams();
+    pc.trimStartNorm = 0.0f;
+    pc.trimEndNorm = 1.0f;
+    pc.fadeInMs = 1.5f;
+    pc.fadeOutMs = 4.0f;
+    pc.autoTrimSilence = false;
+    setPostChainParams(pc, true);
+}
+
+float OneShotForgeAudioProcessor::getEffectiveBpm() const noexcept
+{
+    const float hb = hostBpm.load();
+    if (hb >= 40.0f && hb <= 240.0f)
+        return hb;
+    if (auto* p = apvts.getRawParameterValue("loopBpm"))
+        return juce::jlimit(60.0f, 180.0f, p->load());
+    return 128.0f;
 }
 
 void OneShotForgeAudioProcessor::setParamLocked(int index, bool locked)
@@ -717,16 +812,21 @@ void OneShotForgeAudioProcessor::commitRenderedResult(const KickRenderResult& re
     std::shared_ptr<const juce::AudioBuffer<float>> rawBuf = result.buffer;
     std::shared_ptr<const juce::AudioBuffer<float>> processedBuf = rawBuf;
 
+    PostChainMetrics postMetrics;
+    std::array<float, AudioPostChain::kSpectrumBins> spec {};
     if (rawBuf != nullptr && rawBuf->getNumSamples() > 0)
     {
         processedBuf = applyPostTransformToBuffer(
-            *rawBuf, reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load(), finalPeakDb, finalRmsDb);
+            *rawBuf, reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load(),
+            finalPeakDb, finalRmsDb, &postMetrics, &spec);
     }
 
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
         rawRenderedBuffer = rawBuf;
         activeBuffer = processedBuf;
+        lastPostMetrics = postMetrics;
+        cachedSpectrum = spec;
         activeRawOnnxMono = result.rawOnnxMono;
         currentGenre = genreUsed;
         lastEngineStatus = result.statusMessage;
@@ -775,10 +875,19 @@ void OneShotForgeAudioProcessor::requestGenerateFromPrompt(const juce::String& p
     generatingFlag.store(true);
 
     const auto vocalTextCopy = getCurrentVocalText();
-    workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, varSeed, prompt, vocalTextCopy, genre, durationMs, lockedKeyIndex, soundType, currentDsp]() {
+    const auto pcCopy = getPostChainParams();
+    int effectiveDurationMs = durationMs;
+    if (pcCopy.tempoSyncDiv > 0)
+    {
+        const float synced = AudioPostChain::computeTempoSyncMs(pcCopy.tempoSyncDiv, getEffectiveBpm());
+        if (synced >= 80.0f)
+            effectiveDurationMs = juce::jlimit(120, 4500, juce::roundToInt(synced));
+    }
+
+    workerPool.addJob(new GenerationJob(myJobId, [this, myJobId, varSeed, prompt, vocalTextCopy, genre, effectiveDurationMs, lockedKeyIndex, soundType, currentDsp]() {
         if (myJobId != jobSequenceId.load())
             return;
-        auto rawParsed = PromptConditioner::parsePromptToDsp(prompt, genre, durationMs, lockedKeyIndex, soundType);
+        auto rawParsed = PromptConditioner::parsePromptToDsp(prompt, genre, effectiveDurationMs, lockedKeyIndex, soundType);
         rawParsed.vocalText = vocalTextCopy;
         rawParsed.vocalGender = currentDsp.vocalGender;
         rawParsed.vocalFormantShift = currentDsp.vocalFormantShift;
@@ -1474,6 +1583,24 @@ void OneShotForgeAudioProcessor::getStateInformation(juce::MemoryBlock& destData
     state.setProperty("reverseEnabled", reverseEnabled.load(), nullptr);
     state.setProperty("stereoOutputEnabled", stereoOutputEnabled.load(), nullptr);
     state.setProperty("normTargetDb", static_cast<double>(normTargetDb.load()), nullptr);
+    state.setProperty("themeMode", themeMode.load(), nullptr);
+    const auto pc = getPostChainParams();
+    state.setProperty("pc_trimStart", static_cast<double>(pc.trimStartNorm), nullptr);
+    state.setProperty("pc_trimEnd", static_cast<double>(pc.trimEndNorm), nullptr);
+    state.setProperty("pc_fadeInMs", static_cast<double>(pc.fadeInMs), nullptr);
+    state.setProperty("pc_fadeOutMs", static_cast<double>(pc.fadeOutMs), nullptr);
+    state.setProperty("pc_zeroCross", pc.zeroCrossSnap, nullptr);
+    state.setProperty("pc_adsrOn", pc.adsrEnabled, nullptr);
+    state.setProperty("pc_adsrA", static_cast<double>(pc.adsrAttackMs), nullptr);
+    state.setProperty("pc_adsrD", static_cast<double>(pc.adsrDecayMs), nullptr);
+    state.setProperty("pc_adsrS", static_cast<double>(pc.adsrSustain), nullptr);
+    state.setProperty("pc_adsrR", static_cast<double>(pc.adsrReleaseMs), nullptr);
+    state.setProperty("pc_adsrCurve", pc.adsrCurveMode, nullptr);
+    state.setProperty("pc_os", pc.oversamplingFactor, nullptr);
+    state.setProperty("pc_drive", static_cast<double>(pc.clipperDrive), nullptr);
+    state.setProperty("pc_ceil", static_cast<double>(pc.limiterCeilingDb), nullptr);
+    state.setProperty("pc_hardClip", pc.limiterHardClip, nullptr);
+    state.setProperty("pc_tempoSync", pc.tempoSyncDiv, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
 }
@@ -1500,6 +1627,26 @@ void OneShotForgeAudioProcessor::setStateInformation(const void* data, int sizeI
                 stereoOutputEnabled.store(static_cast<bool>(tree.getProperty("stereoOutputEnabled")));
             if (tree.hasProperty("normTargetDb"))
                 normTargetDb.store(snapNormTargetDb(static_cast<float>(static_cast<double>(tree.getProperty("normTargetDb")))));
+            if (tree.hasProperty("themeMode"))
+                setThemeMode(static_cast<int>(tree.getProperty("themeMode")));
+            auto pc = getPostChainParams();
+            if (tree.hasProperty("pc_trimStart")) pc.trimStartNorm = static_cast<float>(static_cast<double>(tree.getProperty("pc_trimStart")));
+            if (tree.hasProperty("pc_trimEnd")) pc.trimEndNorm = static_cast<float>(static_cast<double>(tree.getProperty("pc_trimEnd")));
+            if (tree.hasProperty("pc_fadeInMs")) pc.fadeInMs = static_cast<float>(static_cast<double>(tree.getProperty("pc_fadeInMs")));
+            if (tree.hasProperty("pc_fadeOutMs")) pc.fadeOutMs = static_cast<float>(static_cast<double>(tree.getProperty("pc_fadeOutMs")));
+            if (tree.hasProperty("pc_zeroCross")) pc.zeroCrossSnap = static_cast<bool>(tree.getProperty("pc_zeroCross"));
+            if (tree.hasProperty("pc_adsrOn")) pc.adsrEnabled = static_cast<bool>(tree.getProperty("pc_adsrOn"));
+            if (tree.hasProperty("pc_adsrA")) pc.adsrAttackMs = static_cast<float>(static_cast<double>(tree.getProperty("pc_adsrA")));
+            if (tree.hasProperty("pc_adsrD")) pc.adsrDecayMs = static_cast<float>(static_cast<double>(tree.getProperty("pc_adsrD")));
+            if (tree.hasProperty("pc_adsrS")) pc.adsrSustain = static_cast<float>(static_cast<double>(tree.getProperty("pc_adsrS")));
+            if (tree.hasProperty("pc_adsrR")) pc.adsrReleaseMs = static_cast<float>(static_cast<double>(tree.getProperty("pc_adsrR")));
+            if (tree.hasProperty("pc_adsrCurve")) pc.adsrCurveMode = static_cast<int>(tree.getProperty("pc_adsrCurve"));
+            if (tree.hasProperty("pc_os")) pc.oversamplingFactor = static_cast<int>(tree.getProperty("pc_os"));
+            if (tree.hasProperty("pc_drive")) pc.clipperDrive = static_cast<float>(static_cast<double>(tree.getProperty("pc_drive")));
+            if (tree.hasProperty("pc_ceil")) pc.limiterCeilingDb = static_cast<float>(static_cast<double>(tree.getProperty("pc_ceil")));
+            if (tree.hasProperty("pc_hardClip")) pc.limiterHardClip = static_cast<bool>(tree.getProperty("pc_hardClip"));
+            if (tree.hasProperty("pc_tempoSync")) pc.tempoSyncDiv = static_cast<int>(tree.getProperty("pc_tempoSync"));
+            setPostChainParams(pc, false);
             apvts.replaceState(tree);
             historyRevision.fetch_add(1);
             requestRenderFromCurrentDsp();

@@ -420,9 +420,16 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     brandLabel.setText("ONESHOT FORGE", juce::dontSendNotification);
     brandLabel.setJustificationType(juce::Justification::centredLeft);
-    brandLabel.setFont(juce::Font(juce::FontOptions(13.0f).withStyle("Bold")));
+    brandLabel.setFont(StudioTheme::makeDisplay(13.5f));
     brandLabel.setColour(juce::Label::textColourId, activeAccent);
     contentRoot.addAndMakeVisible(brandLabel);
+
+    themeToggleButton.getProperties().set("hwIcon", "sun");
+    themeToggleButton.setTooltip("Basculer theme : Sombre Mat / Clair Labo (T)");
+    themeToggleButton.onClick = [this]() {
+        applyTheme(activeTheme == StudioThemeId::DarkMatte ? StudioThemeId::LightLab : StudioThemeId::DarkMatte);
+    };
+    contentRoot.addAndMakeVisible(themeToggleButton);
 
     static constexpr std::array<const char*, 8> kCategoryLabels = {
         "Drums", "Basse", "Cordes", "Vent", "Claviers", "Synth", "Vocals", "VFX"
@@ -606,6 +613,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     contentRoot.addAndMakeVisible(loadOnnxButton);
     loadOnnxButton.onClick = [this]() { chooseAndLoadOnnxModel(); };
 
+    batchButton.getProperties().set("hwIcon", "batch");
     batchButton.setTooltip("Generer 4 variantes A/B/C/D et memoriser la meilleure prise pour l'IA");
     batchButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     contentRoot.addAndMakeVisible(batchButton);
@@ -634,18 +642,49 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
         contentRoot.addChildComponent(b);
     }
 
+    randomPromptButton.getProperties().set("hwIcon", "dice");
     randomPromptButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
+    randomPromptButton.setTooltip("Generer un prompt aleatoire (R)");
     randomPromptButton.onClick = [this]() { applyRandomPrompt(); };
     contentRoot.addAndMakeVisible(randomPromptButton);
 
     statusLabel.setText(audioProcessor.getLastEngineStatus(), juce::dontSendNotification);
     statusLabel.setColour(juce::Label::textColourId, kTextMuted);
-    statusLabel.setFont(juce::Font(juce::FontOptions(11.5f)));
-    contentRoot.addAndMakeVisible(statusLabel);
+    statusLabel.setFont(StudioTheme::makeMono(10.0f));
+    statusLabel.setVisible(false); // Replaced by sleek Engineer Info View footer
+    contentRoot.addChildComponent(statusLabel);
 
     waveformView.setOnClickAudition([this]() { audioProcessor.triggerSingleAudition(); });
+    waveformView.onHoverInfo = [this](const juce::String& t) { setInfoHover(t); };
+    waveformView.onPostChainChanged = [this](const PostChainParams& pc, bool commit) {
+        audioProcessor.setPostChainParams(pc, commit);
+        if (commit)
+            refreshPostChainUi();
+    };
     contentRoot.addAndMakeVisible(waveformView);
 
+    meterBridge.onHoverInfo = [this](const juce::String& t) { setInfoHover(t); };
+    contentRoot.addAndMakeVisible(meterBridge);
+
+    autoTrimButton.getProperties().set("hwIcon", "scissors");
+    autoTrimButton.setTooltip("Auto-trim silences + recalage zero-crossing (-52 dB)");
+    autoTrimButton.onClick = [this]() {
+        audioProcessor.applyAutoTrimZeroCross();
+        refreshPostChainUi();
+    };
+    contentRoot.addAndMakeVisible(autoTrimButton);
+
+    adsrToggleButton.setClickingTogglesState(true);
+    adsrToggleButton.setTooltip("Activer l'editeur d'enveloppe ADSR graphique sur la forme d'onde");
+    adsrToggleButton.onClick = [this]() {
+        auto pc = audioProcessor.getPostChainParams();
+        pc.adsrEnabled = adsrToggleButton.getToggleState();
+        audioProcessor.setPostChainParams(pc, true);
+        refreshPostChainUi();
+    };
+    contentRoot.addAndMakeVisible(adsrToggleButton);
+
+    reverseButton.getProperties().set("hwIcon", "reverse");
     reverseButton.setClickingTogglesState(true);
     reverseButton.setToggleState(audioProcessor.isReverseEnabled(), juce::dontSendNotification);
     reverseButton.onClick = [this]() {
@@ -702,6 +741,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     contentRoot.addAndMakeVisible(playButton);
     playButton.onClick = [this]() { audioProcessor.triggerSingleAudition(); };
 
+    loopButton.getProperties().set("hwIcon", "loop");
     loopButton.setClickingTogglesState(true);
     loopButton.setToggleState(apvts.getRawParameterValue("loopEnabled")->load() >= 0.5f, juce::dontSendNotification);
     loopButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
@@ -713,12 +753,13 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     };
 
     loopBpmLabel.setColour(juce::Label::textColourId, kTextMuted);
-    loopBpmLabel.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
+    loopBpmLabel.setFont(StudioTheme::makeMono(9.5f, true));
     contentRoot.addAndMakeVisible(loopBpmLabel);
 
     loopBpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     loopBpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
     loopBpmSlider.setTextBoxIsEditable(true);
+    loopBpmSlider.setDoubleClickReturnValue(true, 128.0);
     contentRoot.addAndMakeVisible(loopBpmSlider);
     loopBpmAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         apvts, "loopBpm", loopBpmSlider);
@@ -726,22 +767,30 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     dragToFlButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     contentRoot.addAndMakeVisible(dragToFlButton);
 
+    exportWavButton.getProperties().set("hwIcon", "export");
     exportWavButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     contentRoot.addAndMakeVisible(exportWavButton);
     exportWavButton.onClick = [this]() { chooseAndExportWav(); };
 
+    exportMp3Button.getProperties().set("hwIcon", "export");
     exportMp3Button.getProperties().set("hwPrimary", true);
     contentRoot.addAndMakeVisible(exportMp3Button);
     exportMp3Button.onClick = [this]() { chooseAndExportMp3(); };
 
     historyLabel.setColour(juce::Label::textColourId, kTextMuted);
-    historyLabel.setFont(juce::Font(juce::FontOptions(10.5f).withStyle("Bold")));
+    historyLabel.setFont(StudioTheme::makeDisplay(11.0f));
     contentRoot.addAndMakeVisible(historyLabel);
 
+    prevHistoryButton.setButtonText("");
+    prevHistoryButton.getProperties().set("hwIcon", "prev");
+    prevHistoryButton.setTooltip("Prise precedente (A/B)");
     prevHistoryButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     contentRoot.addAndMakeVisible(prevHistoryButton);
     prevHistoryButton.onClick = [this]() { audioProcessor.stepHistory(-1); };
 
+    nextHistoryButton.setButtonText("");
+    nextHistoryButton.getProperties().set("hwIcon", "next");
+    nextHistoryButton.setTooltip("Prise suivante (A/B)");
     nextHistoryButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     contentRoot.addAndMakeVisible(nextHistoryButton);
     nextHistoryButton.onClick = [this]() { audioProcessor.stepHistory(1); };
@@ -770,7 +819,7 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     modLayerRoot.setInterceptsMouseClicks(true, true);
     contentRoot.addChildComponent(modLayerRoot);
 
-    // 10 physical vertical synth faders (laid out in 2 banks of 5 inside overlay layer)
+    // 10 machined rotary knobs (laid out in 2 banks of 5 inside overlay layer)
     for (size_t i = 0; i < dspControls.size(); ++i)
     {
         auto& ctrl = dspControls[i];
@@ -779,20 +828,38 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
         ctrl.label.setText(ctrl.title, juce::dontSendNotification);
         ctrl.label.setColour(juce::Label::textColourId, kTextPrimary.withAlpha(0.88f));
-        ctrl.label.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+        ctrl.label.setFont(StudioTheme::makeDisplay(10.5f));
         ctrl.label.setJustificationType(juce::Justification::centred);
         modLayerRoot.addAndMakeVisible(ctrl.label);
 
-        ctrl.slider.setSliderStyle(juce::Slider::LinearVertical);
-        ctrl.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 68, 18);
+        ctrl.slider.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+        ctrl.slider.setRotaryParameters(juce::MathConstants<float>::pi * 1.25f,
+                                        juce::MathConstants<float>::pi * 2.75f, true);
+        ctrl.slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 17);
         ctrl.slider.setTextBoxIsEditable(true);
+        ctrl.slider.setVelocityBasedMode(false);
+        ctrl.slider.setMouseDragSensitivity(160);
+        if (auto* p = apvts.getParameter(ctrl.paramId))
+        {
+            const float defVal = p->convertFrom0to1(p->getDefaultValue());
+            ctrl.slider.setDoubleClickReturnValue(true, static_cast<double>(defVal));
+        }
         ctrl.slider.onDragStart = [this]() { audioProcessor.pushUndoSnapshot(); };
+        ctrl.slider.onValueChange = [this, i]() {
+            auto& c = dspControls[i];
+            setInfoHover(c.label.getText() + ": " + juce::String(c.slider.getValue(), 2)
+                         + "  (Shift+drag fin, double-clic reset)");
+        };
         modLayerRoot.addAndMakeVisible(ctrl.slider);
 
         ctrl.lockButton = std::make_unique<LockPadlockButton>([this, i](bool locked) {
             audioProcessor.setParamLocked(static_cast<int>(i), locked);
+            dspControls[i].slider.getProperties().set("knobLocked", locked);
+            dspControls[i].slider.repaint();
         });
-        ctrl.lockButton->setLocked(audioProcessor.isParamLocked(static_cast<int>(i)));
+        const bool isLocked = audioProcessor.isParamLocked(static_cast<int>(i));
+        ctrl.lockButton->setLocked(isLocked);
+        ctrl.slider.getProperties().set("knobLocked", isLocked);
         modLayerRoot.addAndMakeVisible(*ctrl.lockButton);
 
         ctrl.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
@@ -813,37 +880,139 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
 
     modLayerRoot.addAndMakeVisible(macroXyPad);
 
-    dspTitleLabel.setText("Modification Audio — DSP & Faders", juce::dontSendNotification);
+    // Master Post-Chain controls inside Modification overlay
+    transferCurve.onHoverInfo = [this](const juce::String& t) { setInfoHover(t); };
+    modLayerRoot.addAndMakeVisible(transferCurve);
+
+    masterSectionLabel.setFont(StudioTheme::makeDisplay(10.5f));
+    masterSectionLabel.setColour(juce::Label::textColourId, kTextMuted);
+    modLayerRoot.addAndMakeVisible(masterSectionLabel);
+
+    static constexpr std::array<const char*, 3> kOsLabels = { "1x", "2x", "4x" };
+    static constexpr std::array<int, 3> kOsVals = { 1, 2, 4 };
+    for (size_t i = 0; i < osButtons.size(); ++i)
+    {
+        auto& b = osButtons[i];
+        b.setButtonText(kOsLabels[i]);
+        b.setTooltip("Oversampling anti-aliasing (" + juce::String(kOsLabels[i]) + ")");
+        b.onClick = [this, i]() {
+            auto pc = audioProcessor.getPostChainParams();
+            pc.oversamplingFactor = kOsVals[i];
+            audioProcessor.setPostChainParams(pc, true);
+            refreshPostChainUi();
+        };
+        modLayerRoot.addAndMakeVisible(b);
+    }
+
+    static constexpr std::array<const char*, 3> kCeilLabels = { "-0.1", "-0.3", "-1.0" };
+    static constexpr std::array<float, 3> kCeilVals = { -0.1f, -0.3f, -1.0f };
+    for (size_t i = 0; i < limiterCeilButtons.size(); ++i)
+    {
+        auto& b = limiterCeilButtons[i];
+        b.setButtonText(kCeilLabels[i]);
+        b.setTooltip("Plafond limiteur master (" + juce::String(kCeilLabels[i]) + " dBTP)");
+        b.onClick = [this, i]() {
+            auto pc = audioProcessor.getPostChainParams();
+            pc.limiterCeilingDb = kCeilVals[i];
+            audioProcessor.setPostChainParams(pc, true);
+            refreshPostChainUi();
+        };
+        modLayerRoot.addAndMakeVisible(b);
+    }
+
+    limiterModeButton.setClickingTogglesState(true);
+    limiterModeButton.setTooltip("Mode clipper/limiteur : Soft (tanh) ou Hard");
+    limiterModeButton.onClick = [this]() {
+        auto pc = audioProcessor.getPostChainParams();
+        pc.limiterHardClip = limiterModeButton.getToggleState();
+        audioProcessor.setPostChainParams(pc, true);
+        refreshPostChainUi();
+    };
+    modLayerRoot.addAndMakeVisible(limiterModeButton);
+
+    clipDriveLabel.setFont(StudioTheme::makeMono(9.0f, true));
+    clipDriveLabel.setColour(juce::Label::textColourId, kTextMuted);
+    modLayerRoot.addAndMakeVisible(clipDriveLabel);
+
+    clipDriveSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    clipDriveSlider.setRange(0.0, 1.0, 0.01);
+    clipDriveSlider.setDoubleClickReturnValue(true, 0.0);
+    clipDriveSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 38, 18);
+    clipDriveSlider.onValueChange = [this]() {
+        auto pc = audioProcessor.getPostChainParams();
+        pc.clipperDrive = static_cast<float>(clipDriveSlider.getValue());
+        audioProcessor.setPostChainParams(pc, true);
+        transferCurve.setCurveParams(pc.clipperDrive, pc.limiterCeilingDb, pc.limiterHardClip,
+                                     audioProcessor.getPostChainMetrics().gainReductionDb);
+    };
+    modLayerRoot.addAndMakeVisible(clipDriveSlider);
+
+    adsrCurveBox.addItemList({ "Exp", "Lin", "Log" }, 1);
+    adsrCurveBox.setTooltip("Courbe d'enveloppe ADSR graphique");
+    adsrCurveBox.onChange = [this]() {
+        auto pc = audioProcessor.getPostChainParams();
+        pc.adsrCurveMode = juce::jlimit(0, 2, adsrCurveBox.getSelectedId() - 1);
+        audioProcessor.setPostChainParams(pc, true);
+        refreshPostChainUi();
+    };
+    modLayerRoot.addAndMakeVisible(adsrCurveBox);
+
+    tempoSyncBox.addItemList({ "FREE", "1/16", "1/8", "1/4", "1/2", "1B" }, 1);
+    tempoSyncBox.setTooltip("Synchronisation tempo DAW (FL Studio PlayHead ou BPM boucle)");
+    tempoSyncBox.onChange = [this]() {
+        auto pc = audioProcessor.getPostChainParams();
+        pc.tempoSyncDiv = juce::jlimit(0, 5, tempoSyncBox.getSelectedId() - 1);
+        audioProcessor.setPostChainParams(pc, false);
+        refreshPostChainUi();
+    };
+    modLayerRoot.addAndMakeVisible(tempoSyncBox);
+
+    resetTrimButton.getProperties().set("hwIcon", "reset");
+    resetTrimButton.setTooltip("Reinitialiser Trim Debut/Fin et Fades");
+    resetTrimButton.onClick = [this]() {
+        audioProcessor.resetTrimAndFades();
+        refreshPostChainUi();
+    };
+    modLayerRoot.addAndMakeVisible(resetTrimButton);
+
+    dspTitleLabel.setText("DSP & MASTERING", juce::dontSendNotification);
     dspTitleLabel.setColour(juce::Label::textColourId, kTextPrimary);
-    dspTitleLabel.setFont(juce::Font(juce::FontOptions(14.5f).withStyle("Bold")));
+    dspTitleLabel.setFont(StudioTheme::makeDisplay(14.0f));
     modLayerRoot.addAndMakeVisible(dspTitleLabel);
 
-    dspSubtitleLabel.setText(
-        "Cliquez sous un fader pour editer la valeur. Butee mecanique sur Tail entre Tight et Gated.",
-        juce::dontSendNotification);
+    dspSubtitleLabel.setText("Shift+drag fin  |  Double-clic reset  |  Clic valeur pour saisie", juce::dontSendNotification);
     dspSubtitleLabel.setColour(juce::Label::textColourId, kTextMuted);
-    dspSubtitleLabel.setFont(juce::Font(juce::FontOptions(11.0f)));
+    dspSubtitleLabel.setFont(StudioTheme::makeMono(9.2f));
     modLayerRoot.addAndMakeVisible(dspSubtitleLabel);
 
     tailShapeLabel.setColour(juce::Label::textColourId, kTextMuted);
-    tailShapeLabel.setFont(juce::Font(juce::FontOptions(10.0f).withStyle("Bold")));
+    tailShapeLabel.setFont(StudioTheme::makeDisplay(10.0f));
     modLayerRoot.addAndMakeVisible(tailShapeLabel);
 
+    resetAiButton.getProperties().set("hwIcon", "reset");
     resetAiButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     modLayerRoot.addAndMakeVisible(resetAiButton);
     resetAiButton.onClick = [this]() { audioProcessor.resetDspToAiBaseline(); };
 
-    undoButton.setTooltip("Annuler (Ctrl+Z) - max 20 actions");
+    undoButton.setButtonText("");
+    undoButton.getProperties().set("hwIcon", "undo");
+    undoButton.setTooltip("Annuler (Ctrl+Z)");
     undoButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     undoButton.onClick = [this]() { audioProcessor.undo(); };
     undoButton.setEnabled(audioProcessor.canUndo());
     modLayerRoot.addAndMakeVisible(undoButton);
 
-    redoButton.setTooltip("Retablir (Ctrl+Y) - max 20 actions");
+    redoButton.setButtonText("");
+    redoButton.getProperties().set("hwIcon", "redo");
+    redoButton.setTooltip("Retablir (Ctrl+Y)");
     redoButton.setColour(juce::TextButton::textColourOffId, kTextPrimary);
     redoButton.onClick = [this]() { audioProcessor.redo(); };
     redoButton.setEnabled(audioProcessor.canRedo());
     modLayerRoot.addAndMakeVisible(redoButton);
+
+    infoFooterLabel.setFont(StudioTheme::makeMono(9.5f));
+    infoFooterLabel.setJustificationType(juce::Justification::centredLeft);
+    contentRoot.addAndMakeVisible(infoFooterLabel);
 
     // Manual overlay layer (mutually exclusive with Modification audio)
     manualLayerRoot.paintCallback = [this](juce::Graphics& g) { paintManualLayer(g); };
@@ -869,10 +1038,14 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     refreshHistoryComboBox();
     lastSyncedHistoryRevision = audioProcessor.getHistoryRevision();
     lastSyncedUndoRevision = audioProcessor.getUndoRevision();
+    activeTheme = audioProcessor.getThemeMode() == 1 ? StudioThemeId::LightLab : StudioThemeId::DarkMatte;
+    applyTheme(activeTheme);
     applyCategoryAccent(juce::roundToInt(apvts.getRawParameterValue("category")->load()));
     updateDspControlLabels();
+    refreshPostChainUi();
     refreshOscilloscope();
-    startTimerHz(30);
+    lastTimerSec = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    startTimerHz(60);
     layoutContent();
 
     int initW = kBaseWidth;
@@ -1039,7 +1212,80 @@ bool OneShotForgeAudioProcessorEditor::keyPressed(const juce::KeyPress& key)
         setModLayerVisible(!modLayerVisible);
         return true;
     }
+    if (key.isKeyCode('T') || key.isKeyCode('t'))
+    {
+        applyTheme(activeTheme == StudioThemeId::DarkMatte ? StudioThemeId::LightLab : StudioThemeId::DarkMatte);
+        return true;
+    }
     return false;
+}
+
+void OneShotForgeAudioProcessorEditor::setInfoHover(const juce::String& text)
+{
+    infoHoverText = text;
+}
+
+void OneShotForgeAudioProcessorEditor::applyTheme(StudioThemeId id)
+{
+    activeTheme = id;
+    audioProcessor.setThemeMode(id == StudioThemeId::LightLab ? 1 : 0);
+    studioLookAndFeel.setTheme(id);
+    waveformView.setTheme(id);
+    meterBridge.setTheme(id);
+    transferCurve.setTheme(id);
+    themeToggleButton.getProperties().set("hwIcon", id == StudioThemeId::LightLab ? "moon" : "sun");
+
+    const auto p = StudioTheme::getPalette(id);
+    for (auto* lbl : { &soundTypeLabel, &vocalGenderLabel, &vocalFormantLabel, &vocalMelodyLabel,
+                       &durationLabel, &promptLabel, &vocalTextLabel, &normLabel, &filenameLabel,
+                       &loopBpmLabel, &historyLabel, &tailShapeLabel, &dspSubtitleLabel,
+                       &masterSectionLabel, &clipDriveLabel, &infoFooterLabel })
+    {
+        lbl->setColour(juce::Label::textColourId, p.textMuted);
+    }
+    dspTitleLabel.setColour(juce::Label::textColourId, p.textPrimary);
+    for (auto& ctrl : dspControls)
+        ctrl.label.setColour(juce::Label::textColourId, simpleStyleMode ? activeAccent : p.textPrimary);
+
+    promptEditor.applyColourToAllText(p.textPrimary);
+    vocalTextEditor.applyColourToAllText(p.textPrimary);
+    filenameTemplateEditor.applyColourToAllText(p.textPrimary);
+
+    refreshPostChainUi();
+    contentRoot.repaint();
+    modLayerRoot.repaint();
+    manualLayerRoot.repaint();
+    repaint();
+}
+
+void OneShotForgeAudioProcessorEditor::refreshPostChainUi()
+{
+    const auto pc = audioProcessor.getPostChainParams();
+    const auto m = audioProcessor.getPostChainMetrics();
+    waveformView.setPostChainParams(pc);
+    transferCurve.setCurveParams(pc.clipperDrive, pc.limiterCeilingDb, pc.limiterHardClip, m.gainReductionDb);
+
+    adsrToggleButton.setToggleState(pc.adsrEnabled, juce::dontSendNotification);
+    adsrToggleButton.getProperties().set("ledActive", pc.adsrEnabled);
+    adsrCurveBox.setSelectedId(pc.adsrCurveMode + 1, juce::dontSendNotification);
+    tempoSyncBox.setSelectedId(pc.tempoSyncDiv + 1, juce::dontSendNotification);
+    clipDriveSlider.setValue(pc.clipperDrive, juce::dontSendNotification);
+    limiterModeButton.setToggleState(pc.limiterHardClip, juce::dontSendNotification);
+    limiterModeButton.setButtonText(pc.limiterHardClip ? "Hard" : "Soft");
+    limiterModeButton.getProperties().set("ledActive", pc.limiterHardClip);
+
+    static constexpr std::array<int, 3> kOsVals = { 1, 2, 4 };
+    for (size_t i = 0; i < osButtons.size(); ++i)
+        osButtons[i].getProperties().set("ledActive", pc.oversamplingFactor == kOsVals[i]);
+
+    static constexpr std::array<float, 3> kCeilVals = { -0.1f, -0.3f, -1.0f };
+    for (size_t i = 0; i < limiterCeilButtons.size(); ++i)
+        limiterCeilButtons[i].getProperties().set("ledActive", std::abs(pc.limiterCeilingDb - kCeilVals[i]) < 0.08f);
+
+    for (auto& b : osButtons) b.repaint();
+    for (auto& b : limiterCeilButtons) b.repaint();
+    limiterModeButton.repaint();
+    adsrToggleButton.repaint();
 }
 
 void OneShotForgeAudioProcessorEditor::applyCategoryAccent(int catIdx)
@@ -1052,6 +1298,8 @@ void OneShotForgeAudioProcessorEditor::applyCategoryAccent(int catIdx)
 
     studioLookAndFeel.setAccentColour(activeAccent, activeAccentBright, activeAccentDim);
     waveformView.setAccentColour(activeAccent);
+    meterBridge.setAccentColour(activeAccent);
+    transferCurve.setAccentColour(activeAccent);
     uiModeToggle.setAccentColour(activeAccent, activeAccentBright);
     channelModeToggle.setAccentColour(activeAccent, activeAccentBright);
     tailRotaryKnob.setAccentColour(activeAccent, activeAccentBright);
@@ -1075,6 +1323,7 @@ void OneShotForgeAudioProcessorEditor::applyCategoryAccent(int catIdx)
     loopButton.setColour(juce::TextButton::textColourOnId, activeAccentBright);
 
     refreshPostTransformButtons();
+    refreshPostChainUi();
     refreshFeedbackUi();
     durationSlider.repaint();
     loopBpmSlider.repaint();
@@ -1403,11 +1652,16 @@ void OneShotForgeAudioProcessorEditor::refreshFeedbackUi()
 
 void OneShotForgeAudioProcessorEditor::timerCallback()
 {
+    const double nowSec = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    const float dt = juce::jlimit(0.004f, 0.1f, static_cast<float>(nowSec - lastTimerSec));
+    lastTimerSec = nowSec;
+
     const auto rev = audioProcessor.getHistoryRevision();
     if (rev != lastSyncedHistoryRevision)
     {
         lastSyncedHistoryRevision = rev;
         refreshHistoryComboBox();
+        refreshPostChainUi();
     }
 
     const auto uRev = audioProcessor.getUndoRevision();
@@ -1434,13 +1688,25 @@ void OneShotForgeAudioProcessorEditor::timerCallback()
     const int tailIdx = juce::roundToInt(audioProcessor.getApvts().getRawParameterValue("tailShape")->load());
     tailRotaryKnob.setShapeIndex(tailIdx);
 
+    const bool genActive = audioProcessor.isGeneratingAsync();
+    if (genActive)
+        genAnimPhase += dt * 1.15f;
+    else
+        genAnimPhase = 0.0f;
+
+    waveformView.setGenerating(genActive, genAnimPhase);
     waveformView.setPlayhead(audioProcessor.isCurrentlyPlaying(), audioProcessor.getPlayheadProgress());
+
+    const auto pm = audioProcessor.getPostChainMetrics();
+    meterBridge.updateLevels(audioProcessor.getLivePeakL(), audioProcessor.getLivePeakR(),
+                             audioProcessor.getLiveRmsL(), audioProcessor.getLiveRmsR(),
+                             audioProcessor.consumeLiveClipFlag(), pm.gainReductionDb, dt);
+
     refreshOscilloscope();
-    statusLabel.setText(
-        audioProcessor.isGeneratingAsync()
-            ? "Generation locale en cours..."
-            : audioProcessor.getLastEngineStatus(),
-        juce::dontSendNotification);
+
+    const juce::String line = genActive ? juce::String("Generation locale en cours...")
+        : (infoHoverText.isNotEmpty() ? infoHoverText : audioProcessor.getLastEngineStatus());
+    infoFooterLabel.setText(line, juce::dontSendNotification);
 }
 
 void OneShotForgeAudioProcessorEditor::refreshBatchButtons()
@@ -1465,16 +1731,17 @@ void OneShotForgeAudioProcessorEditor::refreshOscilloscope()
     const int pitchDecay = juce::roundToInt(apvts.getRawParameterValue("pitchDecayMs")->load());
     const int bodyDecay = juce::roundToInt(apvts.getRawParameterValue("bodyDecayMs")->load());
     const float subHz = apvts.getRawParameterValue("endFreqHz")->load();
-    const int bpm = juce::roundToInt(apvts.getRawParameterValue("loopBpm")->load());
+    const int bpm = juce::roundToInt(audioProcessor.getEffectiveBpm());
     const bool looping = apvts.getRawParameterValue("loopEnabled")->load() >= 0.5f;
     waveformView.setWaveformData(
-        audioProcessor.getWaveformBins(160),
+        audioProcessor.getWaveformBins(180),
         dur,
         audioProcessor.getLastPeakDb(),
         audioProcessor.getLastRmsDb());
+    waveformView.setSpectrumBins(audioProcessor.getSpectrumBins());
     waveformView.setStructureMarkers(
         pitchDecay, bodyDecay, subHz,
-        loopButton.getButtonText() + " · " + juce::String(bpm) + " BPM",
+        loopButton.getButtonText() + "  " + juce::String(bpm) + " BPM",
         looping);
 }
 
@@ -1548,7 +1815,7 @@ void OneShotForgeAudioProcessorEditor::chooseAndExportMp3()
 
 void OneShotForgeAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(kBgCanvas);
+    g.fillAll(StudioTheme::getPalette(activeTheme).canvas);
 }
 
 void OneShotForgeAudioProcessorEditor::setModLayerVisible(bool visible)
@@ -1560,6 +1827,7 @@ void OneShotForgeAudioProcessorEditor::setModLayerVisible(bool visible)
     settingsToggleButton.setOpen(visible);
     if (visible)
     {
+        refreshPostChainUi();
         modLayerRoot.toFront(false);
         manualToggleButton.toFront(false);
         settingsToggleButton.toFront(false);
@@ -1587,84 +1855,127 @@ void OneShotForgeAudioProcessorEditor::setManualLayerVisible(bool visible)
 
 void OneShotForgeAudioProcessorEditor::paintCanvas(juce::Graphics& g)
 {
-    g.fillAll(kBgCanvas);
+    const auto p = StudioTheme::getPalette(activeTheme);
+    g.fillAll(p.canvas);
 
-    // Powder-coated matte blue-slate rack chassis
-    auto chassis = juce::Rectangle<int>(0, 0, kBaseWidth, kBaseHeight).reduced(10).toFloat();
-    g.setColour(kChassisTop);
-    g.fillRoundedRectangle(chassis, 4.0f);
-    g.setColour(kTopHighlight);
-    g.drawHorizontalLine(static_cast<int>(chassis.getY() + 1.0f), chassis.getX() + 4.0f, chassis.getRight() - 4.0f);
-    g.setColour(kBorderSeam);
-    g.drawRoundedRectangle(chassis.reduced(0.5f), 4.0f, 1.0f);
+    // 3-plane raised anodized/powdercoat main chassis with subtle micro-grain
+    auto chassis = juce::Rectangle<int>(0, 0, kBaseWidth, kBaseHeight).reduced(8).toFloat();
+    g.setColour(p.chassis);
+    g.fillRoundedRectangle(chassis, 2.0f);
+    StudioTheme::paintSurfaceGrain(g, chassis.toNearestInt(), activeTheme);
+    g.setColour(p.bevelLight);
+    g.drawHorizontalLine(static_cast<int>(chassis.getY() + 1.0f), chassis.getX() + 2.0f, chassis.getRight() - 2.0f);
+    g.setColour(p.borderStrong);
+    g.drawRoundedRectangle(chassis.reduced(0.5f), 2.0f, 1.0f);
 
-    // Top control header plate
+    // Top control header plate + alignment ticks
     if (!headerPlateBounds.isEmpty())
     {
-        auto hf = headerPlateBounds.toFloat();
-        g.setColour(kHeaderTop);
-        g.fillRoundedRectangle(hf, 2.0f);
-        g.setColour(kTopHighlight);
-        g.drawHorizontalLine(static_cast<int>(hf.getY() + 1.0f), hf.getX() + 2.0f, hf.getRight() - 2.0f);
-        g.setColour(kBorderSeam);
-        g.drawRoundedRectangle(hf.reduced(0.5f), 2.0f, 1.0f);
+        StudioTheme::paintModulePlate(g, headerPlateBounds.toFloat(), p, true);
+        // Minimalist engraved geometric brand mark beside ONESHOT FORGE wordmark
+        const juce::Rectangle<float> markRect(static_cast<float>(headerPlateBounds.getX() + 76),
+                                              static_cast<float>(headerPlateBounds.getY() + 13),
+                                              20.0f, 20.0f);
+        VectorIcons::drawBrandMark(g, markRect, p.textPrimary, activeAccent);
     }
 
-    // Flat matte sub-panel plate for prompt input
-    drawSubpanelPlate(g, promptPlateBounds);
+    // Silkscreened prompt plate
+    if (!promptPlateBounds.isEmpty())
+        StudioTheme::paintModulePlate(g, promptPlateBounds.toFloat(), p, false);
 
-    // Four machined Phillips corner mounting screws on chassis
-    drawChassisScrew(g, chassis.getX() + 12.0f, chassis.getY() + 12.0f, 4.5f);
-    drawChassisScrew(g, chassis.getRight() - 12.0f, chassis.getY() + 12.0f, 4.5f);
-    drawChassisScrew(g, chassis.getX() + 12.0f, chassis.getBottom() - 12.0f, 4.5f);
-    drawChassisScrew(g, chassis.getRight() - 12.0f, chassis.getBottom() - 12.0f, 4.5f);
+    // Subtle chassis corner screws
+    drawChassisScrew(g, chassis.getX() + 10.0f, chassis.getY() + 10.0f, 3.8f);
+    drawChassisScrew(g, chassis.getRight() - 10.0f, chassis.getY() + 10.0f, 3.8f);
+    drawChassisScrew(g, chassis.getX() + 10.0f, chassis.getBottom() - 10.0f, 3.8f);
+    drawChassisScrew(g, chassis.getRight() - 10.0f, chassis.getBottom() - 10.0f, 3.8f);
+
+    // Engineer Footer Bar (24 px): left Info View label, right compact DSP telemetry
+    if (!footerBounds.isEmpty())
+    {
+        const auto fb = footerBounds.toFloat();
+        g.setColour(p.wellAlt.interpolatedWith(p.chassis, activeTheme == StudioThemeId::LightLab ? 0.55f : 0.35f));
+        g.fillRect(fb);
+        g.setColour(p.border);
+        g.drawHorizontalLine(static_cast<int>(fb.getY()), fb.getX(), fb.getRight());
+
+        const auto pc = audioProcessor.getPostChainParams();
+        const auto pm = audioProcessor.getPostChainMetrics();
+        const float dcPct = pm.dcOffsetAfter * 100.0f;
+        const float cpu = audioProcessor.getCpuLoadPercent();
+        const juce::String modelTag = audioProcessor.isOnnxModelLoaded()
+            ? audioProcessor.getLoadedOnnxModelName()
+            : juce::String("DSP LOCAL");
+        const juce::String rightMeta = "44.1 kHz   OS " + juce::String(pc.oversamplingFactor) + "x   DC "
+            + juce::String(dcPct, 2) + "%   GR -" + juce::String(pm.gainReductionDb, 1)
+            + " dB   CPU " + juce::String(cpu, 0) + "%   " + modelTag;
+
+        g.setColour(p.textMuted);
+        g.setFont(StudioTheme::makeMono(9.2f));
+        g.drawText(rightMeta, footerBounds.reduced(10, 0), juce::Justification::centredRight, false);
+    }
 }
 
 void OneShotForgeAudioProcessorEditor::paintModLayer(juce::Graphics& g)
 {
+    const auto p = StudioTheme::getPalette(activeTheme);
     const auto f = modLayerRoot.getLocalBounds().toFloat();
-    g.setColour(juce::Colour(0xf2101318));
-    g.fillRoundedRectangle(f, 2.0f);
-    g.setColour(kBorderStrong);
-    g.drawRoundedRectangle(f.reduced(0.5f), 2.0f, 1.0f);
-    g.setColour(kTopHighlight);
-    g.drawHorizontalLine(static_cast<int>(f.getY() + 1.0f), f.getX() + 2.0f, f.getRight() - 2.0f);
+    g.setColour(p.chassis.withAlpha(0.98f));
+    g.fillRect(f);
+    StudioTheme::paintSurfaceGrain(g, modLayerRoot.getLocalBounds(), activeTheme);
+    g.setColour(p.borderStrong);
+    g.drawRect(f.reduced(0.5f), 1.0f);
+    g.setColour(p.bevelLight);
+    g.drawHorizontalLine(static_cast<int>(f.getY() + 1.0f), f.getX() + 1.0f, f.getRight() - 1.0f);
 
-    drawSubpanelPlate(g, bankABounds, simpleStyleMode ? "CORPS & ENVELOPPE" : "OSCILLATEUR & ENVELOPPE");
-    drawSubpanelPlate(g, bankBBounds, simpleStyleMode ? "TIMBRE & CARACTERE" : "SATURATION & FILTRE");
+    if (!masterBarBounds.isEmpty())
+        StudioTheme::paintModulePlate(g, masterBarBounds.toFloat(), p, false);
+
+    auto drawSilkBank = [&](const juce::Rectangle<int>& r, const juce::String& title)
+    {
+        if (r.isEmpty()) return;
+        StudioTheme::paintModulePlate(g, r.toFloat(), p, true);
+        g.setColour(p.textMuted);
+        g.setFont(StudioTheme::makeDisplay(10.0f));
+        g.drawText(title, r.getX() + 10, r.getY() + 5, r.getWidth() - 20, 14, juce::Justification::centredLeft, false);
+        g.setColour(p.border);
+        g.drawHorizontalLine(r.getY() + 20, static_cast<float>(r.getX() + 10), static_cast<float>(r.getRight() - 10));
+    };
+
+    drawSilkBank(bankABounds, simpleStyleMode ? "CORPS & ENVELOPPE" : "OSCILLATEUR & ENVELOPPE");
+    drawSilkBank(bankBBounds, simpleStyleMode ? "TIMBRE & CARACTERE" : "SATURATION & FILTRE");
 }
 
 void OneShotForgeAudioProcessorEditor::paintManualLayer(juce::Graphics& g)
 {
+    const auto p = StudioTheme::getPalette(activeTheme);
     const auto f = manualLayerRoot.getLocalBounds().toFloat();
-    g.setColour(juce::Colour(0xf5101318));
-    g.fillRoundedRectangle(f, 2.0f);
-    g.setColour(kBorderStrong);
-    g.drawRoundedRectangle(f.reduced(0.5f), 2.0f, 1.0f);
-    g.setColour(kTopHighlight);
-    g.drawHorizontalLine(static_cast<int>(f.getY() + 1.0f), f.getX() + 2.0f, f.getRight() - 2.0f);
+    g.setColour(p.chassis.withAlpha(0.98f));
+    g.fillRect(f);
+    StudioTheme::paintSurfaceGrain(g, manualLayerRoot.getLocalBounds(), activeTheme);
+    g.setColour(p.borderStrong);
+    g.drawRect(f.reduced(0.5f), 1.0f);
 
     auto body = manualLayerRoot.getLocalBounds().reduced(24, 18);
     g.setColour(activeAccent);
-    g.setFont(juce::Font(juce::FontOptions(11.0f).withStyle("Bold")));
+    g.setFont(StudioTheme::makeDisplay(11.0f));
     g.drawText("DOCUMENTATION EMBARQUEE — 100 % HORS-LIGNE", body.removeFromTop(16), juce::Justification::centredLeft);
-    g.setColour(kTextPrimary);
-    g.setFont(juce::Font(juce::FontOptions(18.0f).withStyle("Bold")));
+    g.setColour(p.textPrimary);
+    g.setFont(StudioTheme::makeDisplay(18.0f));
     g.drawText("Manuel OneShot Forge", body.removeFromTop(26), juce::Justification::centredLeft);
     body.removeFromTop(10);
 
-    const int gap = 14;
+    const int gap = 16;
     const int colW = (body.getWidth() - gap) / 2;
     const int rowH = (body.getHeight() - gap - 36) / 2;
 
     auto drawCard = [&](const juce::Rectangle<int>& r, const juce::String& title, const juce::String& text) {
-        drawSubpanelPlate(g, r);
+        StudioTheme::paintModulePlate(g, r.toFloat(), p, false);
         auto inner = r.reduced(14, 12);
-        g.setColour(activeAccentBright);
-        g.setFont(juce::Font(juce::FontOptions(11.5f).withStyle("Bold")));
+        g.setColour(activeAccent);
+        g.setFont(StudioTheme::makeDisplay(11.5f));
         g.drawText(title, inner.removeFromTop(20), juce::Justification::centredLeft);
-        g.setColour(kTextPrimary.withAlpha(0.84f));
-        g.setFont(juce::Font(juce::FontOptions(11.2f)));
+        g.setColour(p.textSecondary);
+        g.setFont(StudioTheme::makeSans(11.0f));
         g.drawFittedText(text, inner, juce::Justification::topLeft, 9);
     };
 
@@ -1714,21 +2025,26 @@ void OneShotForgeAudioProcessorEditor::resized()
 
 void OneShotForgeAudioProcessorEditor::layoutContent()
 {
-    auto area = juce::Rectangle<int>(0, 0, kBaseWidth, kBaseHeight).reduced(26, 22);
+    auto area = juce::Rectangle<int>(0, 0, kBaseWidth, kBaseHeight).reduced(24, 16);
 
-    // Top Control Plate (2 clean rows):
-    // Left: Fixed-width vertical slide switch (Pro/Style — ZERO shift!)
-    // Row 1: Brand + 8 family category tabs (Drums, Basse, Cordes, Vent, Claviers, Synth, Vocals, VFX)
-    // Row 2: Son/Langue | Sound | Genre | Key Lock | Mono/Stereo switch | Duree horizontal fader
-    headerPlateBounds = area.removeFromTop(104).expanded(4, 2);
-    auto topBar = headerPlateBounds.reduced(14, 8);
+    // Reserve crisp 24 px Engineer Footer Bar at bottom
+    footerBounds = juce::Rectangle<int>(8, kBaseHeight - 32, kBaseWidth - 16, 24);
+    infoFooterLabel.setBounds(footerBounds.getX() + 10, footerBounds.getY(), 520, 24);
+    area.removeFromBottom(24);
+
+    // Top Control Plate (strict 8 px rhythm)
+    headerPlateBounds = area.removeFromTop(104).expanded(4, 0);
+    auto topBar = headerPlateBounds.reduced(12, 8);
 
     uiModeToggle.setBounds(topBar.removeFromLeft(50).withSizeKeepingCentre(50, 60));
     topBar.removeFromLeft(12);
 
     auto row1 = topBar.removeFromTop(30);
-    brandLabel.setBounds(row1.removeFromLeft(138));
-    row1.removeFromLeft(10);
+    row1.removeFromLeft(26); // space for engraved geometric brand mark
+    brandLabel.setBounds(row1.removeFromLeft(120));
+    row1.removeFromLeft(8);
+    themeToggleButton.setBounds(row1.removeFromRight(30).reduced(1, 2));
+    row1.removeFromRight(6);
     const int tabCount = static_cast<int>(categoryTabButtons.size());
     const int tabGap = 4;
     const int tabW = (row1.getWidth() - tabGap * (tabCount - 1)) / tabCount;
@@ -1741,7 +2057,7 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
 
     topBar.removeFromTop(6);
     auto row2 = topBar.removeFromTop(48);
-    soundTypeLabel.setBounds(row2.removeFromLeft(50).withSizeKeepingCentre(50, 28));
+    soundTypeLabel.setBounds(row2.removeFromLeft(46).withSizeKeepingCentre(46, 28));
     row2.removeFromLeft(4);
     if (vocalGenderBox.isVisible())
     {
@@ -1771,15 +2087,15 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     }
     else
     {
-        soundTypeBox.setBounds(row2.removeFromLeft(156).withSizeKeepingCentre(156, 28));
+        soundTypeBox.setBounds(row2.removeFromLeft(160).withSizeKeepingCentre(160, 28));
         row2.removeFromLeft(8);
-        genreBox.setBounds(row2.removeFromLeft(166).withSizeKeepingCentre(166, 28));
+        genreBox.setBounds(row2.removeFromLeft(168).withSizeKeepingCentre(168, 28));
         row2.removeFromLeft(8);
         keyLockBox.setBounds(row2.removeFromLeft(168).withSizeKeepingCentre(168, 28));
-        row2.removeFromLeft(10);
-        channelModeToggle.setBounds(row2.removeFromLeft(56).withSizeKeepingCentre(56, 46));
-        row2.removeFromLeft(10);
-        durationLabel.setBounds(row2.removeFromLeft(46).withSizeKeepingCentre(46, 28));
+        row2.removeFromLeft(8);
+        channelModeToggle.setBounds(row2.removeFromLeft(56).withSizeKeepingCentre(56, 44));
+        row2.removeFromLeft(8);
+        durationLabel.setBounds(row2.removeFromLeft(44).withSizeKeepingCentre(44, 28));
         row2.removeFromLeft(4);
         durationSlider.setBounds(row2.withSizeKeepingCentre(row2.getWidth(), 28));
     }
@@ -1787,16 +2103,16 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     area.removeFromTop(10);
 
     if (v0NoticeLabel.isVisible())
-        v0NoticeLabel.setBounds(area.removeFromTop(22));
+        v0NoticeLabel.setBounds(area.removeFromTop(20));
 
-    // Prompt panel + analog buttons (Generer, Charger .onnx, Random directly under Generer)
-    promptPlateBounds = area.removeFromTop(78);
+    // Prompt Plate + Action Deck
+    promptPlateBounds = area.removeFromTop(76);
     auto promptRow = promptPlateBounds.reduced(10, 8);
-    auto rightActions = promptRow.removeFromRight(306);
-    auto topActionRow = rightActions.removeFromTop(32);
-    generateButton.setBounds(topActionRow.removeFromLeft(184).reduced(2, 0));
-    rightActions.removeFromTop(4);
+    auto rightActions = promptRow.removeFromRight(308);
+    auto topActionRow = rightActions.removeFromTop(30);
+    generateButton.setBounds(topActionRow.removeFromLeft(182).reduced(2, 0));
     loadOnnxButton.setBounds(topActionRow.reduced(2, 0));
+    rightActions.removeFromTop(4);
     auto botActionRow = rightActions;
     batchButton.setBounds(botActionRow.removeFromLeft(90).reduced(2, 0));
     randomPromptButton.setBounds(botActionRow.removeFromLeft(94).reduced(2, 0));
@@ -1819,41 +2135,48 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
         promptEditor.setBounds(promptRow);
     }
 
-    area.removeFromTop(5);
-    statusLabel.setBounds(area.removeFromTop(18));
-    area.removeFromTop(6);
+    area.removeFromTop(10);
 
-    // CRT Oscilloscope + compact Reverse & Normalization strip directly underneath
-    waveformView.setBounds(area.removeFromTop(170));
-    area.removeFromTop(5);
+    // Recessed OLED Waveform + Stereo LED Peak/RMS/GR Meter Bridge
+    auto waveRow = area.removeFromTop(212);
+    meterBridge.setBounds(waveRow.removeFromRight(60));
+    waveRow.removeFromRight(8);
+    waveformView.setBounds(waveRow);
+
+    area.removeFromTop(6);
     auto waveUtilRow = area.removeFromTop(24);
-    reverseButton.setBounds(waveUtilRow.removeFromLeft(88));
-    waveUtilRow.removeFromLeft(14);
-    normLabel.setBounds(waveUtilRow.removeFromLeft(44));
+    reverseButton.setBounds(waveUtilRow.removeFromLeft(82));
+    waveUtilRow.removeFromLeft(4);
+    autoTrimButton.setBounds(waveUtilRow.removeFromLeft(66));
+    waveUtilRow.removeFromLeft(4);
+    adsrToggleButton.setBounds(waveUtilRow.removeFromLeft(56));
+    waveUtilRow.removeFromLeft(12);
+    normLabel.setBounds(waveUtilRow.removeFromLeft(40));
     waveUtilRow.removeFromLeft(4);
     for (size_t i = 0; i < normButtons.size(); ++i)
     {
-        normButtons[i].setBounds(waveUtilRow.removeFromLeft(66).reduced(1, 0));
+        normButtons[i].setBounds(waveUtilRow.removeFromLeft(62).reduced(1, 0));
         if (i + 1 < normButtons.size())
             waveUtilRow.removeFromLeft(3);
     }
     dragFormatBox.setBounds(waveUtilRow.removeFromRight(92));
     waveUtilRow.removeFromRight(6);
-    filenameTemplateEditor.setBounds(waveUtilRow.removeFromRight(248));
+    filenameTemplateEditor.setBounds(waveUtilRow.removeFromRight(232));
     waveUtilRow.removeFromRight(4);
     filenameLabel.setBounds(waveUtilRow.removeFromRight(36));
-    area.removeFromTop(8);
 
-    // Transport row: Arrow-only Play button + contextual Loop (+ Tempo fader) + FL Drag & Exports
-    auto transportRow = area.removeFromTop(62);
+    area.removeFromTop(10);
+
+    // Transport Row + Export Deck
+    auto transportRow = area.removeFromTop(60);
     auto leftGroup = transportRow.removeFromLeft(316);
     playButton.setBounds(leftGroup.removeFromLeft(48).removeFromTop(34));
-    leftGroup.removeFromLeft(10);
-    auto loopCol = leftGroup.removeFromLeft(250);
+    leftGroup.removeFromLeft(8);
+    auto loopCol = leftGroup.removeFromLeft(252);
     loopButton.setBounds(loopCol.removeFromTop(34));
-    loopCol.removeFromTop(5);
-    auto bpmRow = loopCol.removeFromTop(23);
-    loopBpmLabel.setBounds(bpmRow.removeFromLeft(50));
+    loopCol.removeFromTop(4);
+    auto bpmRow = loopCol.removeFromTop(22);
+    loopBpmLabel.setBounds(bpmRow.removeFromLeft(48));
     loopBpmSlider.setBounds(bpmRow);
 
     auto rightGroup = transportRow.removeFromRight(558);
@@ -1865,54 +2188,78 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
 
     area.removeFromTop(8);
 
-    // Session History (A/B) + 5-star Human Feedback on the right
+    // Session History (A/B) + 5-star Human Feedback
     auto historyRow = area.removeFromTop(28);
-    historyLabel.setBounds(historyRow.removeFromLeft(118));
-    prevHistoryButton.setBounds(historyRow.removeFromLeft(66).reduced(2, 0));
-    nextHistoryButton.setBounds(historyRow.removeFromLeft(66).reduced(2, 0));
+    historyLabel.setBounds(historyRow.removeFromLeft(110));
+    prevHistoryButton.setBounds(historyRow.removeFromLeft(30).reduced(1, 1));
+    nextHistoryButton.setBounds(historyRow.removeFromLeft(30).reduced(1, 1));
     historyRow.removeFromLeft(6);
-    submitFeedbackButton.setBounds(historyRow.removeFromRight(108).reduced(2, 0));
+    submitFeedbackButton.setBounds(historyRow.removeFromRight(104).reduced(2, 0));
     historyRow.removeFromRight(6);
-    starRatingBar.setBounds(historyRow.removeFromRight(140).reduced(0, 1));
+    starRatingBar.setBounds(historyRow.removeFromRight(136).reduced(0, 1));
     historyRow.removeFromRight(8);
     historyBox.setBounds(historyRow.reduced(0, 1));
 
-    // Compact chassis body ends cleanly after History/Rating row.
-    // Bottom-right corner reserves uncluttered slots for Manual (left) + Gear (right)
-    settingsToggleButton.setBounds(kBaseWidth - 60, kBaseHeight - 54, 34, 34);
-    manualToggleButton.setBounds(kBaseWidth - 100, kBaseHeight - 54, 34, 34);
+    // Bottom-right corner slots (above footer bar) for Manual (left) & Gear/DSP (right)
+    settingsToggleButton.setBounds(kBaseWidth - 54, kBaseHeight - 72, 34, 34);
+    manualToggleButton.setBounds(kBaseWidth - 94, kBaseHeight - 72, 34, 34);
 
-    // Collapsible "Modification audio" & "Manuel" overlay layers (cover main deck below header)
-    modLayerRoot.setBounds(18, 130, kBaseWidth - 36, kBaseHeight - 146);
-    manualLayerRoot.setBounds(18, 130, kBaseWidth - 36, kBaseHeight - 146);
-    auto modArea = modLayerRoot.getLocalBounds().reduced(16, 14);
+    // Overlay layers (cover deck cleanly between header and engineer footer)
+    modLayerRoot.setBounds(16, 126, kBaseWidth - 32, kBaseHeight - 162);
+    manualLayerRoot.setBounds(16, 126, kBaseWidth - 32, kBaseHeight - 162);
+    auto modArea = modLayerRoot.getLocalBounds().reduced(16, 12);
 
-    // Top deck inside overlay: Tail Rotary Knob + Macro XY Pad + title / Undo / Redo / Reset
-    auto tailRow = modArea.removeFromTop(112);
-    tailRotaryKnob.setBounds(tailRow.removeFromLeft(238));
-    tailRow.removeFromLeft(14);
-    macroXyPad.setBounds(tailRow.removeFromLeft(280));
-    tailRow.removeFromLeft(18);
-    auto titleCol = tailRow.reduced(0, 4);
+    // Top deck inside overlay: Tail Knob + Macro XY + Transfer Curve + Title/Actions
+    auto tailRow = modArea.removeFromTop(108);
+    tailRotaryKnob.setBounds(tailRow.removeFromLeft(224));
+    tailRow.removeFromLeft(12);
+    macroXyPad.setBounds(tailRow.removeFromLeft(256));
+    tailRow.removeFromLeft(12);
+    transferCurve.setBounds(tailRow.removeFromLeft(112).reduced(0, 2));
+    tailRow.removeFromLeft(16);
+    auto titleCol = tailRow.reduced(0, 2);
     auto tailHeaderRow = titleCol.removeFromTop(16);
     tailLockButton.setBounds(tailHeaderRow.removeFromLeft(16));
     tailHeaderRow.removeFromLeft(6);
     tailShapeLabel.setBounds(tailHeaderRow);
     dspTitleLabel.setBounds(titleCol.removeFromTop(22));
-    dspSubtitleLabel.setBounds(titleCol.removeFromTop(30));
-    titleCol.removeFromTop(4);
-    auto actionBtnRow = titleCol.removeFromTop(26);
-    resetAiButton.setBounds(actionBtnRow.removeFromLeft(152));
-    actionBtnRow.removeFromLeft(8);
-    undoButton.setBounds(actionBtnRow.removeFromLeft(62));
+    dspSubtitleLabel.setBounds(titleCol.removeFromTop(18));
+    titleCol.removeFromTop(6);
+    auto actionBtnRow = titleCol.removeFromTop(28);
+    resetAiButton.setBounds(actionBtnRow.removeFromLeft(156));
+    actionBtnRow.removeFromLeft(6);
+    undoButton.setBounds(actionBtnRow.removeFromLeft(34));
     actionBtnRow.removeFromLeft(4);
-    redoButton.setBounds(actionBtnRow.removeFromLeft(62));
+    redoButton.setBounds(actionBtnRow.removeFromLeft(34));
 
-    modArea.removeFromTop(12);
-    // Reserve clean bottom-right band so the gear button never collides with Bank B faders
-    modArea.removeFromBottom(44);
+    modArea.removeFromTop(8);
 
-    // 2 banks of 5 vertical physical synth faders (5 | gap | 5) with tiny Lock padlock beside each label
+    // Master Post-Chain strip: Oversampling (1x/2x/4x) | Limiter (-0.1/-0.3/-1.0, Soft/Hard, Clip) | ADSR Curve | Tempo Sync
+    masterBarBounds = modArea.removeFromTop(38);
+    auto mRow = masterBarBounds.reduced(10, 6);
+    masterSectionLabel.setBounds(mRow.removeFromLeft(94));
+    for (size_t i = 0; i < osButtons.size(); ++i)
+        osButtons[i].setBounds(mRow.removeFromLeft(34).reduced(1, 0));
+    mRow.removeFromLeft(10);
+    for (size_t i = 0; i < limiterCeilButtons.size(); ++i)
+        limiterCeilButtons[i].setBounds(mRow.removeFromLeft(42).reduced(1, 0));
+    mRow.removeFromLeft(4);
+    limiterModeButton.setBounds(mRow.removeFromLeft(50));
+    mRow.removeFromLeft(10);
+    clipDriveLabel.setBounds(mRow.removeFromLeft(34));
+    clipDriveSlider.setBounds(mRow.removeFromLeft(136));
+    mRow.removeFromLeft(12);
+    adsrCurveBox.setBounds(mRow.removeFromLeft(68));
+    mRow.removeFromLeft(8);
+    tempoSyncBox.setBounds(mRow.removeFromLeft(74));
+    mRow.removeFromLeft(8);
+    resetTrimButton.setBounds(mRow.removeFromLeft(100));
+
+    modArea.removeFromTop(8);
+    // Reserve bottom-right margin so corner gear/manual icons never overlap rotary knobs
+    modArea.removeFromBottom(42);
+
+    // 2 banks of 5 machined rotary knobs (5 | gap | 5)
     const int bankGap = 16;
     const int bankW = (modArea.getWidth() - bankGap) / 2;
     bankABounds = modArea.removeFromLeft(bankW);
@@ -1921,7 +2268,7 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
 
     auto layoutBank = [this](const juce::Rectangle<int>& bankRect, size_t startIndex) {
         auto inner = bankRect.reduced(10, 8);
-        inner.removeFromTop(18); // Space for engraved bank title header
+        inner.removeFromTop(18);
         const int colW = inner.getWidth() / 5;
         for (size_t i = 0; i < 5; ++i)
         {
@@ -1929,17 +2276,18 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
                 inner.getX() + static_cast<int>(i) * colW,
                 inner.getY(),
                 colW,
-                inner.getHeight()).reduced(2, 0);
+                inner.getHeight()).reduced(2, 2);
 
             auto& ctrl = dspControls[startIndex + i];
-            auto labelRow = cell.removeFromTop(20);
+            auto labelRow = cell.removeFromTop(18);
             if (ctrl.lockButton != nullptr)
             {
-                ctrl.lockButton->setBounds(labelRow.removeFromRight(15).withSizeKeepingCentre(15, 15));
+                ctrl.lockButton->setBounds(labelRow.removeFromRight(14).withSizeKeepingCentre(14, 14));
                 labelRow.removeFromRight(2);
             }
             ctrl.label.setBounds(labelRow);
-            ctrl.slider.setBounds(cell);
+            ctrl.slider.setBounds(cell.withSizeKeepingCentre(juce::jmin(cell.getWidth(), 94),
+                                                             juce::jmin(cell.getHeight(), 112)));
         }
     };
 

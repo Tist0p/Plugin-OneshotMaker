@@ -1,3 +1,4 @@
+#include "../Source/AudioPostChain.h"
 #include "../Source/FeedbackStore.h"
 #include "../Source/OnnxAudioEngine.h"
 #include "../Source/PromptConditioner.h"
@@ -700,6 +701,91 @@ int main()
         for (int i = 0; i < rH2.buffer->getNumSamples(); ++i)
             wideLrDiff += std::abs(rH2.buffer->getSample(0, i) - rH2.buffer->getSample(1, i));
         assert(wideLrDiff / static_cast<float>(rH2.buffer->getNumSamples()) > 0.005f);
+    }
+
+    // Test 14 : AudioPostChain (DC offset, auto-trim zero-cross, fades, ADSR, OS 1x/2x/4x, limiter, sync, FFT)
+    {
+        constexpr double sr = 44100.0;
+        constexpr int totalLen = 22050; // 500 ms
+        juce::AudioBuffer<float> testBuf(2, totalLen);
+        testBuf.clear();
+
+        // Inject 100 ms leading silence, DC-biased 180 Hz sine, and 100 ms trailing silence
+        for (int i = 4410; i < 17640; ++i)
+        {
+            const float s = 0.25f + 0.55f * std::sin(2.0f * juce::MathConstants<float>::pi * 180.0f * static_cast<float>(i) / static_cast<float>(sr));
+            testBuf.setSample(0, i, s);
+            testBuf.setSample(1, i, s * 0.9f);
+        }
+
+        // Tempo sync timing math
+        assert(std::abs(AudioPostChain::computeTempoSyncMs(1, 120.0f) - 125.0f) < 0.1f);
+        assert(std::abs(AudioPostChain::computeTempoSyncMs(2, 120.0f) - 250.0f) < 0.1f);
+        assert(std::abs(AudioPostChain::computeTempoSyncMs(3, 120.0f) - 500.0f) < 0.1f);
+        assert(std::abs(AudioPostChain::computeTempoSyncMs(5, 120.0f) - 2000.0f) < 0.1f);
+
+        // ADSR curve monotonicity & separation (Exp < Lin < Log at midpoint)
+        const float cExp = AudioPostChain::evalAdsrCurve(0.5f, 0);
+        const float cLin = AudioPostChain::evalAdsrCurve(0.5f, 1);
+        const float cLog = AudioPostChain::evalAdsrCurve(0.5f, 2);
+        assert(cExp < cLin && cLin < cLog);
+
+        // Auto-trim + zero-crossing snap should cut leading/trailing silence cleanly
+        float trimS = 0.0f, trimE = 1.0f;
+        AudioPostChain::detectAutoTrimBounds(testBuf, true, trimS, trimE, -52.0f);
+        assert(trimS > 0.15f && trimS < 0.25f);
+        assert(trimE > 0.75f && trimE < 0.85f);
+
+        // Verify DC offset removal, fades, ADSR, oversampling 1x/2x/4x & calibrated ceilings
+        const float ceilings[] = { -0.1f, -0.3f, -1.0f };
+        const int osFactors[] = { 1, 2, 4 };
+        for (int idx = 0; idx < 3; ++idx)
+        {
+            PostChainParams pc;
+            pc.autoTrimSilence = true;
+            pc.zeroCrossSnap = true;
+            pc.fadeInMs = 3.0f;
+            pc.fadeOutMs = 6.0f;
+            pc.adsrEnabled = true;
+            pc.adsrAttackMs = 8.0f;
+            pc.adsrDecayMs = 120.0f;
+            pc.adsrSustain = 0.65f;
+            pc.adsrReleaseMs = 90.0f;
+            pc.adsrCurveMode = idx;
+            pc.oversamplingFactor = osFactors[idx];
+            pc.clipperDrive = 0.65f;
+            pc.limiterCeilingDb = ceilings[idx];
+            pc.limiterHardClip = (idx == 2);
+
+            PostChainMetrics metrics;
+            const auto out = AudioPostChain::process(testBuf, sr, false, -0.1f, true, pc, metrics);
+            assert(out != nullptr && out->getNumSamples() > 1000);
+            assert(metrics.dcOffsetBefore > 0.05f);
+            assert(metrics.dcOffsetAfter < 0.03f);
+            assert(metrics.gainReductionDb > 0.0f);
+            assert(metrics.trimmedMs > 200.0f && metrics.trimmedMs < 400.0f);
+
+            const float ceilLin = std::pow(10.0f, ceilings[idx] / 20.0f);
+            for (int i = 0; i < out->getNumSamples(); ++i)
+            {
+                const float l = out->getSample(0, i);
+                const float r = out->getSample(1, i);
+                assert(std::isfinite(l) && std::isfinite(r));
+                assert(std::abs(l) <= ceilLin + 0.005f);
+                assert(std::abs(r) <= ceilLin + 0.005f);
+            }
+
+            // 64-bin FFT spectrum must show energy near 180 Hz
+            std::array<float, AudioPostChain::kSpectrumBins> bins {};
+            AudioPostChain::computeSpectrumBins(*out, sr, bins);
+            float maxBin = 0.0f;
+            for (float b : bins)
+            {
+                assert(std::isfinite(b) && b >= 0.0f && b <= 1.0f);
+                maxBin = std::max(maxBin, b);
+            }
+            assert(maxBin > 0.35f);
+        }
     }
 
     std::cout << "OneShotForge C++ EngineTests OK\n";

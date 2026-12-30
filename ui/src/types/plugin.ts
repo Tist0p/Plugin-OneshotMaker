@@ -39,6 +39,44 @@ export type OutputChannelMode = "mono" | "stereo";
 export type VocalGender = "female" | "male";
 export type VocalMelodyMode = "spoken" | "rising" | "falling" | "arch" | "trap_chop" | "adlib";
 export type DragExportFormat = "wav" | "mp3";
+export type ThemeMode = "dark" | "light";
+export type AdsrCurveMode = "exp" | "lin" | "log";
+export type OversamplingFactor = 1 | 2 | 4;
+export type LimiterCeilingDb = -0.1 | -0.3 | -1.0;
+export type TempoSyncDiv = "free" | "1/16" | "1/8" | "1/4" | "1/2" | "1bar";
+
+export interface PostChainParams {
+  trimStartNorm: number;
+  trimEndNorm: number;
+  fadeInMs: number;
+  fadeOutMs: number;
+  autoTrimSilence: boolean;
+  zeroCrossSnap: boolean;
+  adsrEnabled: boolean;
+  adsrAttackMs: number;
+  adsrDecayMs: number;
+  adsrSustain: number;
+  adsrReleaseMs: number;
+  adsrCurveMode: AdsrCurveMode;
+  oversamplingFactor: OversamplingFactor;
+  clipperDrive: number;
+  limiterCeilingDb: LimiterCeilingDb;
+  limiterHardClip: boolean;
+  tempoSyncDiv: TempoSyncDiv;
+  tempoBpm: number;
+}
+
+export interface PostChainMetrics {
+  peakDb: number;
+  truePeakDb: number;
+  rmsDb: number;
+  dcOffsetBefore: number;
+  dcOffsetAfter: number;
+  gainReductionDb: number;
+  effectiveTrimStart: number;
+  effectiveTrimEnd: number;
+  trimmedMs: number;
+}
 
 export type LockableParamKey =
   | "startFreqHz"

@@ -57,6 +57,16 @@ juce_add_plugin(OneShotForge
     COPY_PLUGIN_AFTER_BUILD ${OSF_COPY_PLUGIN_AFTER_BUILD}
 )
 
+juce_add_binary_data(OneShotForgeAssets
+    SOURCES
+        Assets/Fonts/JetBrainsMono-Regular.ttf
+        Assets/Fonts/JetBrainsMono-Medium.ttf
+        Assets/Fonts/JetBrainsMono-Bold.ttf
+        Assets/Fonts/LiberationSans-Regular.ttf
+        Assets/Fonts/LiberationSans-Bold.ttf
+        Assets/Fonts/LiberationSansNarrow-Bold.ttf
+)
+
 target_sources(OneShotForge
     PRIVATE
         Source/PluginProcessor.cpp
@@ -65,8 +75,14 @@ target_sources(OneShotForge
         Source/PluginEditor.h
         Source/StudioLookAndFeel.cpp
         Source/StudioLookAndFeel.h
+        Source/StudioTheme.h
+        Source/VectorIcons.h
+        Source/MeterBridgeComponent.cpp
+        Source/MeterBridgeComponent.h
         Source/WaveformComponent.cpp
         Source/WaveformComponent.h
+        Source/AudioPostChain.cpp
+        Source/AudioPostChain.h
         Source/OnnxAudioEngine.cpp
         Source/OnnxAudioEngine.h
         Source/VocalSynth.cpp
@@ -100,6 +116,7 @@ endif()
 
 target_link_libraries(OneShotForge
     PRIVATE
+        OneShotForgeAssets
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_dsp
@@ -117,6 +134,8 @@ juce_add_console_app(OneShotForgeTests PRODUCT_NAME "OneShotForgeTests")
 target_sources(OneShotForgeTests
     PRIVATE
         Tests/EngineTests.cpp
+        Source/AudioPostChain.cpp
+        Source/AudioPostChain.h
         Source/OnnxAudioEngine.cpp
         Source/OnnxAudioEngine.h
         Source/VocalSynth.cpp

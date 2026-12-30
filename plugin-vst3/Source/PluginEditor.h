@@ -1,7 +1,9 @@
 #pragma once
 
+#include "MeterBridgeComponent.h"
 #include "PluginProcessor.h"
 #include "StudioLookAndFeel.h"
+#include "VectorIcons.h"
 #include "WaveformComponent.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -996,10 +998,13 @@ private:
     void setModLayerVisible(bool visible);
     void setManualLayerVisible(bool visible);
     void refreshBatchButtons();
+    void refreshPostChainUi();
+    void applyTheme(StudioThemeId id);
+    void setInfoHover(const juce::String& text);
     void layoutContent();
 
     static constexpr int kBaseWidth  = 1120;
-    static constexpr int kBaseHeight = 626;
+    static constexpr int kBaseHeight = 656;
 
     OneShotForgeAudioProcessor& audioProcessor;
     StudioLookAndFeel studioLookAndFeel;
@@ -1042,8 +1047,12 @@ private:
     juce::TextButton loadOnnxButton { "Charger .onnx" };
     juce::Label statusLabel;
 
-    // CRT Oscilloscope + compact Reverse & Normalization bar directly underneath
+    // CRT Oscilloscope + Stereo LED Meter Bridge + compact Trim/Reverse/Norm bar
     WaveformComponent waveformView;
+    MeterBridgeComponent meterBridge;
+    juce::TextButton themeToggleButton { "" };
+    juce::TextButton autoTrimButton { "Trim" };
+    juce::TextButton adsrToggleButton { "ADSR" };
     juce::TextButton reverseButton { "Reverse" };
     juce::Label normLabel { {}, "NORM" };
     std::array<juce::TextButton, 3> normButtons;
@@ -1090,11 +1099,26 @@ private:
     juce::TextButton undoButton { "Undo" };
     juce::TextButton redoButton { "Redo" };
 
+    // Master Post-Chain & Transfer Curve inside Modification overlay
+    TransferCurveComponent transferCurve;
+    juce::Label masterSectionLabel { {}, "MASTER & SYNC" };
+    std::array<juce::TextButton, 3> osButtons;
+    std::array<juce::TextButton, 3> limiterCeilButtons;
+    juce::TextButton limiterModeButton { "Soft" };
+    juce::Label clipDriveLabel { {}, "CLIP" };
+    juce::Slider clipDriveSlider;
+    juce::ComboBox adsrCurveBox;
+    juce::ComboBox tempoSyncBox;
+    juce::TextButton resetTrimButton { "Reset Trim" };
+    juce::Label infoFooterLabel;
+
     // Layout sub-panel rects painted as flat matte panels in paint()
     juce::Rectangle<int> headerPlateBounds;
     juce::Rectangle<int> promptPlateBounds;
     juce::Rectangle<int> bankABounds;
     juce::Rectangle<int> bankBBounds;
+    juce::Rectangle<int> masterBarBounds;
+    juce::Rectangle<int> footerBounds;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> vocalGenderAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> vocalFormantAttachment;
@@ -1117,6 +1141,10 @@ private:
     uint64_t lastSyncedUndoRevision = 0;
     uint64_t lastSyncedBatchRevision = 0;
     uint64_t randomPromptCounter = 1;
+    StudioThemeId activeTheme = StudioThemeId::DarkMatte;
+    juce::String infoHoverText;
+    double lastTimerSec = 0.0;
+    float genAnimPhase = 0.0f;
     juce::Colour activeAccent       { 0xff5cb8ff };
     juce::Colour activeAccentBright { 0xffb3ddff };
     juce::Colour activeAccentDim    { 0xff2d6c99 };

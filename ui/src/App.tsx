@@ -1,12 +1,36 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, BookOpen, Check, Download, GripVertical, Layers, Loader2, Play, Repeat, Settings, Shuffle, Square, Star, Wand2 } from "lucide-react";
+import {
+  Activity,
+  ArrowLeftRight,
+  BookOpen,
+  Check,
+  Download,
+  GripVertical,
+  Layers,
+  Loader2,
+  Moon,
+  Play,
+  Repeat,
+  Scissors,
+  Settings,
+  Shuffle,
+  Square,
+  Star,
+  Sun,
+  Wand2,
+} from "lucide-react";
 import { blobToBase64, encodeMp3Blob, encodeWavBlob, triggerDownload } from "./audio/exporters";
 import {
-  applyPostBufferTransform,
   playAudioBuffer,
   renderKickOneShot,
   renderPercussionOneShot,
 } from "./audio/kickEngine";
+import {
+  applyFullPostChain,
+  computeTempoSyncMs,
+  DEFAULT_POST_CHAIN_PARAMS,
+  detectAutoTrimBounds,
+} from "./audio/postChain";
 import { generateLocalKickParams, generateRandomPrompt, MUSICAL_KEYS } from "./audio/localPromptEngine";
 import {
   EXTENDED_BASE_PROFILES,
@@ -26,7 +50,10 @@ import {
   type NormTargetDb,
   type OutputChannelMode,
   type PluginCategory,
+  type PostChainMetrics,
+  type PostChainParams,
   type SoundType,
+  type ThemeMode,
   type VocalGender,
   type VocalMelodyMode,
 } from "./types/plugin";
@@ -556,10 +583,32 @@ export default function App() {
   const [showModLayer, setShowModLayer] = useState<boolean>(false);
   const [showManualLayer, setShowManualLayer] = useState<boolean>(false);
 
+  // Dual studio theme (Sombre Mat / Clair Labo) + hardware post-chain state
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    try {
+      return localStorage.getItem("osf_theme") === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+  const [postParams, setPostParams] = useState<PostChainParams>(DEFAULT_POST_CHAIN_PARAMS);
+  const [spectrumBins, setSpectrumBins] = useState<number[]>([]);
+  const [postMetrics, setPostMetrics] = useState<PostChainMetrics | null>(null);
+  const [infoHover, setInfoHover] = useState<string>("");
+
   const isKickMode = soundType === "kick";
   const isVocalMode = soundType === "vocal_en" || soundType === "vocal_fr";
   const canGenerate = true;
   const loopConfig = useMemo(() => getContextualLoopConfig(soundType), [soundType]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", themeMode === "dark");
+    try {
+      localStorage.setItem("osf_theme", themeMode);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [themeMode]);
 
   useEffect(() => {
     try {
@@ -627,15 +676,18 @@ export default function App() {
     renderPromise
       .then((res) => {
         if (cancelled) return;
-        const post = applyPostBufferTransform(
+        const post = applyFullPostChain(
           res.audioBuffer,
           reverseEnabled,
           normTargetDb,
-          channelMode
+          channelMode,
+          { ...postParams, tempoBpm: loopBpm }
         );
         audioBufferRef.current = post.audioBuffer;
         setAudioBuffer(post.audioBuffer);
-        setWaveform(post.waveform);
+        setWaveform(new Float32Array(post.waveform));
+        setSpectrumBins(post.spectrum);
+        setPostMetrics(post.metrics);
         setPeakDb(post.peakDb);
         setRmsDb(post.rmsDb);
 
@@ -663,7 +715,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [params, category, soundType, renderSeed, canGenerate, reverseEnabled, normTargetDb, channelMode, dragExportFormat]);
+  }, [params, category, soundType, renderSeed, canGenerate, reverseEnabled, normTargetDb, channelMode, dragExportFormat, postParams, loopBpm]);
 
   const stopPlayheadAnim = useCallback(() => {
     if (rafRef.current !== null) {
@@ -884,6 +936,9 @@ export default function App() {
         e.preventDefault();
         setShowManualLayer(false);
         setShowModLayer((prev) => !prev);
+      } else if (keyLower === "t") {
+        e.preventDefault();
+        setThemeMode((prev) => (prev === "dark" ? "light" : "dark"));
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1076,11 +1131,14 @@ export default function App() {
     setIsGenerating(true);
 
     try {
-      // 100% local zero-API prompt understanding & parameter generation (respects Lock toggles!)
+      const syncedMs =
+        postParams.tempoSyncDiv !== "free"
+          ? Math.max(80, Math.min(2500, Math.round(computeTempoSyncMs(postParams.tempoSyncDiv, loopBpm))))
+          : durationMs;
       const rawGenerated = generateLocalKickParams({
         prompt,
         genre,
-        durationMs,
+        durationMs: syncedMs,
         lockedKeyId,
         soundType,
       });
@@ -1112,15 +1170,18 @@ export default function App() {
             prompt,
             effectiveVocalText
           );
-      const post = applyPostBufferTransform(
+      const post = applyFullPostChain(
         rendered.audioBuffer,
         reverseEnabled,
         normTargetDb,
-        channelMode
+        channelMode,
+        { ...postParams, tempoBpm: loopBpm }
       );
       audioBufferRef.current = post.audioBuffer;
       setAudioBuffer(post.audioBuffer);
-      setWaveform(post.waveform);
+      setWaveform(new Float32Array(post.waveform));
+      setSpectrumBins(post.spectrum);
+      setPostMetrics(post.metrics);
       setPeakDb(post.peakDb);
       setRmsDb(post.rmsDb);
 
@@ -1212,11 +1273,12 @@ export default function App() {
               prompt,
               effectiveVocalText
             );
-        const post = applyPostBufferTransform(
+        const post = applyFullPostChain(
           rendered.audioBuffer,
           reverseEnabled,
           normTargetDb,
-          channelMode
+          channelMode,
+          { ...postParams, tempoBpm: loopBpm }
         );
         const wavUrl = URL.createObjectURL(encodeWavBlob(post.audioBuffer));
         newUrls.push(wavUrl);
@@ -1225,7 +1287,7 @@ export default function App() {
           seed,
           params: variantParams,
           audioBuffer: post.audioBuffer,
-          waveform: post.waveform,
+          waveform: new Float32Array(post.waveform),
           peakDb: post.peakDb,
           rmsDb: post.rmsDb,
           wavUrl,
@@ -1415,11 +1477,12 @@ export default function App() {
             sample.prompt,
             sample.vocalText ?? ""
           );
-    const post = applyPostBufferTransform(
+    const post = applyFullPostChain(
       rendered.audioBuffer,
       reverseEnabled,
       normTargetDb,
-      channelMode
+      channelMode,
+      { ...postParams, tempoBpm: loopBpm }
     );
     triggerSingleAudition(post.audioBuffer);
   };
@@ -1616,41 +1679,55 @@ export default function App() {
   } as React.CSSProperties;
 
   return (
-    <div className="min-h-screen text-[#DCE4EE] flex flex-col" style={rootAccentStyle}>
+    <div className="min-h-screen text-[var(--hw-text)] flex flex-col" style={rootAccentStyle}>
       {/* Top Bar */}
-      <header className="border-b border-[#2B3340] bg-[#161A21]">
-        <div className="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between gap-8">
+      <header className="border-b border-[var(--hw-border-strong)] bg-[var(--hw-surface-header)]">
+        <div className="max-w-6xl mx-auto px-6 py-2.5 flex items-center justify-between gap-8">
           <a
             href="#plugin-studio"
-            className="font-display text-lg font-semibold tracking-[-0.03em] text-[#DCE4EE] flex items-center gap-2.5 whitespace-nowrap shrink-0"
+            className="font-display text-lg font-bold tracking-[0.06em] uppercase text-[var(--hw-text)] flex items-center gap-2.5 whitespace-nowrap shrink-0"
           >
-            <span
-              className="w-2 h-2 rounded-[1px]"
-              style={{ backgroundColor: "var(--hw-accent)" }}
-              aria-hidden="true"
-            />
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="2" y="2" width="20" height="20" rx="2" stroke="var(--hw-accent)" strokeWidth="1.6" />
+              <path d="M5 13H8L10 7L12.5 17L15 10L16.5 13H19" stroke="var(--hw-accent)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
             <span>OneShot Forge</span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs font-mono uppercase tracking-[0.08em] text-[#8592A3]">
+          <nav className="hidden md:flex items-center gap-6 text-[11px] font-mono uppercase tracking-[0.1em] text-[var(--hw-text-muted)]">
             <a href="#plugin-studio" className="hover:text-[var(--hw-accent)] transition-colors whitespace-nowrap shrink-0">
               Générateur
             </a>
             <button
               type="button"
               onClick={() => setShowModLayer((v) => !v)}
-              className={`hover:text-[var(--hw-accent)] transition-colors whitespace-nowrap shrink-0 cursor-pointer uppercase tracking-[0.08em] ${
+              className={`hover:text-[var(--hw-accent)] transition-colors whitespace-nowrap shrink-0 cursor-pointer uppercase tracking-[0.1em] ${
                 showModLayer ? "text-[var(--hw-accent)]" : ""
               }`}
             >
-              Modification audio
+              DSP &amp; Master
             </button>
             <a href="#sample-rack" className="hover:text-[var(--hw-accent)] transition-colors whitespace-nowrap shrink-0">
               Rack Samples
             </a>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setThemeMode((prev) => (prev === "dark" ? "light" : "dark"))}
+              onMouseEnter={() => setInfoHover("Thème d'affichage (touche T) — Sombre Mat / Clair Labo.")}
+              onMouseLeave={() => setInfoHover("")}
+              aria-label="Changer le thème (touche T)"
+              title="Thème Sombre Mat / Clair Labo (T)"
+              className="hw-btn-3d w-8 h-8"
+            >
+              {themeMode === "dark" ? (
+                <Sun className="w-3.5 h-3.5 hw-led-icon" strokeWidth={1.6} />
+              ) : (
+                <Moon className="w-3.5 h-3.5 hw-led-icon" strokeWidth={1.6} />
+              )}
+            </button>
             <button
               type="button"
               onClick={handleExportMp3}
@@ -2001,21 +2078,17 @@ export default function App() {
           <div className="p-5 space-y-4 relative min-h-[430px]">
             {/* Prompt Input & 3D LED Action Buttons */}
             <form onSubmit={handleGenerate} className="hw-subpanel p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="kick-prompt-input"
-                  className="text-xs font-mono uppercase tracking-[0.14em] text-[#B5BFC9]"
+                  className="hw-micro-label"
                 >
-                  {isVocalMode
-                    ? "Synthèse Vocale Locale (voix + texte, 100 % hors-ligne)"
-                    : "Prompt de Sound Design (100 % local, sans API)"}
+                  {isVocalMode ? "SYNTHÈSE VOCALE" : "PROMPT"}
                 </label>
-                <span className="text-[11px] font-mono text-[#8592A3]">
-                  {isVocalMode
-                    ? soundType === "vocal_en" && vocalGender === "female"
-                      ? "V3 actif : English Female · Timbre : robot, whisper, choeur, radio, autotune…"
-                      : "Actif (affiné en V4) · V3 dédié à English Female · Timbre : robot, whisper, choeur, radio…"
-                    : "Mots-clés : sec, gras, 808, distordu, cliquant, chaud, lo-fi, punchy, gated…"}
+                <span className="text-[10px] font-mono text-[var(--hw-text-muted)] uppercase tracking-[0.08em]">
+                  {postParams.tempoSyncDiv !== "free"
+                    ? `SYNC ${postParams.tempoSyncDiv} · ${loopBpm} BPM`
+                    : "LOCAL DSP"}
                 </span>
               </div>
 
@@ -2165,10 +2238,13 @@ export default function App() {
             <div className="space-y-3">
               <WaveformDisplay
                 waveform={waveform}
-                durationMs={params.durationMs}
+                spectrum={spectrumBins}
+                durationMs={postMetrics?.trimmedMs ?? params.durationMs}
                 peakDb={peakDb}
                 rmsDb={rmsDb}
+                gainReductionDb={postMetrics?.gainReductionDb ?? 0}
                 isPlaying={isPlaying}
+                isGenerating={isGenerating}
                 playProgress={playProgress}
                 filename={smartExportBaseName}
                 fileExt={dragExportFormat}
@@ -2178,6 +2254,9 @@ export default function App() {
                 loopLabel={`${loopConfig.label} · ${loopBpm} BPM`}
                 isLooping={isLooping}
                 accentColor={activeAccent.accent}
+                postParams={postParams}
+                onPostParamsChange={(next) => setPostParams(next)}
+                onHoverInfo={setInfoHover}
                 onTriggerPlay={() => triggerSingleAudition()}
               />
 
@@ -2226,13 +2305,55 @@ export default function App() {
                         onClick={handleToggleReverse}
                         disabled={!audioBuffer}
                         aria-pressed={reverseEnabled}
-                        title="Inverser la forme d'onde (risers, snares aspirées)"
+                        onMouseEnter={() => setInfoHover("Inverser la forme d'onde (risers, snares aspirées).")}
+                        onMouseLeave={() => setInfoHover("")}
                         className={`hw-btn-3d px-3 py-2.5 text-xs font-semibold whitespace-nowrap ${
                           reverseEnabled ? "hw-btn-3d-active" : ""
                         }`}
                       >
                         <ArrowLeftRight className="w-3.5 h-3.5 hw-led-icon" />
                         <span>Reverse</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!audioBuffer) return;
+                          const chL = audioBuffer.getChannelData(0);
+                          const chR = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : chL;
+                          const bounds = detectAutoTrimBounds(chL, chR, true, -52);
+                          setPostParams((prev) => ({
+                            ...prev,
+                            autoTrimSilence: false,
+                            zeroCrossSnap: true,
+                            trimStartNorm: bounds.startNorm,
+                            trimEndNorm: bounds.endNorm,
+                          }));
+                          setInfoHover(
+                            `Auto-Trim zéro-crossing : ${Math.round(bounds.startNorm * 100)}% → ${Math.round(bounds.endNorm * 100)}%.`
+                          );
+                        }}
+                        disabled={!audioBuffer}
+                        onMouseEnter={() => setInfoHover("Auto-Trim silence (-52 dB) avec alignement zéro-crossing.")}
+                        onMouseLeave={() => setInfoHover("")}
+                        className="hw-btn-3d px-3 py-2.5 text-xs font-semibold whitespace-nowrap"
+                      >
+                        <Scissors className="w-3.5 h-3.5 hw-led-icon" />
+                        <span>Trim</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPostParams((prev) => ({ ...prev, adsrEnabled: !prev.adsrEnabled }))}
+                        aria-pressed={postParams.adsrEnabled}
+                        onMouseEnter={() => setInfoHover("Activer l'éditeur d'enveloppe ADSR graphique sur la forme d'onde.")}
+                        onMouseLeave={() => setInfoHover("")}
+                        className={`hw-btn-3d px-3 py-2.5 text-xs font-semibold whitespace-nowrap ${
+                          postParams.adsrEnabled ? "hw-btn-3d-active" : ""
+                        }`}
+                      >
+                        <Activity className="w-3.5 h-3.5 hw-led-icon" />
+                        <span>ADSR</span>
                       </button>
 
                       <div
@@ -2386,25 +2507,21 @@ export default function App() {
               </div>
             </div>
 
-            {/* Local AI Interpretation Summary + Quick 5-Star Rating + Settings Gear slot */}
-            <div className="hw-subpanel px-4 py-2.5 pr-16 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="hw-micro-label">
-                  Compréhension locale du prompt (hors-ligne, sans API)
-                </p>
-                <p className="text-xs text-[#8592A3] mt-0.5 leading-relaxed">
-                  {params.soundDesignNotes}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-[#8592A3] shrink-0">
+            {/* Compact Telemetry Strip + Quick 5-Star Rating + Settings Gear slot */}
+            <div className="hw-subpanel px-4 py-2 pr-20 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--hw-text-muted)] shrink-0">
                 <span>
-                  Sub <strong className="font-normal" style={{ color: "var(--hw-accent)" }}>{Number.isInteger(params.endFreqHz) ? params.endFreqHz : params.endFreqHz.toFixed(2)} Hz</strong>
+                  SUB <strong className="font-medium" style={{ color: "var(--hw-accent)" }}>{Number.isInteger(params.endFreqHz) ? params.endFreqHz : params.endFreqHz.toFixed(2)} Hz</strong>
                   {params.lockedKeyId !== "free" ? ` (${params.lockedKeyId})` : ""}
                 </span>
-                <span aria-hidden="true" className="text-[#3A4556]">·</span>
-                <span>Drive <strong className="font-normal" style={{ color: "var(--hw-accent)" }}>{Math.round(params.driveAmount * 100)}%</strong></span>
-                <span aria-hidden="true" className="text-[#3A4556]">·</span>
-                <span>Tail <strong className="font-normal uppercase" style={{ color: "var(--hw-accent)" }}>{params.tailShape}</strong></span>
+                <span aria-hidden="true" className="opacity-40">·</span>
+                <span>DRIVE <strong className="font-medium" style={{ color: "var(--hw-accent)" }}>{Math.round(params.driveAmount * 100)}%</strong></span>
+                <span aria-hidden="true" className="opacity-40">·</span>
+                <span>TAIL <strong className="font-medium uppercase" style={{ color: "var(--hw-accent)" }}>{params.tailShape}</strong></span>
+                <span aria-hidden="true" className="opacity-40">·</span>
+                <span>TRIM <strong className="font-medium text-[var(--hw-text)]">{postMetrics?.trimmedMs ?? params.durationMs} ms</strong></span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-[var(--hw-text-muted)] shrink-0">
 
                 {activeSample && (
                   <div className="flex items-center gap-2 bg-[#0E1116] border border-[#2B3340] rounded-[2px] px-2 py-1 font-sans">
@@ -2488,6 +2605,21 @@ export default function App() {
                     commitParamsWithUndo(aiBaseParams, false);
                   }}
                   hasAiDiff={hasAiDiff}
+                  postParams={postParams}
+                  onPostParamsChange={(next) => setPostParams(next)}
+                  onResetTrim={() =>
+                    setPostParams((prev) => ({
+                      ...prev,
+                      trimStartNorm: 0,
+                      trimEndNorm: 1,
+                      fadeInMs: 1.5,
+                      fadeOutMs: 4.0,
+                      autoTrimSilence: false,
+                    }))
+                  }
+                  gainReductionDb={postMetrics?.gainReductionDb ?? 0}
+                  accentColor={activeAccent.accent}
+                  onHoverInfo={setInfoHover}
                 />
               </div>
             )}
@@ -2602,6 +2734,16 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {/* 24px Engineer Footer Bar with Ableton-style Info View */}
+          <footer className="hw-engineer-footer">
+            <span className="truncate">
+              {infoHover || "Survol d'un contrôle pour info · Espace: lire · G: générer · R: random · M: knobs · T: thème"}
+            </span>
+            <span className="shrink-0 tabular-nums opacity-85">
+              44.1 kHz · OS {postParams.oversamplingFactor}× · DC {((postMetrics?.dcOffsetAfter ?? 0) * 100).toFixed(2)}% · GR -{(postMetrics?.gainReductionDb ?? 0).toFixed(1)} dB · {postParams.tempoSyncDiv !== "free" ? postParams.tempoSyncDiv.toUpperCase() : "FREE"}
+            </span>
+          </footer>
         </section>
 
         {/* Session Sample Rack */}

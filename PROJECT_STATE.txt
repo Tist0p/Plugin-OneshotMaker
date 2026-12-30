@@ -1511,3 +1511,31 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
   - Verification : compile_applet + lint_applet (TypeScript/Vite) et controles statiques C++ (ASCII,
       equilibre des blocs, headers). Rebuild/test VST3 local via git pull && ./compile.sh.
 ================================================================================
+
+[2026-12-30 - Etape 45] Refonte hardware pro (VST3 + Web), chaine post-DSP master, ADSR/Trim/Zero-Cross, Tempo Sync & Hardening :
+  - Audio / DSP (C++ AudioPostChain.h/.cpp + Web ui/src/audio/postChain.ts) :
+      * Detection et suppression automatique de DC offset.
+      * Trim debut/fin interactif + Auto-Trim silence (-52 dB) + snap zero-crossing (+/-128 samples) + micro-fades cosinus.
+      * Enveloppe ADSR graphique (A/D/S/R + courbes Exp / Lin / Log) manipulable directement sur la forme d'onde.
+      * Oversampling commutable (1x / 2x / 4x) sur clipper/saturation (polyphase IIR juce::dsp::Oversampling en C++).
+      * Limiteur / Soft-Clipper master calibre (-0.1, -0.3, -1.0 dBTP, mode Soft tanh / Hard, mesure GR live).
+      * Synchronisation tempo DAW (FREE, 1/16, 1/8, 1/4, 1/2, 1B via AudioPlayHead host BPM en C++ / loopBpm en Web).
+      * Spectre FFT 64 bandes log derriere la forme d'onde et courbe de transfert calibree.
+  - Identite visuelle hardware (2 themes coherents : Sombre Mat & Clair Labo) :
+      * C++ (StudioTheme.h, VectorIcons.h, StudioLookAndFeel, MeterBridgeComponent, WaveformComponent, PluginEditor) :
+        10 knobs rotatifs usines, polices embarquees BinaryData (JetBrains Mono + Liberation Sans / Narrow),
+        micro-grain procedural, hierarchie 3 plans, serigraphie 1 px, 100 % des widgets JUCE styles,
+        icones vectorielles uniformes, logo geometrique grave, barre d'etat ingenieur 24 px (Info View au survol).
+      * Web (index.html, ui/src/index.css, MeterBridge.tsx, WaveformDisplay.tsx, ParameterRack.tsx, App.tsx) :
+        parite complete (Barlow Condensed + Inter + JetBrains Mono, bascule theme touche T, knobs SVG,
+        Trim/Fade/ADSR drag direct, MeterBridge LED stereo, TransferCurve, master & sync, footer Info View).
+  - Raccourcis & edition precise : double-clic reset, Shift+drag fin, saisie numerique directe, Espace lecture, T theme.
+  - Hardening commercial & CI :
+      * /plugin-vst3/scripts/validate_pluginval.sh (pluginval strictness level 5+).
+      * /plugin-vst3/scripts/package_release.sh (archive multi-OS + hooks signature env-var, zero secret en dur).
+      * /.github/workflows/build-windows.yml (validation pluginval optionnelle + Authenticode conditionnel aux secrets).
+      * Test 14 ajoute dans /plugin-vst3/Tests/EngineTests.cpp (AudioPostChain complet).
+  - Verification : compile_applet + lint_applet (Web) et controles statiques C++ (zero-alloc processBlock,
+      ASCII, equilibre syntaxique, headers). Rebuild/test local : git pull && ./compile.sh && ./plugin-vst3/scripts/validate_pluginval.sh.
+================================================================================
+
