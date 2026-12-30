@@ -9,7 +9,13 @@ coverage/
 __pycache__/
 *.pyc
 .venv/
+.venv*/
+#*#
+.#*
+*~
 plugin-vst3/build*/
 model/data/
+model/artifacts/
 model/checkpoints/
+model/checkpoints*/
 model/exported/
