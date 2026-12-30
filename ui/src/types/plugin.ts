@@ -1,13 +1,28 @@
 export type PluginCategory = "drums" | "bass" | "strings" | "wind" | "keys" | "synth" | "vocals" | "vfx";
 
-export type DrumSoundType = "kick" | "snare" | "hihat" | "openhat" | "tom";
-export type BassSoundType = "bass";
-export type StringSoundType = "harp" | "violin" | "guitar";
-export type WindSoundType = "flute" | "accordion" | "trumpet";
-export type KeysSoundType = "piano" | "bell" | "pluck";
+export type DrumSoundType =
+  | "kick" | "snare" | "hihat" | "openhat" | "tom"
+  | "clap" | "shaker" | "crash" | "ride" | "cowbell";
+export type BassSoundType =
+  | "bass"
+  | "sub_808" | "spinz_808" | "reese_bass" | "upright_bass" | "fm_growl";
+export type StringSoundType =
+  | "harp" | "violin" | "guitar"
+  | "koto" | "banjo" | "cello";
+export type WindSoundType =
+  | "flute" | "accordion" | "trumpet"
+  | "saxophone" | "pan_flute" | "ocarina";
+export type KeysSoundType =
+  | "piano" | "bell" | "pluck"
+  | "rhodes" | "marimba" | "vibraphone";
 export type SynthSoundType = "synth_lead" | "synth_pad" | "synth_stab" | "synth_acid" | "synth_brass";
-export type VocalSoundType = "vocal_en" | "vocal_fr";
-export type VfxSoundType = "riser" | "noise_texture";
+export type VocalSoundType = "vocal_en" | "vocal_fr" | "vocal_chop";
+export type VfxSoundType =
+  | "riser" | "noise_texture"
+  | "downlifter" | "impact" | "sub_drop" | "whoosh" | "braam"
+  | "glitch" | "laser" | "tape_stop" | "vinyl_crackle" | "ambience"
+  | "alarm" | "radio_static" | "camera_shutter" | "heartbeat"
+  | "thunder" | "rain";
 export type MelodicSoundType =
   | BassSoundType
   | StringSoundType

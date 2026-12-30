@@ -8,6 +8,11 @@ import {
   renderPercussionOneShot,
 } from "./audio/kickEngine";
 import { generateLocalKickParams, generateRandomPrompt, MUSICAL_KEYS } from "./audio/localPromptEngine";
+import {
+  EXTENDED_BASE_PROFILES,
+  EXTENDED_SOUND_ID_MAP,
+  getExtendedLoopSteps,
+} from "./audio/extendedMeta";
 import { ParameterRack } from "./components/ParameterRack";
 import { SampleHistoryRack } from "./components/SampleHistoryRack";
 import { WaveformDisplay } from "./components/WaveformDisplay";
@@ -125,22 +130,43 @@ const CATEGORY_OPTIONS: Record<PluginCategory, { value: SoundType; label: string
     { value: "hihat", label: "Hi-Hat" },
     { value: "openhat", label: "OpenHat" },
     { value: "tom", label: "Tom" },
+    { value: "clap", label: "Clap" },
+    { value: "shaker", label: "Shaker" },
+    { value: "crash", label: "Crash" },
+    { value: "ride", label: "Ride" },
+    { value: "cowbell", label: "Cowbell" },
   ],
-  bass: [{ value: "bass", label: "Bass" }],
+  bass: [
+    { value: "bass", label: "Bass" },
+    { value: "sub_808", label: "808 Sub" },
+    { value: "spinz_808", label: "808 Spinz" },
+    { value: "reese_bass", label: "Reese Bass" },
+    { value: "upright_bass", label: "Contrebasse" },
+    { value: "fm_growl", label: "FM Growl Bass" },
+  ],
   strings: [
     { value: "harp", label: "Harpe" },
     { value: "violin", label: "Violon" },
     { value: "guitar", label: "Guitare" },
+    { value: "koto", label: "Koto" },
+    { value: "banjo", label: "Banjo" },
+    { value: "cello", label: "Violoncelle" },
   ],
   wind: [
     { value: "flute", label: "Flûte traversière" },
     { value: "accordion", label: "Accordéon" },
     { value: "trumpet", label: "Trompette" },
+    { value: "saxophone", label: "Saxophone" },
+    { value: "pan_flute", label: "Flûte de Pan" },
+    { value: "ocarina", label: "Ocarina" },
   ],
   keys: [
     { value: "piano", label: "Piano" },
     { value: "bell", label: "Bell" },
     { value: "pluck", label: "Pluck" },
+    { value: "rhodes", label: "Rhodes" },
+    { value: "marimba", label: "Marimba" },
+    { value: "vibraphone", label: "Vibraphone" },
   ],
   synth: [
     { value: "synth_lead", label: "Lead" },
@@ -152,10 +178,27 @@ const CATEGORY_OPTIONS: Record<PluginCategory, { value: SoundType; label: string
   vocals: [
     { value: "vocal_en", label: "English" },
     { value: "vocal_fr", label: "Français" },
+    { value: "vocal_chop", label: "Vocal Chop / Choir" },
   ],
   vfx: [
     { value: "riser", label: "Riser" },
     { value: "noise_texture", label: "Noise / Texture" },
+    { value: "downlifter", label: "Downlifter / Fall" },
+    { value: "impact", label: "Impact / Boom" },
+    { value: "sub_drop", label: "Sub Drop" },
+    { value: "whoosh", label: "Whoosh" },
+    { value: "braam", label: "Braam" },
+    { value: "glitch", label: "Glitch / Stutter" },
+    { value: "laser", label: "Laser / Zap" },
+    { value: "tape_stop", label: "Tape Stop" },
+    { value: "vinyl_crackle", label: "Vinyl Crackle" },
+    { value: "ambience", label: "Ambience / Drone" },
+    { value: "alarm", label: "Alarm / Siren" },
+    { value: "radio_static", label: "Radio Static / Sweep" },
+    { value: "camera_shutter", label: "Camera Shutter / Click" },
+    { value: "heartbeat", label: "Heartbeat" },
+    { value: "thunder", label: "Thunder / Storm" },
+    { value: "rain", label: "Rain / Water Drop" },
   ],
 };
 
@@ -209,7 +252,10 @@ const DEFAULT_DURATION_BY_SOUND: Record<SoundType, number> = {
   vocal_fr: 2400,
   riser: 1800,
   noise_texture: 2400,
-};
+  ...(Object.fromEntries(
+    Object.entries(EXTENDED_BASE_PROFILES).map(([k, v]) => [k, v?.defaultDurationMs ?? 600])
+  ) as Partial<Record<SoundType, number>>),
+} as Record<SoundType, number>;
 
 interface LoopStep {
   step: number; // 0..15 (16th notes over 1 bar of 4 beats)
@@ -218,6 +264,9 @@ interface LoopStep {
 }
 
 function getContextualLoopConfig(soundType: SoundType): { label: string; steps: LoopStep[] } {
+  const extLoop = getExtendedLoopSteps(soundType);
+  if (extLoop) return extLoop;
+
   switch (soundType) {
     case "snare":
       return {
@@ -508,7 +557,7 @@ export default function App() {
   const [showManualLayer, setShowManualLayer] = useState<boolean>(false);
 
   const isKickMode = soundType === "kick";
-  const isVocalMode = category === "vocals" || soundType === "vocal_en" || soundType === "vocal_fr";
+  const isVocalMode = soundType === "vocal_en" || soundType === "vocal_fr";
   const canGenerate = true;
   const loopConfig = useMemo(() => getContextualLoopConfig(soundType), [soundType]);
 
@@ -1507,6 +1556,7 @@ export default function App() {
       synth_brass: 21,
       pluck: 22,
       vocal_fr: 23,
+      ...EXTENDED_SOUND_ID_MAP,
     };
 
     const lines = rated.map((s) =>

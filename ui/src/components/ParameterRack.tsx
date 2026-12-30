@@ -7,6 +7,7 @@ import type {
   SoundType,
   TailShape,
 } from "../types/plugin";
+import { getExtendedStyleLabels } from "../audio/extendedMeta";
 
 interface ParameterRackProps {
   params: KickDspParams;
@@ -98,6 +99,8 @@ const TAIL_ARC_STOPS: { value: TailShape; label: string; angleDeg: number }[] = 
 ];
 
 function getStyleLabels(soundType: SoundType): Partial<Record<keyof KickDspParams, string>> {
+  const extLabels = getExtendedStyleLabels(soundType);
+  if (extLabels) return extLabels;
   if (soundType === "snare") {
     return {
       startFreqHz: "Tension", endFreqHz: "Corps", pitchDecayMs: "Snap", bodyDecayMs: "Ressort",

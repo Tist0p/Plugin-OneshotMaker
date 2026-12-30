@@ -527,15 +527,134 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
         p.subHarmonicBoost = 0.34; p.lowpassCutoffHz = 7800.0; p.punchBoostDb = 2.4;
         p.tailShape = TailShape::Round;
     }
+    else if (soundType == 24) // Clap
+    {
+        p.startFreqHz = 220.0; p.endFreqHz = 55.0; p.pitchDecayMs = 24; bodyRatio = 0.56;
+        p.transientClickGain = 0.84; p.transientToneHz = 1950.0; p.driveAmount = 0.24;
+        p.subHarmonicBoost = 0.52; p.lowpassCutoffHz = 7800.0; p.punchBoostDb = 4.5;
+        p.tailShape = TailShape::Tight;
+    }
+    else if (soundType == 25) // Shaker
+    {
+        p.startFreqHz = 360.0; p.endFreqHz = 65.0; p.pitchDecayMs = 18; bodyRatio = 0.62;
+        p.transientClickGain = 0.58; p.transientToneHz = 5200.0; p.driveAmount = 0.08;
+        p.subHarmonicBoost = 0.18; p.lowpassCutoffHz = 9600.0; p.punchBoostDb = 1.5;
+        p.tailShape = TailShape::Tight;
+    }
+    else if (soundType == 26) // Crash
+    {
+        p.startFreqHz = 310.0; p.endFreqHz = 55.0; p.pitchDecayMs = 20; bodyRatio = 0.86;
+        p.transientClickGain = 0.72; p.transientToneHz = 4400.0; p.driveAmount = 0.18;
+        p.subHarmonicBoost = 0.42; p.lowpassCutoffHz = 9800.0; p.punchBoostDb = 3.2;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 27) // Ride
+    {
+        p.startFreqHz = 330.0; p.endFreqHz = 58.0; p.pitchDecayMs = 16; bodyRatio = 0.74;
+        p.transientClickGain = 0.82; p.transientToneHz = 4100.0; p.driveAmount = 0.12;
+        p.subHarmonicBoost = 0.36; p.lowpassCutoffHz = 9400.0; p.punchBoostDb = 2.8;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 28) // Cowbell
+    {
+        p.startFreqHz = 280.0; p.endFreqHz = 55.0; p.pitchDecayMs = 18; bodyRatio = 0.52;
+        p.transientClickGain = 0.78; p.transientToneHz = 2400.0; p.driveAmount = 0.36;
+        p.subHarmonicBoost = 0.38; p.lowpassCutoffHz = 6200.0; p.punchBoostDb = 4.6;
+        p.tailShape = TailShape::Tight;
+    }
+    else if (soundType == 29 || soundType == 30) // 808 Sub / 808 Spinz
+    {
+        const bool spinz = (soundType == 30);
+        p.startFreqHz = spinz ? 240.0 : 145.0; p.endFreqHz = 41.2; p.pitchDecayMs = spinz ? 42 : 58; bodyRatio = 0.88;
+        p.transientClickGain = spinz ? 0.56 : 0.22; p.transientToneHz = spinz ? 1750.0 : 950.0;
+        p.driveAmount = spinz ? 0.38 : 0.18; p.subHarmonicBoost = spinz ? 0.56 : 0.42;
+        p.lowpassCutoffHz = spinz ? 1850.0 : 620.0; p.punchBoostDb = spinz ? 5.2 : 3.2;
+        p.tailShape = TailShape::Boomy;
+    }
+    else if (soundType == 31 || soundType == 33) // Reese Bass / FM Growl Bass
+    {
+        const bool fm = (soundType == 33);
+        p.startFreqHz = 185.0; p.endFreqHz = 41.2; p.pitchDecayMs = 54; bodyRatio = 0.90;
+        p.transientClickGain = fm ? 0.62 : 0.38; p.transientToneHz = fm ? 2600.0 : 1850.0;
+        p.driveAmount = fm ? 0.68 : 0.44; p.subHarmonicBoost = 0.66;
+        p.lowpassCutoffHz = fm ? 3800.0 : 2400.0; p.punchBoostDb = fm ? 6.0 : 4.8;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 32) // Contrebasse
+    {
+        p.startFreqHz = 140.0; p.endFreqHz = 49.0; p.pitchDecayMs = 24; bodyRatio = 0.72;
+        p.transientClickGain = 0.52; p.transientToneHz = 1450.0; p.driveAmount = 0.12;
+        p.subHarmonicBoost = 0.58; p.lowpassCutoffHz = 2800.0; p.punchBoostDb = 3.8;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 34 || soundType == 35) // Koto / Banjo
+    {
+        const bool isKoto = (soundType == 34);
+        p.startFreqHz = 260.0; p.endFreqHz = 55.0; p.pitchDecayMs = 20; bodyRatio = isKoto ? 0.78 : 0.60;
+        p.transientClickGain = isKoto ? 0.74 : 0.82; p.transientToneHz = isKoto ? 3200.0 : 3800.0;
+        p.driveAmount = 0.10; p.subHarmonicBoost = 0.44; p.lowpassCutoffHz = 7600.0; p.punchBoostDb = 3.0;
+        p.tailShape = isKoto ? TailShape::Round : TailShape::Tight;
+    }
+    else if (soundType == 36) // Violoncelle
+    {
+        p.startFreqHz = 160.0; p.endFreqHz = 49.0; p.pitchDecayMs = 62; bodyRatio = 0.90;
+        p.transientClickGain = 0.44; p.transientToneHz = 1650.0; p.driveAmount = 0.14;
+        p.subHarmonicBoost = 0.62; p.lowpassCutoffHz = 3600.0; p.punchBoostDb = 3.6;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 37) // Saxophone
+    {
+        p.startFreqHz = 210.0; p.endFreqHz = 55.0; p.pitchDecayMs = 36; bodyRatio = 0.82;
+        p.transientClickGain = 0.50; p.transientToneHz = 2300.0; p.driveAmount = 0.30;
+        p.subHarmonicBoost = 0.46; p.lowpassCutoffHz = 5200.0; p.punchBoostDb = 3.8;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 38 || soundType == 39) // Flute de pan / Ocarina
+    {
+        p.startFreqHz = 200.0; p.endFreqHz = 55.0; p.pitchDecayMs = 42; bodyRatio = 0.86;
+        p.transientClickGain = soundType == 38 ? 0.56 : 0.32; p.transientToneHz = 2600.0;
+        p.driveAmount = 0.04; p.subHarmonicBoost = 0.28; p.lowpassCutoffHz = 5400.0; p.punchBoostDb = 2.0;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 40) // Rhodes
+    {
+        p.startFreqHz = 220.0; p.endFreqHz = 49.0; p.pitchDecayMs = 20; bodyRatio = 0.86;
+        p.transientClickGain = 0.52; p.transientToneHz = 2400.0; p.driveAmount = 0.18;
+        p.subHarmonicBoost = 0.56; p.lowpassCutoffHz = 6200.0; p.punchBoostDb = 3.2;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType == 41 || soundType == 42) // Marimba / Vibraphone
+    {
+        const bool isVib = (soundType == 42);
+        p.startFreqHz = 240.0; p.endFreqHz = 55.0; p.pitchDecayMs = 16; bodyRatio = isVib ? 0.88 : 0.62;
+        p.transientClickGain = isVib ? 0.50 : 0.68; p.transientToneHz = isVib ? 2800.0 : 1900.0;
+        p.driveAmount = 0.06; p.subHarmonicBoost = 0.38; p.lowpassCutoffHz = 6800.0; p.punchBoostDb = 2.6;
+        p.tailShape = isVib ? TailShape::Boomy : TailShape::Round;
+    }
+    else if (soundType == 43) // Vocal Chop / Choir
+    {
+        p.startFreqHz = 240.0; p.endFreqHz = 55.0; p.pitchDecayMs = 36; bodyRatio = 0.88;
+        p.transientClickGain = 0.44; p.transientToneHz = 2450.0; p.driveAmount = 0.16;
+        p.subHarmonicBoost = 0.58; p.lowpassCutoffHz = 6800.0; p.punchBoostDb = 3.6;
+        p.tailShape = TailShape::Round;
+    }
+    else if (soundType >= 44 && soundType <= 59) // 16 Extended VFX / SFX
+    {
+        p.startFreqHz = 240.0; p.endFreqHz = 44.0; p.pitchDecayMs = 48; bodyRatio = 0.90;
+        p.transientClickGain = 0.56; p.transientToneHz = 2600.0; p.driveAmount = 0.30;
+        p.subHarmonicBoost = 0.54; p.lowpassCutoffHz = 8200.0; p.punchBoostDb = 4.2;
+        p.tailShape = (soundType == 46 || soundType == 45 || soundType == 58) ? TailShape::Boomy : TailShape::Round;
+    }
 
     p.bodyDecayMs = static_cast<int>(p.durationMs * bodyRatio);
 
-    const bool isSnare = (soundType == 1);
-    const bool isHiHatClosed = (soundType == 2);
-    const bool isCymbal = (soundType == 2 || soundType == 6);
-    const bool isTom = (soundType == 7);
-    const bool isBass = (soundType == 5);
-    const bool isTonalV2 = (soundType == 3 || soundType == 4 || (soundType >= 8 && soundType <= 23));
+    const bool isSnare = (soundType == 1 || soundType == 24);
+    const bool isHiHatClosed = (soundType == 2 || soundType == 25);
+    const bool isCymbal = (soundType == 2 || soundType == 6 || soundType == 25 || soundType == 26 || soundType == 27);
+    const bool isTom = (soundType == 7 || soundType == 28);
+    const bool isBass = (soundType == 5 || (soundType >= 29 && soundType <= 33));
+    const bool isTonalV2 = (soundType == 3 || soundType == 4 || (soundType >= 8 && soundType <= 23)
+                         || (soundType >= 34 && soundType <= 59));
     const std::string text = normalizeAsciiLower(prompt).toStdString();
     juce::StringArray cues;
 
@@ -946,6 +1065,42 @@ KickDspParams PromptConditioner::parsePromptToDsp(const juce::String& prompt,
     else if (soundType == 21) instrumentPrefix = "synth_brass";
     else if (soundType == 22) instrumentPrefix = "pluck";
     else if (soundType == 23) instrumentPrefix = "vocal_fr";
+    else if (soundType == 24) instrumentPrefix = "clap";
+    else if (soundType == 25) instrumentPrefix = "shaker";
+    else if (soundType == 26) instrumentPrefix = "crash";
+    else if (soundType == 27) instrumentPrefix = "ride";
+    else if (soundType == 28) instrumentPrefix = "cowbell";
+    else if (soundType == 29) instrumentPrefix = "sub_808";
+    else if (soundType == 30) instrumentPrefix = "spinz_808";
+    else if (soundType == 31) instrumentPrefix = "reese_bass";
+    else if (soundType == 32) instrumentPrefix = "upright_bass";
+    else if (soundType == 33) instrumentPrefix = "fm_growl";
+    else if (soundType == 34) instrumentPrefix = "koto";
+    else if (soundType == 35) instrumentPrefix = "banjo";
+    else if (soundType == 36) instrumentPrefix = "cello";
+    else if (soundType == 37) instrumentPrefix = "saxophone";
+    else if (soundType == 38) instrumentPrefix = "pan_flute";
+    else if (soundType == 39) instrumentPrefix = "ocarina";
+    else if (soundType == 40) instrumentPrefix = "rhodes";
+    else if (soundType == 41) instrumentPrefix = "marimba";
+    else if (soundType == 42) instrumentPrefix = "vibraphone";
+    else if (soundType == 43) instrumentPrefix = "vocal_chop";
+    else if (soundType == 44) instrumentPrefix = "downlifter";
+    else if (soundType == 45) instrumentPrefix = "impact";
+    else if (soundType == 46) instrumentPrefix = "sub_drop";
+    else if (soundType == 47) instrumentPrefix = "whoosh";
+    else if (soundType == 48) instrumentPrefix = "braam";
+    else if (soundType == 49) instrumentPrefix = "glitch";
+    else if (soundType == 50) instrumentPrefix = "laser";
+    else if (soundType == 51) instrumentPrefix = "tape_stop";
+    else if (soundType == 52) instrumentPrefix = "vinyl_crackle";
+    else if (soundType == 53) instrumentPrefix = "ambience";
+    else if (soundType == 54) instrumentPrefix = "alarm";
+    else if (soundType == 55) instrumentPrefix = "radio_static";
+    else if (soundType == 56) instrumentPrefix = "camera_shutter";
+    else if (soundType == 57) instrumentPrefix = "heartbeat";
+    else if (soundType == 58) instrumentPrefix = "thunder";
+    else if (soundType == 59) instrumentPrefix = "rain";
 
     juce::String slug = genre.toLowerCase().retainCharacters("abcdefghijklmnopqrstuvwxyz0123456789");
     if (slug.isEmpty()) slug = "studio";
@@ -1120,6 +1275,8 @@ std::array<float, 128> PromptConditioner::encodeConditioningVector(
     else if (soundType == 21) vec[40] = 0.68f; // Synth Brass (V3)
     else if (soundType == 22) vec[40] = 0.76f; // Keys Pluck (V3)
     else if (soundType == 23) vec[40] = 0.84f; // Vocal FR (V3)
+    else if (soundType >= 24 && soundType <= 59)
+        vec[40] = 0.02f + 0.96f * (static_cast<float>(soundType - 24) / 35.0f);
 
     for (size_t i = 0; i < kExtendedKeywordGroups.size(); ++i)
     {
@@ -1419,6 +1576,49 @@ juce::String PromptConditioner::generateRandomPrompt(int soundType, uint64_t see
             "Voix d'enfant aigue et rapide, timbre lumineux ludique, legere brillance"
         };
         return pick(profiles);
+    }
+    if (soundType >= 24 && soundType <= 59)
+    {
+        static const std::array<std::array<const char*, 4>, 36> kExtBanks {{
+            { "Clap 808 trap tres sec et serre", "Clap crowd stadium foule large reverb", "Clap 909 club house punchy vintage", "Clap industriel metallique sature gated" },
+            { "Shaker oeuf doux feutre lo-fi intime", "Maracas chaudes bois latin acoustique", "Cabasa metallique brillante precise", "Shaker double accent groove house rapide" },
+            { "Crash bronze brillant studio large", "Crash dark jazz vintage chaud sombre", "Crash china trash agressif sale crunch", "Splash court sec percutant electronique" },
+            { "Ride jazz dark vintage chaude ouverte", "Ride cloche heavy bell ping metallique", "Ride sizzle rivets scintillante brillante", "Ride 909 techno club aerienne" },
+            { "Cowbell 808 trap seche classique", "Cowbell phonk memphis saturee agressive", "Cowbell latin salsa acoustique chaude", "Cowbell grave lourde industrielle sombre" },
+            { "808 sub pur sinus profond propre", "808 sub tape chaud analogique vintage", "808 sub glide drill uk descendant", "808 sub rage distordu agressif clippe" },
+            { "808 spinz trap moderne claquante", "808 spinz glide drill mordante", "808 spinz saturee distordue massive", "808 spinz courte seche tight punchy" },
+            { "Reese bass sombre DnB stereo large", "Reese bass neuro notch phaser agressif", "Reese bass UKG garage chaude douce", "Reese bass vocal formant wobble dubstep" },
+            { "Contrebasse jazz pizzicato chaude boisee", "Contrebasse rockabilly slap claquante", "Contrebasse archet arco sombre cinema", "Contrebasse lo-fi boom bap feutree" },
+            { "FM growl dubstep yoi voyelle monstrueuse", "FM growl bass house court punchy", "FM growl neuro wobble rapide cyber", "FM growl industriel crush sombre raw" },
+            { "Koto japonais traditionnel brillant bend", "Koto sombre trap melancolique reverb", "Koto lo-fi vintage feutre poussiereux", "Koto tremolo dramatique percussif court" },
+            { "Banjo twang brillant acoustique bluegrass", "Banjo sombre outlaw folk reverb", "Banjo lo-fi vintage poussiereux doux", "Banjo staccato court percussif rapide" },
+            { "Violoncelle arco expressif vibrato chaud", "Violoncelle pizzicato sec organique", "Violoncelle spiccato nerveux court", "Violoncelle drone massif sombre grave" },
+            { "Saxophone tenor jazz veloute chaud", "Saxophone alto funk brillant punchy", "Saxophone baryton growl grave sature", "Saxophone soprano aerien nocturne doux" },
+            { "Flute de pan etheree mystique reverb", "Flute de pan bois grave cinema profonde", "Flute de pan souffle doux lo-fi intime", "Flute de pan vive brillante staccato" },
+            { "Ocarina cristalline mystique espace reverb", "Ocarina douce feutree lo-fi chaleureuse", "Ocarina jeu retro brillante staccato", "Ocarina grave bois sombre profonde" },
+            { "Rhodes Mk1 chaud neo-soul accord m7", "Rhodes gospel cloche tine brillante", "Rhodes funk overdrive bark nerveux", "Rhodes phaser psychedelique stereo large" },
+            { "Marimba bois chaud naturel studio", "Marimba xylophone dur brillant pop", "Marimba grave africain sombre lo-fi", "Marimba court sec percussif punchy" },
+            { "Vibraphone jazz doux moteur vibrant", "Vibraphone cristal celeste lumineux", "Vibraphone archet ethere mystique reve", "Vibraphone nocturne sombre lo-fi lent" },
+            { "Vocal chop choeur angelique AAH lumineux", "Vocal chop trap OOH glide pitch bend", "Vocal chop cathedrale sombre UUH cinema", "Vocal chop stutter glitch EEH rapide" },
+            { "Downlifter air whoosh stereo descente", "Downlifter sub glide basse trap", "Downlifter sci-fi laser FM metallique", "Downlifter cymbale shimmer lumineux" },
+            { "Impact boom cinematique hall geant", "Impact enclume anvil metal industriel", "Impact explosion feu debris action", "Impact club slam court compresse punchy" },
+            { "Sub drop pur infra descente cinema", "Sub drop sature gritty dubstep lourd", "Sub drop rapide court sec trap", "Sub drop tremblement seisme earthquake" },
+            { "Whoosh vent stereo gauche droite rapide", "Whoosh feu profond chaud puissant", "Whoosh metal sci-fi swish aigu futur", "Whoosh sub grave massif sombre lourd" },
+            { "Braam cuivre cinema epique massif", "Braam horreur dissonant metal tendu", "Braam industriel brutal distordu enorme", "Braam synthwave retro 80s large brillant" },
+            { "Glitch stutter bitcrush digital hache", "Glitch granulaire sci-fi bleeps aleatoires", "Glitch vinyle skip craquements casses", "Glitch alien FM morphing metallique" },
+            { "Laser zap propre balayage rapide EDM", "Laser retro arcade 8-bit square pew", "Laser FM cyber metallique agressif", "Laser triple rafale plasma echo" },
+            { "Tape stop bande magnetique vinyle lent", "Tape stop rapide court trap transition", "Tape stop cassette lo-fi flutter usee", "Tape stop brutal coupure glitch seche" },
+            { "Vinyl crackle chaleureux lo-fi boom bap", "Vinyl crackle vieux disque gros pops", "Vinyl crackle subtil propre studio doux", "Vinyl crackle cassette souffle feu cheminee" },
+            { "Ambience drone sombre profond spatial", "Ambience foret nuit mystere vent doux", "Ambience usine industrielle metal bourdon", "Ambience ocean vagues mer eau large" },
+            { "Alarm sirene montante trap drill urgence", "Alarm rave horn techno club agressive", "Alarm sci-fi double urgence vaisseau", "Alarm klaxon brouillard foghorn lointain" },
+            { "Radio static sweep recherche frequence", "Radio talkie walkie sec medium lo-fi", "Radio morse signal tonalite lointaine", "Radio tempete electro sauvage glitch" },
+            { "Camera shutter declic numerique net", "Camera shutter argentique vintage ressort", "Camera shutter polaroid moteur electrique", "Camera shutter rafale burst triple net" },
+            { "Heartbeat double battement tension lente", "Heartbeat rapide panique horreur suspense", "Heartbeat etouffe sous eau sombre profond", "Heartbeat massif trailer boom cinema" },
+            { "Thunder tonnerre clair proche eclair", "Thunder roulement lointain doux sombre", "Thunder tempete epique stereo vallee", "Thunder apocalyptique massif infra boom" },
+            { "Rain pluie douce reguliere stereo", "Rain averse lourde orage dense large", "Rain gouttes cave plink cristal resonance", "Rain lo-fi chaude fenetre intime sommeil" }
+        }};
+        const auto& row = kExtBanks[static_cast<size_t>(soundType - 24)];
+        return juce::String::fromUTF8(pick(std::vector<const char*>(row.begin(), row.end())).toRawUTF8());
     }
 
     // Kick (0)

@@ -1455,3 +1455,33 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       45 epochs mel-weight=2.0 -> lite-VITS 40 epochs). Execution intensive locale / Kaggle T4 GPU.
 ================================================================================
 
+[2026-12-30 - Etape 43] Extension majeure du catalogue (+20 instruments/vocals + 16 SFX/VFX, IDs 24..59) :
+  - Catalogue etendu a 60 types sonores (append-only, IDs historiques 0..23 inchanges) :
+      * Drums (+5)    : 24 Clap, 25 Shaker, 26 Crash, 27 Ride, 28 Cowbell
+      * Basse (+5)    : 29 808 Sub, 30 808 Spinz, 31 Reese Bass, 32 Contrebasse, 33 FM Growl Bass
+      * Cordes (+3)   : 34 Koto, 35 Banjo, 36 Violoncelle
+      * Vent (+3)     : 37 Saxophone, 38 Flute de pan, 39 Ocarina
+      * Claviers (+3) : 40 Rhodes, 41 Marimba, 42 Vibraphone
+      * Vocals (+1)   : 43 Vocal Chop / Choir (synthese formantique/choeur jouable, SANS texte TTS)
+      * VFX / SFX (+16) : 44 Downlifter / Fall, 45 Impact / Boom, 46 Sub Drop, 47 Whoosh,
+                          48 Braam, 49 Glitch / Stutter, 50 Laser / Zap, 51 Tape Stop,
+                          52 Vinyl Crackle, 53 Ambience / Drone, 54 Alarm / Siren,
+                          55 Radio Static, 56 Camera Shutter, 57 Heartbeat,
+                          58 Thunder / Storm, 59 Rain / Water Drop
+  - Moteurs DSP stereo haute variete (4 a 6 archetypes pilotes par le prompt texte + seed + piece stereo) :
+      * Web  : /ui/src/audio/extendedMeta.ts + /ui/src/audio/extendedEngines.ts (branche en stereo natif
+               dans kickEngine.ts, UI App.tsx, ParameterRack.tsx, localPromptEngine.ts, types/plugin.ts, server.ts).
+      * VST3 : /plugin-vst3/Source/ExtendedSynth.h & ExtendedSynth.cpp (integre dans CMakeLists.txt
+               OneShotForge + OneShotForgeTests, OnnxAudioEngine.cpp en vrai stereo L/R sans aplatissement mono,
+               PromptConditioner.cpp, FeedbackStore.cpp, PluginProcessor.cpp, PluginEditor.cpp).
+      * Vocal UI : controles texte/genre/prosodie Kokoro-Piper strictement restreints a vocal_en (4) et vocal_fr (23),
+                   masques automatiquement pour vocal_chop (43).
+  - Conditionnement Python : /model/scripts/prompt_conditioning.py mis a jour (alias FR/EN + code slot [40]
+      pour IDs 24..59, retrocompatible V0..V3).
+  - Tests : Test 13 ajoute dans /plugin-vst3/Tests/EngineTests.cpp (sortie stereo finie/normalisee sur les
+      36 types, largeur stereo spatiale sur Reese/Rhodes/Vocal Chop/Whoosh/Thunder/Rain, sensibilite au prompt
+      Clap 808 vs crowd et Reese UKG vs neuro).
+  - Verification : compile_applet + lint_applet (TypeScript/Vite), py_compile Python et controle d'equilibre C++
+      en sandbox. Rebuild/test VST3 local via ./pull.sh && ./compile.sh.
+================================================================================
+

@@ -1,5 +1,6 @@
 import type { KickDspParams, SoundType } from "../types/plugin";
 import { synthesizeVocalSpeech } from "./vocalEngine";
+import { renderExtendedStereo } from "./extendedEngines";
 
 const SAMPLE_RATE = 44100;
 
@@ -49,6 +50,35 @@ export async function renderPercussionOneShot(
       peakDb: finalPeak > 0 ? Number((20 * Math.log10(finalPeak)).toFixed(1)) : -60,
       rmsDb: rms > 0 ? Number((20 * Math.log10(rms)).toFixed(1)) : -60,
       durationSec: mono.length / SAMPLE_RATE,
+    };
+  }
+
+  const ext = renderExtendedStereo(type, params, SAMPLE_RATE, variationSeed, prompt);
+  if (ext) {
+    const outBuf = new AudioBuffer({ length: ext.left.length, numberOfChannels: 2, sampleRate: SAMPLE_RATE });
+    const left = outBuf.getChannelData(0);
+    const right = outBuf.getChannelData(1);
+    const monoForWave = new Float32Array(ext.left.length);
+    let squares = 0;
+    let finalPeak = 0;
+    for (let i = 0; i < ext.left.length; i++) {
+      const sL = ext.left[i];
+      const sR = ext.right[i];
+      left[i] = sL;
+      right[i] = sR;
+      const m = 0.5 * (sL + sR);
+      monoForWave[i] = m;
+      const a = Math.max(Math.abs(sL), Math.abs(sR));
+      if (a > finalPeak) finalPeak = a;
+      squares += 0.5 * (sL * sL + sR * sR);
+    }
+    const rms = Math.sqrt(squares / Math.max(1, ext.left.length));
+    return {
+      audioBuffer: outBuf,
+      waveform: downsampleWaveform(monoForWave, 160),
+      peakDb: finalPeak > 0 ? Number((20 * Math.log10(finalPeak)).toFixed(1)) : -60,
+      rmsDb: rms > 0 ? Number((20 * Math.log10(rms)).toFixed(1)) : -60,
+      durationSec: ext.durationSec,
     };
   }
 

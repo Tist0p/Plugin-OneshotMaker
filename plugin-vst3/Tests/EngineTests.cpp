@@ -601,6 +601,49 @@ int main()
         tempBatchDir.deleteRecursively();
     }
 
+    // Test 13 : Extension V4 (20 nouveaux instruments/vocals + 16 nouveaux SFX, IDs 24..59)
+    {
+        for (int st = 24; st <= 59; ++st)
+        {
+            const auto rp1 = PromptConditioner::generateRandomPrompt(st, static_cast<uint64_t>(st * 31 + 1));
+            assert(rp1.isNotEmpty());
+            const auto pA = PromptConditioner::parsePromptToDsp(rp1, "Techno", 1200, 0, st);
+            const auto rA = engine.renderFromDspParams(rp1, "Techno", pA, false, 11, st);
+            assert(rA.buffer != nullptr && rA.buffer->getNumChannels() == 2);
+            assert(rA.buffer->getNumSamples() > 100);
+            float peak = 0.0f;
+            float stereoDiff = 0.0f;
+            for (int i = 0; i < rA.buffer->getNumSamples(); ++i)
+            {
+                const float l = rA.buffer->getSample(0, i);
+                const float r = rA.buffer->getSample(1, i);
+                assert(std::isfinite(l) && std::isfinite(r));
+                peak = std::max(peak, std::max(std::abs(l), std::abs(r)));
+                stereoDiff += std::abs(l - r);
+            }
+            assert(peak > 0.25f && peak <= 1.0f);
+            // Spatial SFX / stereo instruments must actually produce distinct L/R channels
+            if (st == 31 || st == 40 || st == 43 || st == 47 || st == 58 || st == 59)
+                assert(stereoDiff / static_cast<float>(rA.buffer->getNumSamples()) > 0.005f);
+
+            const auto cond = PromptConditioner::encodeConditioningVector(rp1, "Techno", 1200, 0.0, nullptr, st);
+            assert(cond[40] > 0.0f && cond[40] <= 1.0f);
+        }
+
+        // Verify prompt responsiveness across distinct archetypes (Clap 808 vs crowd, Reese UKG vs neuro)
+        const auto clap808 = PromptConditioner::parsePromptToDsp("clap 808 trap sec", "Trap / Hip-Hop", 340, 0, 24);
+        const auto clapCrowd = PromptConditioner::parsePromptToDsp("clap foule stadium enorme reverb", "Trap / Hip-Hop", 340, 0, 24);
+        const auto rC1 = engine.renderFromDspParams("clap 808 trap sec", "Trap / Hip-Hop", clap808, false, 1, 24);
+        const auto rC2 = engine.renderFromDspParams("clap foule stadium enorme reverb", "Trap / Hip-Hop", clapCrowd, false, 1, 24);
+        assert(meanL1Diff(*rC1.buffer, *rC2.buffer) > 0.04f);
+
+        const auto reeseWarm = PromptConditioner::parsePromptToDsp("reese ukg chaude douce", "Drum & Bass", 1200, 0, 31);
+        const auto reeseNeuro = PromptConditioner::parsePromptToDsp("reese neuro notch phaser agressif", "Drum & Bass", 1200, 0, 31);
+        const auto rR1 = engine.renderFromDspParams("reese ukg chaude douce", "Drum & Bass", reeseWarm, false, 1, 31);
+        const auto rR2 = engine.renderFromDspParams("reese neuro notch phaser agressif", "Drum & Bass", reeseNeuro, false, 1, 31);
+        assert(meanL1Diff(*rR1.buffer, *rR2.buffer) > 0.04f);
+    }
+
     std::cout << "OneShotForge C++ EngineTests OK\n";
     return 0;
 }

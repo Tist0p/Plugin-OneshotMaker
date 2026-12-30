@@ -1,4 +1,5 @@
 import type { KickDspParams, MusicalKeyOption, SoundType, TailShape } from "../types/plugin";
+import { EXTENDED_BASE_PROFILES, generateExtendedRandomPrompt } from "./extendedMeta";
 
 export const MUSICAL_KEYS: MusicalKeyOption[] = [
   { id: "free", label: "Libre (selon prompt)", freqHz: null },
@@ -581,14 +582,33 @@ export function generateLocalKickParams(input: {
     lowpassCutoffHz = 7800;
     punchBoostDb = 2.4;
     tailShape = "round";
+  } else if (EXTENDED_BASE_PROFILES[soundType]) {
+    const ext = EXTENDED_BASE_PROFILES[soundType]!;
+    startFreqHz = ext.startFreqHz;
+    endFreqHz = ext.endFreqHz;
+    pitchDecayMs = ext.pitchDecayMs;
+    bodyRatio = ext.bodyRatio;
+    transientClickGain = ext.transientClickGain;
+    transientToneHz = ext.transientToneHz;
+    driveAmount = ext.driveAmount;
+    subHarmonicBoost = ext.subHarmonicBoost;
+    lowpassCutoffHz = ext.lowpassCutoffHz;
+    punchBoostDb = ext.punchBoostDb;
+    tailShape = ext.tailShape;
   }
 
   let bodyDecayMs = Math.round(targetDuration * bodyRatio);
+  const extProfile = EXTENDED_BASE_PROFILES[soundType];
   const isSnare = soundType === "snare";
   const isHiHatClosed = soundType === "hihat";
-  const isCymbal = soundType === "hihat" || soundType === "openhat";
+  const isCymbal = soundType === "hihat" || soundType === "openhat" || Boolean(extProfile?.isCymbalLike);
   const isTom = soundType === "tom";
-  const isBass = soundType === "bass";
+  const isBass =
+    soundType === "bass" ||
+    soundType === "sub_808" ||
+    soundType === "spinz_808" ||
+    soundType === "reese_bass" ||
+    soundType === "fm_growl";
   const isTonalV2 =
     soundType === "bell" ||
     soundType === "pluck" ||
@@ -607,7 +627,8 @@ export function generateLocalKickParams(input: {
     soundType === "vocal_en" ||
     soundType === "vocal_fr" ||
     soundType === "riser" ||
-    soundType === "noise_texture";
+    soundType === "noise_texture" ||
+    Boolean(extProfile?.isTonal);
 
   const detectedCues: string[] = [];
 
@@ -977,6 +998,9 @@ function pickRandom<T>(items: readonly T[]): T {
 }
 
 export function generateRandomPrompt(soundType: SoundType): string {
+  const extRandom = generateExtendedRandomPrompt(soundType);
+  if (extRandom) return extRandom;
+
   if (soundType === "snare") {
     const bases = ["Snare", "Caisse claire", "Snare studio", "Rim snare"];
     const bodies = ["sec et snappy", "court et nerveux", "compressé et tight", "acoustique nature", "bois et creux", "gated punchy"];

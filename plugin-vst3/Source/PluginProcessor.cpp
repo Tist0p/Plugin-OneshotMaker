@@ -65,24 +65,43 @@ bool lookupLoopStep(int soundType, int step, float& outGain, int& outSemitones) 
     size_t count = sizeof(kKick) / sizeof(kKick[0]);
     switch (soundType)
     {
-        case 1:  ptr = kSnare;   count = sizeof(kSnare) / sizeof(kSnare[0]); break;
-        case 2:  ptr = kHiHat;   count = sizeof(kHiHat) / sizeof(kHiHat[0]); break;
-        case 6:  ptr = kOpenHat; count = sizeof(kOpenHat) / sizeof(kOpenHat[0]); break;
+        case 1:
+        case 24:
+        case 28: ptr = kSnare;   count = sizeof(kSnare) / sizeof(kSnare[0]); break;
+        case 2:
+        case 25: ptr = kHiHat;   count = sizeof(kHiHat) / sizeof(kHiHat[0]); break;
+        case 6:
+        case 27: ptr = kOpenHat; count = sizeof(kOpenHat) / sizeof(kOpenHat[0]); break;
         case 7:  ptr = kTom;     count = sizeof(kTom) / sizeof(kTom[0]); break;
         case 5:
-        case 20: ptr = kBass;    count = sizeof(kBass) / sizeof(kBass[0]); break;
+        case 20:
+        case 29:
+        case 30:
+        case 31:
+        case 32:
+        case 33: ptr = kBass;    count = sizeof(kBass) / sizeof(kBass[0]); break;
         case 3:
         case 8:
         case 10:
         case 12:
         case 13:
         case 19:
-        case 22: ptr = kArp;     count = sizeof(kArp) / sizeof(kArp[0]); break;
+        case 22:
+        case 34:
+        case 35:
+        case 40:
+        case 41:
+        case 42: ptr = kArp;     count = sizeof(kArp) / sizeof(kArp[0]); break;
         case 9:
         case 11:
         case 14:
         case 16:
-        case 21: ptr = kMelody;  count = sizeof(kMelody) / sizeof(kMelody[0]); break;
+        case 21:
+        case 36:
+        case 37:
+        case 38:
+        case 39:
+        case 43: ptr = kMelody;  count = sizeof(kMelody) / sizeof(kMelody[0]); break;
         case 18:
         {
             static constexpr LoopStepEntry kPad[] = { { 0, 0.88f, 0 }, { 8, 0.82f, 5 } };
@@ -95,11 +114,28 @@ bool lookupLoopStep(int soundType, int step, float& outGain, int& outSemitones) 
             ptr = kVocal; count = 1; break;
         }
         case 15:
+        case 26:
+        case 44:
+        case 45:
+        case 46:
+        case 47:
+        case 48:
+        case 49:
+        case 50:
+        case 51:
+        case 54:
+        case 56:
+        case 57:
+        case 58:
         {
             static constexpr LoopStepEntry kRiser[] = { { 0, 0.90f, 0 } };
             ptr = kRiser; count = 1; break;
         }
         case 17:
+        case 52:
+        case 53:
+        case 55:
+        case 59:
         {
             static constexpr LoopStepEntry kTexture[] = { { 0, 0.84f, 0 }, { 8, 0.78f, 0 } };
             ptr = kTexture; count = 2; break;
@@ -138,7 +174,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneShotForgeAudioProcessor::
         juce::StringArray { "Kick", "Snare", "Hi-Hat", "Synth Lead", "Vocal (EN)", "Bass", "OpenHat", "Tom",
                             "Bell", "Flute traversiere", "Harpe", "Violon", "Piano", "Guitare", "Accordeon",
                             "Riser", "Trompette", "Noise / Texture", "Synth Pad", "Synth Stab",
-                            "Synth Acid 303", "Synth Brass", "Pluck", "Vocal (FR)" }, 0));
+                            "Synth Acid 303", "Synth Brass", "Pluck", "Vocal (FR)",
+                            "Clap", "Shaker", "Crash", "Ride", "Cowbell",
+                            "808 Sub", "808 Spinz", "Reese Bass", "Contrebasse", "FM Growl Bass",
+                            "Koto", "Banjo", "Violoncelle",
+                            "Saxophone", "Flute de pan", "Ocarina",
+                            "Rhodes", "Marimba", "Vibraphone",
+                            "Vocal Chop / Choir",
+                            "Downlifter / Fall", "Impact / Boom", "Sub Drop", "Whoosh",
+                            "Braam", "Glitch / Stutter", "Laser / Zap", "Tape Stop",
+                            "Vinyl Crackle", "Ambience / Drone", "Alarm / Siren", "Radio Static",
+                            "Camera Shutter", "Heartbeat", "Thunder / Storm", "Rain / Water Drop" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         "vocalGender", "Genre de voix", juce::StringArray { "Femme", "Homme" }, 0));
     params.push_back(std::make_unique<juce::AudioParameterFloat>(

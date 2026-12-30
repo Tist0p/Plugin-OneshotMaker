@@ -1,5 +1,6 @@
 #include "OnnxAudioEngine.h"
 #include "VocalSynth.h"
+#include "ExtendedSynth.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1977,7 +1978,7 @@ void OnnxAudioEngine::applyNonKickOnnxPostDsp(std::vector<float>& monoSamples,
         return;
 
     const size_t n = monoSamples.size();
-    const bool isCymbal = (soundType == 2 || soundType == 6);
+    const bool isCymbal = (soundType == 2 || soundType == 6 || soundType == 25 || soundType == 26 || soundType == 27);
     const double clampedCutoff = juce::jlimit(isCymbal ? 2600.0 : 280.0, isCymbal ? 16000.0 : 12000.0, params.lowpassCutoffHz);
 
     juce::IIRFilter dcHpf, masterLpf;
@@ -2252,6 +2253,40 @@ KickRenderResult OnnxAudioEngine::renderFromDspParams(const juce::String& prompt
                 mono.clear();
                 rawFull.clear();
             }
+        }
+    }
+
+    if (!usedOnnx && ExtendedSynth::isExtendedSound(soundType))
+    {
+        std::vector<float> extL, extR;
+        if (ExtendedSynth::renderStereo(soundType, dspParams, prompt, variationSeed, kSampleRate, extL, extR)
+            && !extL.empty() && extL.size() == extR.size())
+        {
+            auto outBuf = std::make_shared<juce::AudioBuffer<float>>(2, static_cast<int>(extL.size()));
+            float* left = outBuf->getWritePointer(0);
+            float* right = outBuf->getWritePointer(1);
+            double sumSq = 0.0;
+            float peak = 0.0f;
+            for (size_t i = 0; i < extL.size(); ++i)
+            {
+                const float vL = extL[i];
+                const float vR = extR[i];
+                left[i] = vL;
+                right[i] = vR;
+                peak = std::max(peak, std::max(std::abs(vL), std::abs(vR)));
+                sumSq += 0.5 * (static_cast<double>(vL) * static_cast<double>(vL)
+                              + static_cast<double>(vR) * static_cast<double>(vR));
+            }
+            const float rms = static_cast<float>(std::sqrt(sumSq / std::max<size_t>(1, extL.size())));
+            KickRenderResult res;
+            res.buffer = outBuf;
+            res.peakDb = peak > 1e-5f ? juce::Decibels::gainToDecibels(peak) : -60.0f;
+            res.rmsDb = rms > 1e-5f ? juce::Decibels::gainToDecibels(rms) : -60.0f;
+            res.usedOnnxModel = false;
+            res.statusMessage = ExtendedSynth::getStatusLabel(soundType);
+            if (rejectedCollapsedOnnx)
+                res.statusMessage += " (repli auto : ONNX hors profil)";
+            return res;
         }
     }
 

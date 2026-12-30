@@ -112,6 +112,78 @@ std::array<const char*, 10> getContextualStyleLabels(int soundType)
         case 22: // Pluck
             return { "Pincement", "Note", "Clac", "Decay", "Attaque",
                      "Brillance", "Chaleur", "Corps", "Filtre", "Presence" };
+        case 24: // Clap
+            return { "Ecart", "Corps", "Flange", "Salle", "Claque",
+                     "Timbre", "Grain", "Couches", "Brillance", "Punch" };
+        case 25: // Shaker
+            return { "Cadence", "Timbre", "Attaque", "Trainee", "Grains",
+                     "Bronze", "Chaleur", "Densite", "Air", "Presence" };
+        case 26: // Crash
+        case 27: // Ride
+            return { "Frappe", "Hauteur", "Shimer", "Sustain", "Baguette",
+                     "Bronze", "Trash", "Cloche", "Air", "Presence" };
+        case 28: // Cowbell
+            return { "Impact", "Note", "Chute", "Resonance", "Maillet",
+                     "Metal", "Phonk", "Partiels", "Clarte", "Punch" };
+        case 29: // 808 Sub
+        case 30: // 808 Spinz
+            return { "Glide", "Note", "Pitch", "Sustain", "Knock",
+                     "Harmoniques", "Drive", "Sub", "Filtre", "Punch" };
+        case 31: // Reese Bass
+            return { "LFO", "Note", "Detune", "Nappe", "Morsure",
+                     "Spread", "Drive", "Sub", "Cutoff", "Massif" };
+        case 32: // Contrebasse
+            return { "Attaque", "Note", "Vibrato", "Tenue", "Slap",
+                     "Bois", "Grain", "Caisse", "Ouverture", "Coffre" };
+        case 33: // FM Growl Bass
+            return { "Wobble", "Note", "Ratio", "Sustain", "Bite",
+                     "Formant", "Crush", "Sub", "Voyelle", "Agressif" };
+        case 34: // Koto
+        case 35: // Banjo
+            return { "Bend", "Note", "Tremolo", "Resonance", "Plectre",
+                     "Twang", "Chaleur", "Table", "Brillance", "Corps" };
+        case 36: // Violoncelle
+            return { "Archet", "Note", "Vibrato", "Tenue", "Colophane",
+                     "Bois", "Grain", "Caisse", "Ouverture", "Profond" };
+        case 37: // Saxophone
+            return { "Scoop", "Note", "Vibrato", "Tenue", "Souffle",
+                     "Anche", "Growl", "Corps", "Brillance", "Presence" };
+        case 38: // Flute de pan
+        case 39: // Ocarina
+            return { "Souffle", "Note", "Vibrato", "Tenue", "Chiff",
+                     "Air", "Chaleur", "Tube", "Clarte", "Espace" };
+        case 40: // Rhodes
+            return { "Tine", "Note", "Tremolo", "Tenue", "Cloche",
+                     "Phaser", "Bark", "Accord", "Brillance", "Chaleur" };
+        case 41: // Marimba
+        case 42: // Vibraphone
+            return { "Maillet", "Note", "Moteur", "Resonance", "Frappe",
+                     "Bois/Metal", "Chaleur", "Partiels", "Clarte", "Espace" };
+        case 43: // Vocal Chop / Choir
+            return { "Glide", "Note", "Gate", "Tenue", "Souffle",
+                     "Voyelle", "Grain", "Choeur", "Ouverture", "Largeur" };
+        case 44: // Downlifter
+        case 47: // Whoosh
+        case 50: // Laser
+        case 51: // Tape Stop
+            return { "Vitesse", "Depart", "Balayage", "Duree", "Impulsion",
+                     "Resonance", "Drive", "Sub", "Ouverture", "Largeur" };
+        case 45: // Impact
+        case 46: // Sub Drop
+        case 48: // Braam
+        case 57: // Heartbeat
+        case 58: // Thunder
+            return { "Impact", "Assise", "Chute", "Trainee", "Transitoire",
+                     "Debris", "Drive", "Infra", "Filtre", "Puissance" };
+        case 49: // Glitch
+        case 52: // Vinyl Crackle
+        case 53: // Ambience
+        case 54: // Alarm
+        case 55: // Radio Static
+        case 56: // Camera Shutter
+        case 59: // Rain
+            return { "Cadence", "Assise", "Mouvement", "Duree", "Densite",
+                     "Timbre", "Crush", "Nappe", "Air", "Espace" };
         default: // Kick
             return { "Attaque", "Sub", "Chute", "Tenue", "Clac",
                      "Grain", "Chaleur", "Rondeur", "Ouverture", "Frappe" };
@@ -145,6 +217,42 @@ int getDefaultDurationForSound(int soundType) noexcept
         case 21: return 720;  // Synth Brass
         case 22: return 360;  // Pluck
         case 23: return 1900; // Vocal (FR)
+        case 24: return 340;  // Clap
+        case 25: return 190;  // Shaker
+        case 26: return 1700; // Crash
+        case 27: return 1250; // Ride
+        case 28: return 320;  // Cowbell
+        case 29: return 1100; // 808 Sub
+        case 30: return 980;  // 808 Spinz
+        case 31: return 1450; // Reese Bass
+        case 32: return 720;  // Contrebasse
+        case 33: return 1150; // FM Growl Bass
+        case 34: return 860;  // Koto
+        case 35: return 540;  // Banjo
+        case 36: return 1150; // Violoncelle
+        case 37: return 920;  // Saxophone
+        case 38: return 1050; // Flute de pan
+        case 39: return 900;  // Ocarina
+        case 40: return 1300; // Rhodes
+        case 41: return 580;  // Marimba
+        case 42: return 1400; // Vibraphone
+        case 43: return 1100; // Vocal Chop / Choir
+        case 44: return 1800; // Downlifter
+        case 45: return 1600; // Impact / Boom
+        case 46: return 1500; // Sub Drop
+        case 47: return 950;  // Whoosh
+        case 48: return 2100; // Braam
+        case 49: return 1100; // Glitch
+        case 50: return 650;  // Laser
+        case 51: return 1250; // Tape Stop
+        case 52: return 2800; // Vinyl Crackle
+        case 53: return 3000; // Ambience / Drone
+        case 54: return 1800; // Alarm / Siren
+        case 55: return 1600; // Radio Static
+        case 56: return 420;  // Camera Shutter
+        case 57: return 980;  // Heartbeat
+        case 58: return 2800; // Thunder / Storm
+        case 59: return 2800; // Rain / Water Drop
         default: return 360;  // Kick
     }
 }
@@ -176,6 +284,42 @@ juce::String getContextualLoopButtonText(int soundType)
         case 21: return "Melodie Brass";
         case 22: return "Arpege Pluck";
         case 23: return "Phrase Vocale";
+        case 24: return "Backbeat Clap";
+        case 25: return "Groove Shaker";
+        case 26: return "Drop Crash";
+        case 27: return "Pattern Ride";
+        case 28: return "Pattern Cowbell";
+        case 29: return "Ligne 808 Sub";
+        case 30: return "Ligne 808 Spinz";
+        case 31: return "Ligne Reese";
+        case 32: return "Walking Bass";
+        case 33: return "Drop FM Growl";
+        case 34: return "Arpege Koto";
+        case 35: return "Riff Banjo";
+        case 36: return "Melodie Cello";
+        case 37: return "Riff Sax";
+        case 38: return "Melodie Pan";
+        case 39: return "Melodie Ocarina";
+        case 40: return "Accord Rhodes";
+        case 41: return "Arpege Marimba";
+        case 42: return "Arpege Vibes";
+        case 43: return "Chop Choir";
+        case 44: return "Fall Downlifter";
+        case 45: return "Impact Boom";
+        case 46: return "Sub Drop";
+        case 47: return "Transition Whoosh";
+        case 48: return "Hit Braam";
+        case 49: return "Break Glitch";
+        case 50: return "Zap Laser";
+        case 51: return "Stop Bande";
+        case 52: return "Bed Vinyle";
+        case 53: return "Nappe Drone";
+        case 54: return "Siren Alarm";
+        case 55: return "Sweep Radio";
+        case 56: return "Click Shutter";
+        case 57: return "Pouls Heartbeat";
+        case 58: return "Coup Tonnerre";
+        case 59: return "Nappe Pluie";
         default: return "Boucle Kick";
     }
 }
@@ -958,21 +1102,20 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
     soundTypeBox.clear(juce::dontSendNotification);
 
     const bool wasVocalUi = vocalTextEditor.isVisible();
-    const bool isVocalCat = (catIdx == 6);
-    soundTypeLabel.setText(isVocalCat ? "LANGUE" : "SON", juce::dontSendNotification);
 
     int defaultSound = 0;
     auto isValidForCategory = [catIdx](int st) -> bool {
         switch (catIdx)
         {
-            case 0: return st == 0 || st == 1 || st == 2 || st == 6 || st == 7;
-            case 1: return st == 5;
-            case 2: return st == 10 || st == 11 || st == 13;
-            case 3: return st == 9 || st == 14 || st == 16;
-            case 4: return st == 12 || st == 8 || st == 22;
+            case 0: return st == 0 || st == 1 || st == 2 || st == 6 || st == 7
+                        || (st >= 24 && st <= 28);
+            case 1: return st == 5 || (st >= 29 && st <= 33);
+            case 2: return st == 10 || st == 11 || st == 13 || (st >= 34 && st <= 36);
+            case 3: return st == 9 || st == 14 || st == 16 || (st >= 37 && st <= 39);
+            case 4: return st == 12 || st == 8 || st == 22 || (st >= 40 && st <= 42);
             case 5: return st == 3 || st == 18 || st == 19 || st == 20 || st == 21;
-            case 6: return st == 4 || st == 23;
-            case 7: return st == 15 || st == 17;
+            case 6: return st == 4 || st == 23 || st == 43;
+            case 7: return st == 15 || st == 17 || (st >= 44 && st <= 59);
             default: return false;
         }
     };
@@ -985,28 +1128,47 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
             soundTypeBox.addItem("Hi-Hat", 3);
             soundTypeBox.addItem("OpenHat", 7);
             soundTypeBox.addItem("Tom", 8);
+            soundTypeBox.addItem("Clap", 25);
+            soundTypeBox.addItem("Shaker", 26);
+            soundTypeBox.addItem("Crash", 27);
+            soundTypeBox.addItem("Ride", 28);
+            soundTypeBox.addItem("Cowbell", 29);
             defaultSound = 0;
             break;
         case 1: // Basse
             soundTypeBox.addItem("Bass", 6);
+            soundTypeBox.addItem("808 Sub", 30);
+            soundTypeBox.addItem("808 Spinz", 31);
+            soundTypeBox.addItem("Reese Bass", 32);
+            soundTypeBox.addItem("Contrebasse", 33);
+            soundTypeBox.addItem("FM Growl Bass", 34);
             defaultSound = 5;
             break;
         case 2: // Cordes
             soundTypeBox.addItem("Harpe", 11);
             soundTypeBox.addItem("Violon", 12);
             soundTypeBox.addItem("Guitare", 14);
+            soundTypeBox.addItem("Koto", 35);
+            soundTypeBox.addItem("Banjo", 36);
+            soundTypeBox.addItem("Violoncelle", 37);
             defaultSound = 10;
             break;
         case 3: // Vent
             soundTypeBox.addItem("Flute traversiere", 10);
             soundTypeBox.addItem("Accordeon", 15);
             soundTypeBox.addItem("Trompette", 17);
+            soundTypeBox.addItem("Saxophone", 38);
+            soundTypeBox.addItem(juce::String::fromUTF8("Fl\xc3\xbb" "te de pan"), 39);
+            soundTypeBox.addItem("Ocarina", 40);
             defaultSound = 9;
             break;
         case 4: // Claviers
             soundTypeBox.addItem("Piano", 13);
             soundTypeBox.addItem("Bell", 9);
             soundTypeBox.addItem("Pluck", 23);
+            soundTypeBox.addItem("Rhodes", 41);
+            soundTypeBox.addItem("Marimba", 42);
+            soundTypeBox.addItem("Vibraphone", 43);
             defaultSound = 12;
             break;
         case 5: // Synth
@@ -1020,17 +1182,36 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
         case 6: // Vocals
             soundTypeBox.addItem("English", 5);
             soundTypeBox.addItem(juce::String::fromUTF8("Fran\xc3\xa7" "ais"), 24);
+            soundTypeBox.addItem("Vocal Chop / Choir", 44);
             defaultSound = 4;
             break;
         case 7: // VFX
         default:
             soundTypeBox.addItem("Riser", 16);
             soundTypeBox.addItem("Noise / Texture", 18);
+            soundTypeBox.addItem("Downlifter / Fall", 45);
+            soundTypeBox.addItem("Impact / Boom", 46);
+            soundTypeBox.addItem("Sub Drop", 47);
+            soundTypeBox.addItem("Whoosh", 48);
+            soundTypeBox.addItem("Braam", 49);
+            soundTypeBox.addItem("Glitch / Stutter", 50);
+            soundTypeBox.addItem("Laser / Zap", 51);
+            soundTypeBox.addItem("Tape Stop", 52);
+            soundTypeBox.addItem("Vinyl Crackle", 53);
+            soundTypeBox.addItem("Ambience / Drone", 54);
+            soundTypeBox.addItem("Alarm / Siren", 55);
+            soundTypeBox.addItem("Radio Static", 56);
+            soundTypeBox.addItem("Camera Shutter", 57);
+            soundTypeBox.addItem("Heartbeat", 58);
+            soundTypeBox.addItem("Thunder / Storm", 59);
+            soundTypeBox.addItem("Rain / Water Drop", 60);
             defaultSound = 15;
             break;
     }
 
     const int targetSound = isValidForCategory(currentSoundType) ? currentSoundType : defaultSound;
+    const bool isSpeechVocal = (targetSound == 4 || targetSound == 23);
+    soundTypeLabel.setText(isSpeechVocal ? "LANGUE" : "SON", juce::dontSendNotification);
     soundTypeBox.setSelectedId(targetSound + 1, juce::dontSendNotification);
     if (!isValidForCategory(currentSoundType))
     {
@@ -1042,16 +1223,16 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
     generateButton.setEnabled(true);
     randomPromptButton.setEnabled(true);
 
-    promptLabel.setVisible(isVocalCat);
-    vocalGenderLabel.setVisible(isVocalCat);
-    vocalGenderBox.setVisible(isVocalCat);
-    vocalFormantLabel.setVisible(isVocalCat);
-    vocalFormantSlider.setVisible(isVocalCat);
-    vocalMelodyLabel.setVisible(isVocalCat);
-    vocalMelodyBox.setVisible(isVocalCat);
-    vocalTextLabel.setVisible(isVocalCat);
-    vocalTextEditor.setVisible(isVocalCat);
-    if (isVocalCat)
+    promptLabel.setVisible(isSpeechVocal);
+    vocalGenderLabel.setVisible(isSpeechVocal);
+    vocalGenderBox.setVisible(isSpeechVocal);
+    vocalFormantLabel.setVisible(isSpeechVocal);
+    vocalFormantSlider.setVisible(isSpeechVocal);
+    vocalMelodyLabel.setVisible(isSpeechVocal);
+    vocalMelodyBox.setVisible(isSpeechVocal);
+    vocalTextLabel.setVisible(isSpeechVocal);
+    vocalTextEditor.setVisible(isSpeechVocal);
+    if (isSpeechVocal)
     {
         vocalGenderBox.changeItemText(1, "Femme");
         vocalGenderBox.changeItemText(2, "Homme");
@@ -1076,7 +1257,7 @@ void OneShotForgeAudioProcessorEditor::updateSoundTypeDropdown()
     updatingSoundTypeUi = false;
     updateDspControlLabels();
 
-    if (wasVocalUi != isVocalCat)
+    if (wasVocalUi != isSpeechVocal)
         layoutContent();
 }
 
