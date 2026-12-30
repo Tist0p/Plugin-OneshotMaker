@@ -205,6 +205,308 @@ void applySimpleRoom(std::vector<float>& outL, std::vector<float>& outR, double 
     }
 }
 
+struct PromptMods
+{
+    double brightness = 0.0; // -1 (dark) .. +1 (bright)
+    double drive = 0.0;      // 0 .. 1 extra saturation
+    double clean = 0.0;      // 0 .. 1 drive reduction
+    double bitcrush = 0.0;   // 0 .. 1 digital crush
+    double space = 0.0;      // -1 (dry) .. +1 (huge reverb)
+    double roomSize = 1.0;   // 0.5 .. 2.2
+    double delayMix = 0.0;   // 0 .. 0.68
+    double delayMs = 185.0;  // 85 .. 340
+    double width = 1.0;      // 0 (mono) .. 1.75 (ultra wide)
+    double pitchMul = 1.0;   // 0.5 .. 2.0
+    double loFi = 0.0;       // 0 .. 1 vinyl/tape character
+    double warmth = 0.0;     // 0 .. 1 analog warmth
+    double stutter = 0.0;    // 0 .. 1 rhythmic chop/tremolo
+    double lengthBias = 0.0; // -1 (short/tight) .. +1 (long)
+    bool reverse = false;
+};
+
+bool hasNegated(const juce::String& q, std::initializer_list<const char*> words)
+{
+    static const std::array<const char*, 6> negs { "sans ", "pas de ", "pas d'", "no ", "without ", "zero " };
+    for (const char* neg : negs)
+    {
+        for (const char* w : words)
+        {
+            if (q.contains(juce::String(neg) + w))
+                return true;
+        }
+    }
+    return false;
+}
+
+bool hasToken(const juce::String& q, std::initializer_list<const char*> tokens)
+{
+    const auto isAlpha = [](juce::juce_wchar c) noexcept {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    };
+    const int n = q.length();
+    for (const char* tok : tokens)
+    {
+        const juce::String t(tok);
+        const int tl = t.length();
+        int pos = 0;
+        while ((pos = q.indexOf(pos, t)) >= 0)
+        {
+            const bool leftOk = (pos == 0) || !isAlpha(q[pos - 1]);
+            const bool rightOk = (pos + tl >= n) || !isAlpha(q[pos + tl]);
+            if (leftOk && rightOk)
+                return true;
+            pos += 1;
+        }
+    }
+    return false;
+}
+
+PromptMods parsePromptMods(const juce::String& rawPrompt)
+{
+    const juce::String q = normalizeAscii(rawPrompt);
+    PromptMods m;
+
+    const bool intense = hasAny(q, { "tres ", "hyper", "ultra", "mega", "extrem", "enorme", "massif", "very ", "super ", "violent", "massiv" });
+    const bool subtle  = hasAny(q, { "leger", "un peu", "subtil", "discret", "doucement", "slightly", "subtle", "light " });
+    const double scale = intense ? 1.45 : (subtle ? 0.48 : 1.0);
+
+    if (hasAny(q, { "sombre", "dark", "etouffe", "muffled", "sourd", "mat ", "ferme", "obscur", "nocturne", "abyss", "souterrain", "feutre" }))
+        m.brightness -= 0.72 * scale;
+    if (hasAny(q, { "brillant", "bright", "cristal", "etincel", "clair", "aerien", "open", "aigu", "sparkl", "shimmer", "lumineu", "irise", "scintill" }))
+        m.brightness += 0.72 * scale;
+    m.brightness = clampD(m.brightness, -1.0, 1.0);
+
+    if (hasAny(q, { "disto", "sature", "sale", "crade", "crunch", "overdrive", "fuzz", "brutal", "agressif", "raw", "hard", "gritty", "rage", "clipp", "mordant", "violent", "punk" }))
+        m.drive = clampD(0.62 * scale, 0.0, 1.0);
+    if (hasAny(q, { "propre", "clean", "pur ", "pure", "soyeux", "doux", "soft", "delicat" }))
+    {
+        m.clean = clampD(0.68 * scale, 0.0, 1.0);
+        m.drive *= 0.25;
+    }
+    if (hasNegated(q, { "disto", "saturation", "drive" }))
+    {
+        m.drive = 0.0;
+        m.clean = 0.85;
+    }
+
+    if (hasAny(q, { "bitcrush", "crush", "8bit", "8-bit", "12bit", "12-bit", "arcade", "pixel", "lo-res", "numerique", "chip" }))
+        m.bitcrush = clampD(0.65 * scale, 0.0, 1.0);
+
+    if (hasNegated(q, { "reverb", "echo", "salle", "espace" }))
+    {
+        m.space = -1.0;
+    }
+    else
+    {
+        if (hasAny(q, { "sec", "seche", "dry", "intime", "close", "proche", "studio", "mat ", "direct" }))
+            m.space -= 0.78 * scale;
+        if (hasAny(q, { "reverb", "reverber", "salle", "room", "hall", "cathedrale", "espace", "spatial", "lointain", "distant", "ethere", "planant", "arena", "stadium", "vallee", "cave", "grotte", "ample", "celeste" }))
+            m.space += 0.78 * scale;
+    }
+    if (hasAny(q, { "cathedrale", "hall", "arena", "stadium", "vallee", "abyss", "ocean", "immense", "enorme", "geant", "epic", "epique" }))
+        m.roomSize = 1.9;
+    else if (hasAny(q, { "cave", "grotte", "espace", "spatial", "ethere", "planant", "lointain" }))
+        m.roomSize = 1.55;
+    else if (hasAny(q, { "room", "studio", "bois", "intime", "petit", "chambre" }))
+        m.roomSize = 0.75;
+    m.space = clampD(m.space, -1.0, 1.0);
+
+    if (!hasNegated(q, { "echo", "delay", "rebond" }) &&
+        hasAny(q, { "echo", "delay", "rebond", "dub", "slapback", "cascade", "ping-pong", "pingpong", "repet" }))
+    {
+        m.delayMix = clampD(0.42 * scale, 0.0, 0.68);
+        if (hasAny(q, { "slapback", "court", "rapide" })) m.delayMs = 98.0;
+        else if (hasAny(q, { "dub", "long", "cathedrale", "vallee", "lointain", "space" })) m.delayMs = 295.0;
+        else if (hasAny(q, { "ping-pong", "pingpong", "stereo", "large" })) m.delayMs = 215.0;
+    }
+
+    if (hasAny(q, { "mono", "centre", "center", "focal", "etroit", "narrow" }))
+        m.width = 0.0;
+    else if (hasAny(q, { "stereo", "large", "wide", "panoramique", "immense", "enorme", "surround", "chorus", "unison" }))
+        m.width = clampD(1.38 + 0.25 * (scale - 0.5), 1.2, 1.75);
+
+    if (hasAny(q, { "infra", "abyss", "tres grave", "ultra grave", "monstrueux", "titan", "geant", "sub" }))
+        m.pitchMul = 0.74;
+    else if (hasAny(q, { "grave", "deep", "bas ", "baryton", "lourd" }))
+        m.pitchMul = 0.85;
+    if (hasAny(q, { "enfant", "child", "chipmunk", "tres aigu", "ultra aigu" }))
+        m.pitchMul = 1.5;
+    else if (hasAny(q, { "aigu", "high", "haut", "perche", "soprano", "fin " }))
+        m.pitchMul = std::max(m.pitchMul, 1.24);
+    m.pitchMul = clampD(m.pitchMul, 0.5, 2.0);
+
+    if (hasAny(q, { "lofi", "lo-fi", "vinyl", "vinyle", "cassette", "tape", "poussiere", "vintage", "use", "vieux", "retro", "nostalg" }))
+        m.loFi = clampD(0.62 * scale, 0.0, 1.0);
+
+    if (hasAny(q, { "chaud", "warm", "analog", "veloute", "feutre", "rond", "bois", "soyeux", "chaleureux" }))
+        m.warmth = clampD(0.68 * scale, 0.0, 1.0);
+
+    if (hasAny(q, { "stutter", "hache", "gate", "gated", "tremolo", "pulse", "pulsat", "chop", "slice", "coupe" }))
+        m.stutter = clampD(0.68 * scale, 0.0, 1.0);
+
+    if (hasAny(q, { "court", "short", "staccato", "snappy", "tight", "bref", "sec", "seche" }))
+        m.lengthBias -= 0.7 * scale;
+    if (hasAny(q, { "long", "sustain", "tenue", "etire", "infini", "lent", "ample", "drone" }))
+        m.lengthBias += 0.68 * scale;
+    m.lengthBias = clampD(m.lengthBias, -1.0, 1.0);
+
+    m.reverse = hasAny(q, { "reverse", "inverse", "reculons", "arriere", "backward", "aspire", "suction" });
+    return m;
+}
+
+void applyStereoPostFx(std::vector<float>& outL,
+                       std::vector<float>& outR,
+                       double sr,
+                       const PromptMods& mods,
+                       double baseRoomWet,
+                       double baseRoomSize,
+                       Rng& rng,
+                       bool skipStutter)
+{
+    const size_t n = outL.size();
+    if (n < 8)
+        return;
+
+    // 1) Lo-Fi wow/flutter pitch drift + subtle vinyl dust crackles
+    if (mods.loFi > 0.05)
+    {
+        const double depthSamples = std::min(28.0, sr * 0.00055 * mods.loFi);
+        const std::vector<float> copyL = outL;
+        const std::vector<float> copyR = outR;
+        const double dustProb = 0.00075 * mods.loFi;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / sr;
+            const double wob = (std::sin(kTwoPi * 1.45 * t) * 0.65 + std::sin(kTwoPi * 6.8 * t) * 0.35) * depthSamples;
+            const double pos = clampD(static_cast<double>(i) - depthSamples - wob, 0.0, static_cast<double>(n - 2));
+            const size_t i0 = static_cast<size_t>(pos);
+            const double fr = pos - static_cast<double>(i0);
+            const double dustL = rng.uni() < dustProb ? rng.bi() * 0.14 * mods.loFi : 0.0;
+            const double dustR = rng.uni() < dustProb ? rng.bi() * 0.14 * mods.loFi : 0.0;
+            outL[i] = static_cast<float>(copyL[i0] * (1.0 - fr) + copyL[i0 + 1] * fr + dustL);
+            outR[i] = static_cast<float>(copyR[i0] * (1.0 - fr) + copyR[i0 + 1] * fr + dustR);
+        }
+    }
+
+    // 2) Bitcrush / sample-rate hold when requested
+    if (mods.bitcrush > 0.05)
+    {
+        const size_t holdN = static_cast<size_t>(std::max(2.0, std::round(2.0 + mods.bitcrush * 14.0)));
+        const double levels = std::max(4.0, std::round(32.0 - mods.bitcrush * 26.0));
+        double holdL = 0.0, holdR = 0.0;
+        const double mix = clampD(mods.bitcrush * 0.85, 0.0, 0.9);
+        for (size_t i = 0; i < n; ++i)
+        {
+            if (i % holdN == 0)
+            {
+                holdL = std::round(static_cast<double>(outL[i]) * levels) / levels;
+                holdR = std::round(static_cast<double>(outR[i]) * levels) / levels;
+            }
+            outL[i] = static_cast<float>(outL[i] * (1.0 - mix) + holdL * mix);
+            outR[i] = static_cast<float>(outR[i] * (1.0 - mix) + holdR * mix);
+        }
+    }
+
+    // 3) Extra saturation / analog warmth driven by prompt words
+    const double extraDrive = clampD(mods.drive * 0.72 + mods.warmth * 0.22 - mods.clean * 0.35, 0.0, 0.88);
+    if (extraDrive > 0.04)
+    {
+        for (size_t i = 0; i < n; ++i)
+        {
+            outL[i] = static_cast<float>(softClip(static_cast<double>(outL[i]) * (1.0 + extraDrive * 0.85), extraDrive));
+            outR[i] = static_cast<float>(softClip(static_cast<double>(outR[i]) * (1.0 + extraDrive * 0.85), extraDrive));
+        }
+    }
+
+    // 4) Smooth cosine stutter/tremolo gate (zero hard clicks)
+    if (mods.stutter > 0.08 && !skipStutter)
+    {
+        const double rate = 6.0 + mods.stutter * 10.0;
+        const double depth = clampD(0.45 + mods.stutter * 0.5, 0.0, 0.92);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double t = static_cast<double>(i) / sr;
+            const double ph = std::fmod(t * rate, 1.0);
+            const double wave = 0.5 + 0.5 * std::cos(kTwoPi * (ph - 0.28));
+            const double g = (1.0 - depth) + depth * std::pow(wave, 1.8);
+            outL[i] = static_cast<float>(outL[i] * g);
+            outR[i] = static_cast<float>(outR[i] * g);
+        }
+    }
+
+    // 5) Prompt-aware room reverb (explicit "sec"/"sans reverb" forces dry!)
+    double roomWet = baseRoomWet;
+    double roomSize = baseRoomSize;
+    if (mods.space < -0.05)
+    {
+        roomWet = std::max(0.0, baseRoomWet * (1.0 + mods.space * 1.15));
+        roomSize = std::min(baseRoomSize, 0.65);
+    }
+    else if (mods.space > 0.05)
+    {
+        roomWet = clampD(baseRoomWet + mods.space * 0.52, 0.0, 0.76);
+        roomSize = clampD(std::max(baseRoomSize, mods.roomSize), 0.6, 2.2);
+    }
+    if (roomWet > 0.01)
+        applySimpleRoom(outL, outR, sr, roomWet, roomSize, rng);
+
+    // 6) Stereo ping-pong feedback delay
+    if (mods.delayMix > 0.04)
+    {
+        const size_t dL = static_cast<size_t>(std::max(64.0, std::floor((mods.delayMs * sr) / 1000.0)));
+        const size_t dR = static_cast<size_t>(std::max(64.0, std::floor(((mods.delayMs * 1.25) * sr) / 1000.0)));
+        std::vector<double> bufL(dL, 0.0);
+        std::vector<double> bufR(dR, 0.0);
+        size_t idxL = 0, idxR = 0;
+        double lpDampL = 0.0, lpDampR = 0.0;
+        const double fb = clampD(0.32 + mods.delayMix * 0.42, 0.25, 0.64);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double yL = bufL[idxL];
+            const double yR = bufR[idxR];
+            lpDampL = lpDampL * 0.38 + yL * 0.62;
+            lpDampR = lpDampR * 0.38 + yR * 0.62;
+            bufL[idxL] = static_cast<double>(outL[i]) + lpDampR * fb;
+            bufR[idxR] = static_cast<double>(outR[i]) + lpDampL * fb;
+            outL[i] = static_cast<float>(outL[i] + lpDampL * mods.delayMix);
+            outR[i] = static_cast<float>(outR[i] + lpDampR * mods.delayMix);
+            idxL = (idxL + 1) % dL;
+            idxR = (idxR + 1) % dR;
+        }
+    }
+
+    // 7) M/S stereo width ("mono" -> 0, "large"/"stereo" -> up to 1.75)
+    if (std::abs(mods.width - 1.0) > 0.02)
+    {
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double mid = (static_cast<double>(outL[i]) + static_cast<double>(outR[i])) * 0.5;
+            const double side = (static_cast<double>(outL[i]) - static_cast<double>(outR[i])) * 0.5 * mods.width;
+            outL[i] = static_cast<float>(mid + side);
+            outR[i] = static_cast<float>(mid - side);
+        }
+    }
+
+    // 8) Buffer reverse with click-free swell fades
+    if (mods.reverse)
+    {
+        std::reverse(outL.begin(), outL.end());
+        std::reverse(outR.begin(), outR.end());
+        const size_t fadeIn = std::min(n, static_cast<size_t>(std::floor(0.018 * sr)));
+        const size_t fadeOut = std::min(n, static_cast<size_t>(std::floor(0.009 * sr)));
+        for (size_t i = 0; i < fadeIn; ++i)
+        {
+            const float g = static_cast<float>(i) / static_cast<float>(std::max<size_t>(1, fadeIn));
+            outL[i] *= g; outR[i] *= g;
+        }
+        for (size_t i = 0; i < fadeOut; ++i)
+        {
+            const float g = static_cast<float>(i) / static_cast<float>(std::max<size_t>(1, fadeOut));
+            outL[n - 1 - i] *= g; outR[n - 1 - i] *= g;
+        }
+    }
+}
+
 } // namespace
 
 bool isExtendedSound(int soundType) noexcept
@@ -268,7 +570,9 @@ bool renderStereo(int soundType,
         return false;
 
     const double sr = std::max(8000.0, sampleRate);
-    const juce::String q = normalizeAscii(prompt + " " + params.notes);
+    // Parse descriptors strictly from user/random prompt (never auto-generated params.notes)
+    const juce::String q = normalizeAscii(prompt);
+    const PromptMods mods = parsePromptMods(prompt);
     const uint32_t promptHash = fnvHash(q + ":" + juce::String(soundType));
     const uint32_t seedMix = static_cast<uint32_t>((variationSeed * 2654435761ull) & 0xFFFFFFFFu)
                            ^ promptHash
@@ -283,24 +587,28 @@ bool renderStereo(int soundType,
     outL.assign(n, 0.0f);
     outR.assign(n, 0.0f);
 
-    const double fSub = clampD(static_cast<double>(params.endFreqHz), 32.7, 78.0);
+    const double pitchBias = (mods.pitchMul > 1.05) ? (1.0 + (mods.pitchMul - 1.0) * 0.35)
+                           : (mods.pitchMul < 0.95) ? (1.0 - (1.0 - mods.pitchMul) * 0.4) : 1.0;
+    const double fSub = clampD(static_cast<double>(params.endFreqHz) * pitchBias, 28.0, 92.0);
     const double click = clampD(static_cast<double>(params.transientClickGain), 0.0, 1.0);
     const double harm = clampD(static_cast<double>(params.subHarmonicBoost), 0.0, 1.0);
-    const double drive = clampD(static_cast<double>(params.driveAmount), 0.0, 1.0);
-    const double bodySec = clampD(static_cast<double>(params.bodyDecayMs) / 1000.0, 0.06, 3.2);
-    const double toneHz = clampD(static_cast<double>(params.transientToneHz), 650.0, 6500.0);
-    const double lpHz = clampD(static_cast<double>(params.lowpassCutoffHz), 280.0, 14000.0);
+    const double drive = clampD(static_cast<double>(params.driveAmount) + mods.drive * 0.45 - mods.clean * 0.35, 0.0, 1.0);
+    const double lenScale = (mods.lengthBias < 0.0) ? (1.0 + mods.lengthBias * 0.48) : (1.0 + mods.lengthBias * 0.38);
+    const double bodySec = clampD((static_cast<double>(params.bodyDecayMs) / 1000.0) * lenScale, 0.055, 3.2);
+    const double toneHz = clampD(static_cast<double>(params.transientToneHz) * (1.0 + mods.brightness * 0.42), 550.0, 7800.0);
+    const double lpHz = clampD(static_cast<double>(params.lowpassCutoffHz) * std::pow(2.0, mods.brightness * 1.15), 260.0, 14500.0);
     const double punchNorm = clampD(static_cast<double>(params.punchBoostDb) / 9.0, 0.0, 1.0);
 
     auto pickArch = [&](int count) -> int {
         return static_cast<int>((static_cast<uint32_t>(variationSeed & 0xFFFFFFFFu) + (promptHash >> 4)) % static_cast<uint32_t>(count));
     };
     auto noteHz = [&](double oct) -> double {
-        return fSub * std::pow(2.0, oct) * (1.0 + 0.0025 * vA);
+        return static_cast<double>(params.endFreqHz) * mods.pitchMul * std::pow(2.0, oct) * (1.0 + 0.0025 * vA);
     };
 
     double roomWet = 0.0;
     double roomSize = 1.0;
+    bool handledStutterInternally = false;
 
     switch (soundType)
     {
@@ -935,64 +1243,287 @@ bool renderStereo(int soundType,
             roomSize = isVib ? 1.40 : 0.85;
             break;
         }
-        case 43: // Vocal Chop / Choir (playable formant/choir synth)
+        case 43: // Vocal Chop / Choir (human Rosenberg glottal pulse + 5 formants + breath + diphthong morph)
         {
+            // 7 archetypes (6 human + vocoder only when explicitly requested)
             int arch = pickArch(6);
-            if (hasAny(q, { "aah", "angel", "choeur", "choir", "lumineu", "celeste" })) arch = 0;
-            else if (hasAny(q, { "trap", "ooh", "bend", "glide", "moderne", "pitch" })) arch = 1;
-            else if (hasAny(q, { "cathedrale", "uuh", "sombre", "dark", "grave", "cinema" })) arch = 2;
-            else if (hasAny(q, { "stutter", "glitch", "chop", "eeh", "edm", "rapide" })) arch = 3;
-            else if (hasAny(q, { "soul", "warm", "chaud", "lofi", "lo-fi", "oh" })) arch = 4;
-            else if (hasAny(q, { "robot", "vocoder", "cyber", "metal", "android" })) arch = 5;
+            if (hasAny(q, { "robot", "vocoder", "cyber", "android", "talkbox" })) arch = 6;
+            else if (hasAny(q, { "whisper", "chuchot", "souffle", "breath", "asmr", "intime" })) arch = 5;
+            else if (hasAny(q, { "chop", "stutter", "glitch", "edm", "house", "slice", "cut", "pop" })) arch = 3;
+            else if (hasAny(q, { "trap", "rnb", "drill", "bend", "glide", "slide", "falsetto" })) arch = 1;
+            else if (hasAny(q, { "cathedrale", "uuh", "sombre", "dark", "grave", "cinema", "gothic", "epic" })) arch = 2;
+            else if (hasAny(q, { "soul", "gospel", "warm", "chaud", "lofi", "lo-fi", "doux" })) arch = 4;
+            else if (hasAny(q, { "aah", "angel", "choeur", "choir", "lumineu", "celeste", "lush", "ethere" })) arch = 0;
 
-            const std::array<std::array<double, 3>, 6> vowels {{
-                { 780.0, 1260.0, 2600.0 },
-                { 390.0, 820.0, 2400.0 },
-                { 320.0, 740.0, 2250.0 },
-                { 420.0, 2150.0, 2850.0 },
-                { 540.0, 960.0, 2450.0 },
-                { 610.0, 1650.0, 2550.0 }
+            double formantScale = 1.0;
+            double baseOct = (arch == 2) ? 2.0 : ((arch == 1 || arch == 3) ? 3.15 : 2.75);
+            if (hasAny(q, { "enfant", "child", "chipmunk" }))
+            {
+                formantScale = 1.28;
+                baseOct = 3.65;
+            }
+            else if (hasAny(q, { "femme", "soprano", "female", "girl", "diva", "angel", "celeste" }))
+            {
+                formantScale = 1.15;
+                baseOct = std::max(baseOct, 3.1);
+            }
+            else if (hasAny(q, { "homme", "baryton", "male", "bass", "grave", "dark", "sombre", "cathedrale" }))
+            {
+                formantScale = 0.85;
+                baseOct = std::min(baseOct, 2.25);
+            }
+            const double f0 = clampD(noteHz(baseOct), 110.0, 680.0);
+
+            struct Vowel { double fn, f1, f2, f3, f4, qScale; };
+            const std::array<Vowel, 6> kVowels {{
+                { 275.0, 760.0, 1220.0, 2580.0, 3350.0, 1.00 }, // 0: aah
+                { 265.0, 530.0, 1840.0, 2540.0, 3320.0, 1.05 }, // 1: eh
+                { 255.0, 310.0, 2260.0, 3020.0, 3550.0, 1.10 }, // 2: ee
+                { 275.0, 490.0,  890.0, 2480.0, 3260.0, 1.00 }, // 3: oh
+                { 260.0, 350.0,  710.0, 2380.0, 3150.0, 0.95 }, // 4: ooh
+                { 260.0, 410.0, 1080.0, 2420.0, 3220.0, 0.95 }  // 5: uuh
             }};
-            const auto& v = vowels[static_cast<size_t>(arch)];
-            const double f0 = noteHz(arch == 2 ? 2.0 : 3.0);
-            const std::array<double, 3> chord = (arch == 0 || arch == 2) ? std::array<double, 3>{ 1.0, 1.189, 1.498 } : std::array<double, 3>{ 1.0, 1.006, 0.994 };
-            std::array<double, 3> phases {};
-            Biquad b1L(sr), b2L(sr), b3L(sr), b1R(sr), b2R(sr), b3R(sr);
-            b1L.setBP(v[0], 5.2); b2L.setBP(v[1], 5.8); b3L.setBP(v[2], 6.2);
-            b1R.setBP(v[0] * 1.03, 5.2); b2R.setBP(v[1] * 0.97, 5.8); b3R.setBP(v[2] * 1.02, 6.2);
+
+            size_t vStartIdx = 0, vEndIdx = 3;
+            if (hasToken(q, { "aah", "ah", "aaa" })) { vStartIdx = 0; vEndIdx = 3; }
+            else if (hasToken(q, { "eeh", "eh", "eee" })) { vStartIdx = 1; vEndIdx = 0; }
+            else if (hasToken(q, { "iih", "ii", "iii", "ee" })) { vStartIdx = 2; vEndIdx = 1; }
+            else if (hasToken(q, { "ooh", "ou", "ooo" })) { vStartIdx = 4; vEndIdx = 0; }
+            else if (hasToken(q, { "uuh", "uu", "uuu" })) { vStartIdx = 5; vEndIdx = 4; }
+            else if (hasToken(q, { "oh", "oo" })) { vStartIdx = 3; vEndIdx = 5; }
+            else if (arch == 0) { vStartIdx = 4; vEndIdx = 0; }
+            else if (arch == 1) { vStartIdx = 4; vEndIdx = 0; }
+            else if (arch == 2) { vStartIdx = 5; vEndIdx = 4; }
+            else if (arch == 3) { vStartIdx = 1; vEndIdx = 3; }
+            else if (arch == 4) { vStartIdx = 3; vEndIdx = 0; }
+            else if (arch == 5) { vStartIdx = 0; vEndIdx = 1; }
+
+            auto glottalPulse = [](double u, double openR, double closeR) noexcept -> double {
+                if (u < openR)
+                    return 0.5 * (1.0 - std::cos((kPi * u) / std::max(0.05, openR)));
+                if (u < openR + closeR)
+                    return std::cos((kPi * 0.5 * (u - openR)) / std::max(0.05, closeR));
+                return 0.0;
+            };
+
+            struct ChoirVoice
+            {
+                double ratio, pan, delaySec, vibRate, vibDelay, vibDepth;
+                double phase, driftPh, openR, closeR, breathAmt, prevPulse;
+            };
+            std::vector<ChoirVoice> voices;
+
+            if (arch == 0)
+            {
+                const std::array<std::array<double, 5>, 6> spec {{
+                    { 1.0,   -0.78, 0.0,   4.7, 0.14 },
+                    { 1.004,  0.72, 0.022, 5.3, 0.16 },
+                    { 1.189, -0.42, 0.036, 5.0, 0.12 },
+                    { 1.498,  0.44, 0.052, 5.6, 0.18 },
+                    { 0.5,   -0.18, 0.015, 4.4, 0.17 },
+                    { 2.0,    0.16, 0.044, 5.8, 0.15 }
+                }};
+                for (const auto& sp : spec)
+                {
+                    voices.push_back({
+                        sp[0], sp[1], sp[2] + rng.uni() * 0.016,
+                        sp[3] + rng.bi() * 0.25, sp[4], 0.0085 + harm * 0.005,
+                        rng.uni(), rng.uni() * kTwoPi,
+                        0.46 + rng.uni() * 0.07, 0.18 + rng.uni() * 0.05,
+                        0.14 + click * 0.12, 0.0
+                    });
+                }
+            }
+            else if (arch == 2)
+            {
+                const std::array<std::array<double, 5>, 5> spec {{
+                    { 0.5,   -0.68, 0.0,   4.3, 0.16 },
+                    { 1.0,    0.65, 0.026, 4.8, 0.18 },
+                    { 1.189, -0.34, 0.048, 5.1, 0.15 },
+                    { 1.498,  0.32, 0.038, 4.5, 0.17 },
+                    { 0.996,  0.0,  0.012, 4.9, 0.14 }
+                }};
+                for (const auto& sp : spec)
+                {
+                    voices.push_back({
+                        sp[0], sp[1], sp[2] + rng.uni() * 0.018,
+                        sp[3], sp[4], 0.007,
+                        rng.uni(), rng.uni() * kTwoPi,
+                        0.52 + rng.uni() * 0.05, 0.20 + rng.uni() * 0.04,
+                        0.16 + click * 0.10, 0.0
+                    });
+                }
+            }
+            else if (arch == 4)
+            {
+                const std::array<std::array<double, 5>, 3> spec {{
+                    { 1.0,   -0.14, 0.0,   5.2, 0.12 },
+                    { 1.003,  0.24, 0.014, 5.5, 0.15 },
+                    { 1.189,  0.52, 0.028, 4.9, 0.16 }
+                }};
+                for (const auto& sp : spec)
+                {
+                    voices.push_back({
+                        sp[0], sp[1], sp[2],
+                        sp[3], sp[4], 0.011,
+                        rng.uni(), rng.uni() * kTwoPi,
+                        0.44 + rng.uni() * 0.05, 0.16 + rng.uni() * 0.04,
+                        0.18 + click * 0.12, 0.0
+                    });
+                }
+            }
+            else
+            {
+                const size_t count = (arch == 5) ? 2 : 3;
+                for (size_t k = 0; k < count; ++k)
+                {
+                    const double det = (count == 2) ? (k == 0 ? 1.0 : 1.002) : (k == 0 ? 1.0 : (k == 1 ? 0.9965 : 1.0035));
+                    const double pan = (count == 2) ? (k == 0 ? -0.42 : 0.42) : (k == 0 ? 0.0 : (k == 1 ? -0.35 : 0.35));
+                    voices.push_back({
+                        det, pan, static_cast<double>(k) * 0.008,
+                        5.0 + static_cast<double>(k) * 0.35, 0.12, (arch == 1) ? 0.01 : 0.0075,
+                        static_cast<double>(k) * 0.27, rng.uni() * kTwoPi,
+                        (arch == 5) ? 0.58 : 0.45, (arch == 5) ? 0.26 : 0.17,
+                        (arch == 5) ? 0.92 : ((arch == 1) ? 0.24 : 0.18), 0.0
+                    });
+                }
+            }
+
+            struct ChopStep { double sem; size_t vIdx; };
+            const std::array<ChopStep, 5> chopSeq {{
+                { 0.0, 0 }, { 3.0, 1 }, { 7.0, 4 }, { 5.0, 3 }, { 12.0, 2 }
+            }};
+            const int numSlices = (arch == 3) ? static_cast<int>(clampD(std::round(durationSec * 4.2), 3.0, 5.0)) : 1;
+            if (arch == 3) handledStutterInternally = true;
+
+            Biquad f0L(sr), f0R(sr), f1L(sr), f1R(sr), f2L(sr), f2R(sr), f3L(sr), f3R(sr), f4L(sr), f4R(sr);
+            Biquad breathHp(sr), chestLp(sr);
+            breathHp.setHP(1100.0, 0.7);
+            chestLp.setLP(480.0, 0.8);
+
+            double pink = 0.0;
+            const Vowel& vStart = kVowels[vStartIdx];
+            const Vowel& vEnd = kVowels[vEndIdx];
+            const double vWeight = 1.0 / std::sqrt(static_cast<double>(voices.size()));
 
             for (size_t i = 0; i < n; ++i)
             {
                 const double t = static_cast<double>(i) / sr;
                 const double u = t / std::max(0.05, durationSec);
-                const double glide = arch == 1 ? (1.0 + 0.32 * std::exp(-t / 0.08) - 0.14 * u) : 1.0;
-                const double vib = 1.0 + (t > 0.08 ? 0.008 : 0.0) * std::sin(kTwoPi * 5.6 * t);
-                double srcL = 0.0, srcR = 0.0;
-                for (size_t k = 0; k < 3; ++k)
+
+                const double sliceLen = durationSec / static_cast<double>(numSlices);
+                const int sliceIdx = (arch == 3) ? std::min(numSlices - 1, static_cast<int>(t / sliceLen)) : 0;
+                const double sliceU = (arch == 3) ? ((t - static_cast<double>(sliceIdx) * sliceLen) / std::max(0.02, sliceLen)) : u;
+                const double slicePitch = (arch == 3) ? std::pow(2.0, chopSeq[static_cast<size_t>(sliceIdx) % 5].sem / 12.0) : 1.0;
+
+                const Vowel& curVA = (arch == 3) ? kVowels[chopSeq[static_cast<size_t>(sliceIdx) % 5].vIdx] : vStart;
+                const Vowel& curVB = (arch == 3) ? kVowels[chopSeq[(static_cast<size_t>(sliceIdx) + 1) % 5].vIdx] : vEnd;
+                const double morphMix = (arch == 3) ? (sliceU * 0.45) : clampD(std::pow(u, 0.85), 0.0, 1.0);
+
+                if (i % 16 == 0)
                 {
-                    phases[k] += (f0 * chord[k] * glide * vib) / sr;
-                    if (phases[k] >= 1.0) phases[k] -= 1.0;
-                    const double w = (2.0 * phases[k] - 1.0) * 0.72 + std::sin(kTwoPi * phases[k]) * 0.28;
-                    if (k % 2 == 0) srcL += w; else srcR += w;
+                    const double qMul = ((arch == 5) ? 0.82 : 1.0) * (curVA.qScale * (1.0 - morphMix) + curVB.qScale * morphMix);
+                    const double Fn = clampD((curVA.fn * (1.0 - morphMix) + curVB.fn * morphMix) * formantScale, 150.0, 420.0);
+                    const double F1 = clampD((curVA.f1 * (1.0 - morphMix) + curVB.f1 * morphMix) * formantScale, 240.0, 1150.0);
+                    const double F2 = clampD((curVA.f2 * (1.0 - morphMix) + curVB.f2 * morphMix) * formantScale, 580.0, 2900.0);
+                    const double F3 = clampD((curVA.f3 * (1.0 - morphMix) + curVB.f3 * morphMix) * formantScale, 1900.0, 3900.0);
+                    const double F4 = clampD((curVA.f4 * (1.0 - morphMix) + curVB.f4 * morphMix) * formantScale, 2700.0, 4600.0);
+                    f0L.setBP(Fn, 3.6); f0R.setBP(Fn * 1.02, 3.6);
+                    f1L.setBP(F1, 6.8 * qMul); f1R.setBP(F1 * 1.025, 6.8 * qMul);
+                    f2L.setBP(F2, 8.2 * qMul); f2R.setBP(F2 * 0.975, 8.2 * qMul);
+                    f3L.setBP(F3, 9.8 * qMul); f3R.setBP(F3 * 1.02, 9.8 * qMul);
+                    f4L.setBP(F4, 7.2); f4R.setBP(F4 * 0.985, 7.2);
                 }
-                const double mL = srcL * 0.75 + srcR * 0.25 + rng.bi() * 0.03 * (1.0 + click);
-                const double mR = srcR * 0.75 + srcL * 0.25 + rng.bi() * 0.03 * (1.0 + click);
-                double gL = mL, gR = mR;
-                if (arch == 5)
+
+                double pitchEnv = slicePitch;
+                if (arch == 1)
+                    pitchEnv *= (1.0 - 0.14 * std::exp(-t / 0.055) - 0.07 * std::pow(u, 2.6));
+                else if (arch == 4)
+                    pitchEnv *= (1.0 - 0.06 * std::exp(-t / 0.045) + 0.025 * std::exp(-std::pow((u - 0.35) / 0.09, 2.0)));
+                else if (arch == 3)
+                    pitchEnv *= (1.0 - 0.08 * std::exp(-(sliceU * sliceLen) / 0.022));
+                else
+                    pitchEnv *= (1.0 - 0.022 * std::exp(-t / 0.06));
+
+                pink = pink * 0.86 + rng.bi() * 0.14;
+                const double aspRaw = breathHp.tick(rng.bi()) * 0.65 + pink * 0.45;
+                const double onsetDt = (arch == 3) ? (sliceU * sliceLen) : t;
+                const double puff = (onsetDt < 0.065) ? (aspRaw * std::exp(-onsetDt / 0.022) * (0.38 + click * 0.38)) : 0.0;
+
+                double glotL = 0.0, glotR = 0.0, airL = 0.0, airR = 0.0;
+                for (size_t k = 0; k < voices.size(); ++k)
                 {
-                    const double rm = 0.65 + 0.55 * std::sin(kTwoPi * 120.0 * t);
-                    gL *= rm; gR *= rm;
+                    auto& v = voices[k];
+                    const double vt = t - v.delaySec;
+                    if (vt < 0.0) continue;
+                    const double vAtk = (arch == 0 || arch == 2) ? std::min(1.0, vt / 0.13)
+                                      : (arch == 5) ? std::min(1.0, vt / 0.08) : std::min(1.0, vt / 0.024);
+                    const double vibOn = (vt > v.vibDelay) ? std::min(1.0, (vt - v.vibDelay) / 0.18) : 0.0;
+                    const double drift = 1.0 + 0.0028 * std::sin(v.driftPh + kTwoPi * 0.85 * vt)
+                                             + 0.0014 * std::sin(v.driftPh * 1.7 + kTwoPi * 2.3 * vt);
+                    const double vib = 1.0 + vibOn * v.vibDepth * std::sin(kTwoPi * v.vibRate * vt + static_cast<double>(k) * 0.9);
+                    const double shimmer = 1.0 + 0.045 * std::sin(kTwoPi * (3.7 + static_cast<double>(k) * 0.7) * vt + v.driftPh);
+                    v.phase += (f0 * v.ratio * pitchEnv * drift * vib) / sr;
+                    if (v.phase >= 1.0) v.phase -= 1.0;
+
+                    const double rawPulse = glottalPulse(v.phase, v.openR, v.closeR) - 0.32;
+                    const double glot = rawPulse * 0.78 + (rawPulse - v.prevPulse) * 1.85;
+                    v.prevPulse = rawPulse;
+                    const double voiced = (arch == 5) ? (glot * 0.22) : glot;
+                    const double breath = aspRaw * v.breathAmt * ((arch == 5) ? 1.35 : 0.72);
+                    const double gain = vAtk * shimmer * vWeight;
+                    const double panA = ((v.pan + 1.0) * 0.5) * (kPi * 0.5);
+                    const double panL = std::cos(panA);
+                    const double panR = std::sin(panA);
+                    glotL += voiced * gain * panL;
+                    glotR += voiced * gain * panR;
+                    airL += breath * gain * panL;
+                    airR += breath * gain * panR;
                 }
-                const double oL = b1L.tick(gL) * 1.1 + b2L.tick(gL) * 0.85 + b3L.tick(gL) * 0.45;
-                const double oR = b1R.tick(gR) * 1.1 + b2R.tick(gR) * 0.85 + b3R.tick(gR) * 0.45;
-                const double gate = arch == 3 ? (std::fmod(t * (8.0 + std::round(punchNorm * 8.0)), 1.0) < 0.58 ? 1.0 : 0.08) : 1.0;
-                const double atkT = (arch == 0 || arch == 2) ? 0.075 : 0.015;
-                const double env = (t < atkT ? t / atkT : 1.0) * gate * (u > 0.82 ? (1.0 - u) / 0.18 : 1.0);
-                outL[i] = static_cast<float>(softClip(oL * env * 2.2, drive * 0.4));
-                outR[i] = static_cast<float>(softClip(oR * env * 2.2, drive * 0.4));
+
+                if (arch == 6)
+                {
+                    const double rm = 0.62 + 0.55 * std::sin(kTwoPi * 118.0 * t);
+                    glotL *= rm; glotR *= rm;
+                }
+
+                const double exL = glotL + airL * 0.55 + puff * 0.48;
+                const double exR = glotR + airR * 0.55 + puff * 0.48;
+                const double chest = chestLp.tick((glotL + glotR) * 0.5) * ((arch == 5) ? 0.12 : 0.55);
+
+                const double oL = f0L.tick(exL) * 0.72 + f1L.tick(exL) * 1.35
+                                + f2L.tick(exL + airL * 0.35) * 1.05
+                                + f3L.tick(exL + airL * 0.45) * 0.58
+                                + f4L.tick(exL + airL * 0.65) * 0.34 + chest * 0.48;
+                const double oR = f0R.tick(exR) * 0.72 + f1R.tick(exR) * 1.35
+                                + f2R.tick(exR + airR * 0.35) * 1.05
+                                + f3R.tick(exR + airR * 0.45) * 0.58
+                                + f4R.tick(exR + airR * 0.65) * 0.34 + chest * 0.48;
+
+                double env = 1.0;
+                if (arch == 3)
+                {
+                    const double sT = sliceU * sliceLen;
+                    const double sFadeIn = std::min(0.012, sliceLen * 0.16);
+                    const double sFadeOut = std::min(0.024, sliceLen * 0.24);
+                    const double sEnv = (sT < sFadeIn) ? (0.5 - 0.5 * std::cos((kPi * sT) / sFadeIn))
+                                      : (sT > sliceLen - sFadeOut) ? (0.5 + 0.5 * std::cos((kPi * (sT - (sliceLen - sFadeOut))) / sFadeOut))
+                                      : 1.0;
+                    env = sEnv * ((u > 0.9) ? (1.0 - u) / 0.1 : 1.0);
+                }
+                else
+                {
+                    const double atkT = (arch == 0 || arch == 2) ? 0.11 : ((arch == 5) ? 0.08 : 0.032);
+                    const double atk = (t < atkT) ? (0.5 - 0.5 * std::cos((kPi * t) / atkT)) : 1.0;
+                    const double rel = (u > 0.74) ? std::pow((1.0 - u) / 0.26, 0.85) : 1.0;
+                    env = atk * rel;
+                }
+
+                outL[i] = static_cast<float>(softClip(oL * env * 1.65, drive * 0.28));
+                outR[i] = static_cast<float>(softClip(oR * env * 1.65, drive * 0.28));
             }
-            roomWet = (arch == 0 || arch == 2) ? 0.46 : 0.26;
-            roomSize = arch == 2 ? 1.9 : 1.25;
+            roomWet = (arch == 0 || arch == 2) ? 0.48 : ((arch == 5) ? 0.22 : ((arch == 3) ? 0.24 : 0.34));
+            roomSize = (arch == 2) ? 1.95 : ((arch == 0) ? 1.55 : 1.15);
             break;
         }
         case 44: // Downlifter
@@ -1563,30 +2094,63 @@ bool renderStereo(int soundType,
             return false;
     }
 
-    if (roomWet > 0.01)
-        applySimpleRoom(outL, outR, sr, roomWet, roomSize, rng);
+    // Explicit envelope tightness when prompt specifies "court/staccato/sec"
+    if (mods.lengthBias < -0.25 && !mods.reverse)
+    {
+        const double tightness = clampD(0.24 + (1.0 + mods.lengthBias) * 0.52, 0.22, 0.80);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double u = static_cast<double>(i) / static_cast<double>(std::max<size_t>(1, n - 1));
+            if (u > tightness)
+            {
+                const double g = std::exp(-(u - tightness) / std::max(0.08, 0.18 * (1.0 + mods.lengthBias * 0.4)));
+                outL[i] = static_cast<float>(outL[i] * g);
+                outR[i] = static_cast<float>(outR[i] * g);
+            }
+        }
+    }
 
-    Biquad masterLpL(sr), masterLpR(sr), dcL(sr), dcR(sr);
-    masterLpL.setLP(clampD(lpHz, 350.0, sr * 0.43), 0.707);
-    masterLpR.setLP(clampD(lpHz, 350.0, sr * 0.43), 0.707);
+    // Full prompt-driven stereo post-FX chain
+    applyStereoPostFx(outL, outR, sr, mods, roomWet, roomSize, rng, handledStutterInternally);
+
+    Biquad masterLpL(sr), masterLpR(sr), dcL(sr), dcR(sr), warmL(sr), warmR(sr), airL(sr), airR(sr);
+    const double brightCut = (mods.brightness < -0.1)
+        ? clampD(580.0 + (1.0 + mods.brightness) * 4800.0, 420.0, lpHz)
+        : (mods.brightness > 0.1)
+        ? clampD(std::max(lpHz, 8200.0 + mods.brightness * 6200.0), 1200.0, sr * 0.44)
+        : clampD(lpHz, 350.0, sr * 0.43);
+    const double loFiCut = (mods.loFi > 0.08) ? std::min(brightCut, 4400.0 - mods.loFi * 1800.0) : brightCut;
+    const double lpQ = (mods.brightness < -0.35) ? 0.9 : 0.707;
+    masterLpL.setLP(clampD(loFiCut, 350.0, sr * 0.44), lpQ);
+    masterLpR.setLP(clampD(loFiCut, 350.0, sr * 0.44), lpQ);
     dcL.setHP(24.0, 0.707); dcR.setHP(24.0, 0.707);
+    warmL.setLP(340.0, 0.85); warmR.setLP(340.0, 0.85);
+    airL.setHP(3200.0, 0.75); airR.setHP(3200.0, 0.75);
+    const double warmAmt = mods.warmth * 0.42 + ((mods.brightness < -0.1) ? -mods.brightness * 0.25 : 0.0);
+    const double airAmt = (mods.brightness > 0.1) ? mods.brightness * 0.52 : 0.0;
 
     float maxAbs = 0.0f;
     for (size_t i = 0; i < n; ++i)
     {
-        outL[i] = static_cast<float>(masterLpL.tick(dcL.tick(static_cast<double>(outL[i]))));
-        outR[i] = static_cast<float>(masterLpR.tick(dcR.tick(static_cast<double>(outR[i]))));
+        double sL = dcL.tick(static_cast<double>(outL[i]));
+        double sR = dcR.tick(static_cast<double>(outR[i]));
+        if (warmAmt > 0.02) { sL += warmL.tick(sL) * warmAmt; sR += warmR.tick(sR) * warmAmt; }
+        if (airAmt > 0.02) { sL += airL.tick(sL) * airAmt; sR += airR.tick(sR) * airAmt; }
+        outL[i] = static_cast<float>(masterLpL.tick(sL));
+        outR[i] = static_cast<float>(masterLpR.tick(sR));
         maxAbs = std::max(maxAbs, std::max(std::abs(outL[i]), std::abs(outR[i])));
     }
 
     const float norm = maxAbs > 1e-5f ? (0.955f / maxAbs) : 1.0f;
-    const size_t fadeN = std::min(n, static_cast<size_t>(std::floor(0.01 * sr)));
+    const size_t fadeOutN = std::min(n, static_cast<size_t>(std::floor(0.01 * sr)));
+    const size_t fadeInN = std::min(n, static_cast<size_t>(std::floor(0.002 * sr)));
     for (size_t i = 0; i < n; ++i)
     {
         const size_t rem = n - 1 - i;
-        const float f = (fadeN > 0 && rem < fadeN) ? (static_cast<float>(rem) / static_cast<float>(fadeN)) : 1.0f;
-        outL[i] = clampF(outL[i] * norm * f, -1.0f, 1.0f);
-        outR[i] = clampF(outR[i] * norm * f, -1.0f, 1.0f);
+        const float fOut = (fadeOutN > 0 && rem < fadeOutN) ? (static_cast<float>(rem) / static_cast<float>(fadeOutN)) : 1.0f;
+        const float fIn = (fadeInN > 0 && i < fadeInN) ? (static_cast<float>(i) / static_cast<float>(fadeInN)) : 1.0f;
+        outL[i] = clampF(outL[i] * norm * fOut * fIn, -1.0f, 1.0f);
+        outR[i] = clampF(outR[i] * norm * fOut * fIn, -1.0f, 1.0f);
     }
 
     return true;

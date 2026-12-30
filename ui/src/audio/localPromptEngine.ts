@@ -991,6 +991,17 @@ const RANDOM_SHARED_TEXTURES = [
   "son organique naturel",
   "couleur sombre filtrée",
   "présence mix ready moderne",
+  "texture brillante cristalline",
+  "patine cassette poussiéreuse",
+  "overdrive lampe chaud",
+  "dynamique brute directe",
+  "relief stéréo panoramique",
+  "caractère sec minimaliste",
+  "harmoniques douces veloutées",
+  "grain rétro 8-bit subtle",
+  "finesse acoustique de chambre",
+  "poids cinéma profond",
+  "énergie club percutante",
 ];
 
 function pickRandom<T>(items: readonly T[]): T {
@@ -1002,226 +1013,200 @@ export function generateRandomPrompt(soundType: SoundType): string {
   if (extRandom) return extRandom;
 
   if (soundType === "snare") {
-    const bases = ["Snare", "Caisse claire", "Snare studio", "Rim snare"];
-    const bodies = ["sec et snappy", "court et nerveux", "compressé et tight", "acoustique nature", "bois et creux", "gated punchy"];
-    const attacks = ["click de baguette très présent", "attaque claquante nette", "frappe pointue et boisée", "snap transitoire marqué", "attaque douce vintage"];
-    const tails = ["timbre chaud maîtrisé", "caisse équilibrée", "sans aigu agressif", "queue courte et propre", "frappe club"];
+    const bases = ["Snare", "Caisse claire", "Snare studio", "Rim snare", "Snare 808", "Snare 909", "Snare trap", "Snare acoustique", "Snare boom bap"];
+    const bodies = ["sec et snappy", "court et nerveux", "compressé et tight", "acoustique nature", "bois et creux", "gated punchy", "épais et lourd", "claquant et brillant", "sombre et profond", "tendu et précis", "lo-fi feutré", "industriel saturé"];
+    const attacks = ["click de baguette très présent", "attaque claquante nette", "frappe pointue et boisée", "snap transitoire marqué", "attaque douce vintage", "rimshot tranchant", "impact de peau ferme", "transitoire explosive", "attaque sèche immédiate", "grain de timbre vif"];
+    const tails = ["timbre chaud maîtrisé", "caisse équilibrée", "sans aigu agressif", "queue courte et propre", "frappe club", "réverbération hall courte", "extinction immédiate", "reverb gated 80s", "sustain de timbre subtil", "finition studio pro"];
     return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(attacks)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "hihat") {
-    const bases = ["Hi-Hat fermé", "Hi-Hat", "Closed hat", "Hat studio"];
-    const bodies = ["ultra sec et court", "tight et précis", "snappy nerveux", "acoustique fermé", "micro minimal"];
-    const attacks = ["click net de baguette", "attaque tranchante", "transitoire fine et propre", "frappe organique rapide"];
-    const tails = ["extinction immédiate", "aigus propres", "grain lo-fi contrôlé", "bronze subtil"];
+    const bases = ["Hi-Hat fermé", "Hi-Hat", "Closed hat", "Hat studio", "Hat 808", "Hat 909", "Hat trap", "Hat jazz", "Hat minimal"];
+    const bodies = ["ultra sec et court", "tight et précis", "snappy nerveux", "acoustique fermé", "micro minimal", "brillant métallique", "sombre filtré", "croustillant lo-fi", "tranchant et fin", "velouté discret", "sableux vintage"];
+    const attacks = ["click net de baguette", "attaque tranchante", "transitoire fine et propre", "frappe organique rapide", "olive boisée nette", "coup de pied serré", "impulsion sèche", "attaque brillante cristalline", "grain fin de bronze"];
+    const tails = ["extinction immédiate", "aigus propres", "grain lo-fi contrôlé", "bronze subtil", "sans queue parasite", "réverbération room infime", "coupure razor tight", "éclat discret"];
     return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(attacks)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "openhat") {
-    const bases = ["OpenHat", "Hi-Hat ouvert", "Cymbale OpenHat", "OpenHat acoustique"];
-    const bodies = ["organique et aéré", "brillant et naturel", "fluide et vivant", "vintage chaleureux", "équilibré et large"];
-    const attacks = ["attaque de baguette naturelle", "transitoire souple en bronze", "frappe ouverte expressive", "impact net et doux"];
-    const tails = ["shimmer bronze naturel", "tenue aérée", "queue progressive sans dureté", "souffle acoustique"];
+    const bases = ["OpenHat", "Hi-Hat ouvert", "Cymbale OpenHat", "OpenHat acoustique", "OpenHat 909", "OpenHat house", "OpenHat disco", "OpenHat trap", "OpenHat vintage"];
+    const bodies = ["organique et aéré", "brillant et naturel", "fluide et vivant", "vintage chaleureux", "équilibré et large", "sombre bronze", "croustillant et long", "sec et rythmé", "soyeux ouvert", "saturé club"];
+    const attacks = ["attaque de baguette naturelle", "transitoire souple en bronze", "frappe ouverte expressive", "impact net et doux", "click brillant précis", "ouverture franche", "coup de baguette vif", "attaque veloutée"];
+    const tails = ["shimmer bronze naturel", "tenue aérée", "queue progressive sans dureté", "souffle acoustique", "sizzle délicat", "extinction propre", "halo stéréo fin", "cymbale ample"];
     return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(attacks)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "tom") {
-    const bases = ["Tom acoustique", "Rack tom", "Floor tom", "Tom de batterie"];
-    const bodies = ["bois et creux", "naturel et percutant", "rond et organique", "sec et frappé", "profond et tendu"];
-    const attacks = ["frappe de mailloche boisée", "attaque nette de peau", "click modéré et chaud", "transitoire acoustique punchy"];
-    const tails = ["résonance naturelle du fût", "peau détendue chaude", "chute propre sans sub artificiel", "timbre live"];
+    const bases = ["Tom acoustique", "Rack tom", "Floor tom", "Tom de batterie", "Tom 808", "Tom 909", "Tom tribal", "Tom cinéma", "Tom disco"];
+    const bodies = ["bois et creux", "naturel et percutant", "rond et organique", "sec et frappé", "profond et tendu", "lourd résonnant", "court staccato", "chaleureux érable", "sombre caverneux", "électronique punchy"];
+    const attacks = ["frappe de mailloche boisée", "attaque nette de peau", "click modéré et chaud", "transitoire acoustique punchy", "beater ferme précis", "impact de baguette vif", "attaque douce feutrée", "frappe franche"];
+    const tails = ["résonance naturelle du fût", "peau détendue chaude", "chute propre sans sub artificiel", "timbre live", "pitch drop subtil", "queue courte sèche", "room studio naturelle", "corps plein"];
     return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(attacks)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "bass") {
-    const bases = ["Bass", "Sub bass", "Basse reese", "Bass acid 303", "Bass pluck", "Bass FM"];
-    const bodies = ["profonde et ronde", "grasse detuned", "nerveuse et punchy", "sombre et dense", "808 tenue longue", "growl agressif"];
-    const filters = ["filtre résonant mordant", "lowpass chaud analogique", "ouverture dynamique", "médiums creusés propres", "harmoniques riches"];
-    const tails = ["sub verrouillé stable", "glide léger à l'attaque", "extinction nette staccato", "sustain club puissant"];
+    const bases = ["Bass", "Sub bass", "Basse reese", "Bass acid 303", "Bass pluck", "Bass FM", "Bass analogique", "Bass house", "Bass funk", "Bass wobble", "Bass moog", "Bass neuro"];
+    const bodies = ["profonde et ronde", "grasse detuned", "nerveuse et punchy", "sombre et dense", "808 tenue longue", "growl agressif", "chaude veloutée", "claquante slappée", "massive saturée", "hypnotique propre", "métallique mordante", "sèche minimaliste"];
+    const filters = ["filtre résonant mordant", "lowpass chaud analogique", "ouverture dynamique", "médiums creusés propres", "harmoniques riches", "enveloppe de filtre rapide", "notch mouvant", "saturation lampe douce", "cutoff sombre fermé", "morsure FM aiguë"];
+    const tails = ["sub verrouillé stable", "glide léger à l'attaque", "extinction nette staccato", "sustain club puissant", "queue ronde naturelle", "poids infra massif", "tenue propre mono", "rebond rythmique"];
     return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(filters)}, ${pickRandom(RANDOM_SHARED_TEXTURES)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "bell") {
-    const bases = ["Bell cristalline", "Cloche tubulaire", "Bell en bronze", "Carillon synthétique", "Glockenspiel"];
-    const colors = ["brillante et céleste", "sombre cathédrale", "métallique pure", "vintage lo-fi", "chaleureuse en laiton"];
-    const attacks = ["attaque de battant précise", "impact clair et net", "frappe feutrée douce", "transitoire étincelante"];
-    const tails = ["résonance longue irisée", "partiels scintillants", "chute courte staccato", "halo harmonique ouvert"];
+    const bases = ["Bell cristalline", "Cloche tubulaire", "Bell en bronze", "Carillon synthétique", "Glockenspiel", "Celesta brillante", "Cloche FM DX7", "Bell de temple", "Bell glass moderne", "Bell sombre gothique"];
+    const colors = ["brillante et céleste", "sombre cathédrale", "métallique pure", "vintage lo-fi", "chaleureuse en laiton", "glacée cristalline", "dorée harmonique", "mystique éthérée", "aiguë étincelante", "grave majestueuse"];
+    const attacks = ["attaque de battant précise", "impact clair et net", "frappe feutrée douce", "transitoire étincelante", "maillet dur brillant", "touche légère perlée", "marteau rond doux", "déclic métallique"];
+    const tails = ["résonance longue irisée", "partiels scintillants", "chute courte staccato", "halo harmonique ouvert", "reverb cathédrale ample", "extinction sèche", "écho magique doux", "vibration pure"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(attacks)}, ${pickRandom(tails)}.`;
   }
   if (soundType === "flute") {
-    const bases = ["Flûte traversière", "Flûte de concert", "Flûte en bois", "Flûte traversière solo"];
-    const colors = ["aérienne et douce", "chaude et boisée", "brillante et agile", "intime lo-fi", "lyrique expressive"];
-    const breath = ["souffle d'embouchure naturel", "chiff discret à l'attaque", "air velouté", "attaque douce legato"];
-    const vibrato = ["vibrato expressif léger", "tenue stable et pure", "fin de note souple", "couleur de chambre"];
+    const bases = ["Flûte traversière", "Flûte de concert", "Flûte en bois", "Flûte traversière solo", "Flûte baroque", "Flûte jazz", "Flûte bamboo", "Flûte alto grave", "Flûte céleste"];
+    const colors = ["aérienne et douce", "chaude et boisée", "brillante et agile", "intime lo-fi", "lyrique expressive", "sombre nocturne", "mélancolique pure", "éthérée planante", "lumineuse vive", "feutrée vintage"];
+    const breath = ["souffle d'embouchure naturel", "chiff discret à l'attaque", "air velouté", "attaque douce legato", "staccato léger rapide", "souffle profond ample", "frappe de langue nette", "brise organique"];
+    const vibrato = ["vibrato expressif léger", "tenue stable et pure", "fin de note souple", "couleur de chambre", "reverb hall douce", "écho subtil lointain", "finale respirante", "timbre boisé chaud"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(breath)} et ${pickRandom(vibrato)}.`;
   }
   if (soundType === "harp") {
-    const bases = ["Harpe celtique", "Harpe de concert", "Harpe acoustique", "Harpe pincée"];
-    const colors = ["cristalline et lumineuse", "douce et feutrée", "boisée et chaleureuse", "éthérée céleste", "intime vintage"];
-    const pluck = ["pincement de doigt délicat", "attaque nette en nylon", "transitoire perlée", "jeu arpégé doux"];
-    const tails = ["résonance de table longue", "extinction propre et ronde", "harmoniques aériennes", "sustain soyeux"];
+    const bases = ["Harpe celtique", "Harpe de concert", "Harpe acoustique", "Harpe pincée", "Harpe électrique", "Harpe baroque", "Harpe féerique", "Harpe lo-fi", "Harpe orchestre"];
+    const colors = ["cristalline et lumineuse", "douce et feutrée", "boisée et chaleureuse", "éthérée céleste", "intime vintage", "brillante irisée", "sombre mystique", "argentée pure", "romantique ronde", "poussiéreuse tape"];
+    const pluck = ["pincement de doigt délicat", "attaque nette en nylon", "transitoire perlée", "jeu arpégé doux", "onglet précis brillant", "corde pincée ample", "glissando subtil", "note détachée pure"];
+    const tails = ["résonance de table longue", "extinction propre et ronde", "harmoniques aériennes", "sustain soyeux", "reverb spatiale douce", "queue courte intime", "halo doré", "chaleur naturelle"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(pluck)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "violin") {
-    const bases = ["Violon solo", "Violon classique", "Violon acoustique", "Violon expressif"];
-    const colors = ["chaud et boisé", "sombre mélancolique", "brillant dramatique", "intime vintage", "lyrique et profond"];
-    const bowing = ["coup d'archet doux", "attaque franche de colophane", "pizzicato sec et précis", "legato chantant"];
-    const tails = ["vibrato expressif naturel", "résonance de caisse équilibrée", "tenue tendue cinéma", "couleur de studio"];
+    const bases = ["Violon solo", "Violon classique", "Violon acoustique", "Violon expressif", "Violon alto grave", "Violon folk fiddle", "Violon cinéma", "Violon dramatique", "Violon intime"];
+    const colors = ["chaud et boisé", "sombre mélancolique", "brillant dramatique", "intime vintage", "lyrique et profond", "nerveux tendu", "doux romantique", "raw colophane", "éthéré céleste", "austère nocturne"];
+    const bowing = ["coup d'archet doux", "attaque franche de colophane", "pizzicato sec et précis", "legato chantant", "spiccato sautillant", "tremolo tendu rapide", "gonflement lent expressif", "archet proche intime"];
+    const tails = ["vibrato expressif naturel", "résonance de caisse équilibrée", "tenue tendue cinéma", "couleur de studio", "reverb salle de concert", "extinction sèche", "queue mélancolique", "chaleur boisée"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(bowing)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "piano") {
-    const bases = ["Piano à queue", "Piano droit feutré", "Piano studio", "Piano acoustique"];
-    const colors = ["chaud et intime", "brillant concert", "doux néo-classique", "vintage lo-fi tape", "sombre cinématique"];
-    const hammer = ["attaque de marteau franche", "feutre doux étouffé", "transitoire précise et claire", "frappe dynamique"];
-    const tails = ["résonance de table d'harmonie", "étouffoir court staccato", "sustain rond naturel", "cordes équilibrées"];
+    const bases = ["Piano à queue", "Piano droit feutré", "Piano studio", "Piano acoustique", "Piano électrique", "Piano préparé", "Piano honky-tonk", "Piano néo-classique", "Piano concert hall"];
+    const colors = ["chaud et intime", "brillant concert", "doux néo-classique", "vintage lo-fi tape", "sombre cinématique", "cristallin lumineux", "poussiéreux nostalgique", "velouté profond", "sec moderne pop", "dramatique grave"];
+    const hammer = ["attaque de marteau franche", "feutre doux étouffé", "transitoire précise et claire", "frappe dynamique", "jeu délicat pianissimo", "impact fortissimo tendu", "touche légère perlée", "bruit de mécanique subtil"];
+    const tails = ["résonance de table d'harmonie", "étouffoir court staccato", "sustain rond naturel", "cordes équilibrées", "pédale longue ample", "reverb salle chaude", "chute sèche studio", "halo feutré"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(hammer)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "guitar") {
-    const bases = ["Guitare acoustique", "Guitare folk", "Guitare classique nylon", "Guitare studio"];
-    const colors = ["boisée et chaleureuse", "brillante et claquante", "douce et feutrée", "vintage lo-fi", "intime fingerstyle"];
-    const pick = ["attaque de médiator nette", "pincement aux doigts rond", "gratté précis", "transitoire de corde vive"];
-    const tails = ["résonance de caisse naturelle", "extinction sèche staccato", "chaleur des médiums", "tenue acoustique propre"];
+    const bases = ["Guitare acoustique", "Guitare folk", "Guitare classique nylon", "Guitare studio", "Guitare électrique clean", "Guitare jazz hollow", "Guitare 12 cordes", "Guitare flamenco", "Guitare lo-fi tape"];
+    const colors = ["boisée et chaleureuse", "brillante et claquante", "douce et feutrée", "vintage lo-fi", "intime fingerstyle", "sombre mélancolique", "cristalline ouverte", "légèrement saturée", "ronde naturelle", "ensoleillée vive"];
+    const pick = ["attaque de médiator nette", "pincement aux doigts rond", "gratté précis", "transitoire de corde vive", "coup sec staccato", "jeu arpégé doux", "palm mute serré", "slide léger naturel"];
+    const tails = ["résonance de caisse naturelle", "extinction sèche staccato", "chaleur des médiums", "tenue acoustique propre", "echo slapback léger", "room bois intime", "sustain brillant", "queue ronde"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(pick)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "accordion") {
-    const bases = ["Accordéon musette", "Accordéon parisien", "Accordéon acoustique", "Accordéon chromatique"];
-    const colors = ["chaleureux et festif", "vintage rétro", "mélancolique doux", "riche et expressif", "large chorus musette"];
-    const bellow = ["attaque de soufflet nette", "mise en vibration souple", "jeu détaché staccato", "pression régulière"];
-    const tails = ["anches légèrement désaccordées", "grain boisé naturel", "souffle discret réaliste", "tenue chaleureuse"];
+    const bases = ["Accordéon musette", "Accordéon parisien", "Accordéon acoustique", "Accordéon chromatique", "Bandonéon tango", "Accordéon folk celte", "Accordéon vintage 50s", "Accordéon orchestre", "Accordéon lo-fi"];
+    const colors = ["chaleureux et festif", "vintage rétro", "mélancolique doux", "riche et expressif", "large chorus musette", "sombre dramatique", "poussiéreux intime", "brillant vif", "nostalgique rond", "organique sec"];
+    const bellow = ["attaque de soufflet nette", "mise en vibration souple", "jeu détaché staccato", "pression régulière", "gonflement expressif", "accent rythmé", "note longue respirante", "tenue douce"];
+    const tails = ["anches légèrement désaccordées", "grain boisé naturel", "souffle discret réaliste", "tenue chaleureuse", "reverb rue parisienne", "queue courte sèche", "chorus ample", "relief acoustique"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(bellow)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "trumpet") {
-    const bases = ["Trompette solo", "Trompette jazz", "Trompette cuivrée", "Trompette fanfare"];
-    const colors = ["brillante et puissante", "feutrée avec sourdine", "chaude vintage", "incisive et lumineuse", "expressive cinéma"];
-    const atk = ["attaque franche de langue", "mise en lèvre douce", "accent staccato net", "souffle nerveux"];
-    const tails = ["vibrato naturel en fin de note", "projection pavillon ouverte", "grain cuivre léger", "tenue noble"];
+    const bases = ["Trompette solo", "Trompette jazz", "Trompette cuivrée", "Trompette fanfare", "Bugle chaud", "Trompette sourdine harmon", "Trompette mariachi", "Trompette cinéma", "Trompette funk stab"];
+    const colors = ["brillante et puissante", "feutrée avec sourdine", "chaude vintage", "incisive et lumineuse", "expressive cinéma", "sombre nocturne", "cuivrée saturée", "veloutée intime", "héroïque ouverte", "tranchante"];
+    const atk = ["attaque franche de langue", "mise en lèvre douce", "accent staccato net", "souffle nerveux", "scoop jazz initial", "impact fortissimo", "jeu détaché précis", "gonflement subtil"];
+    const tails = ["vibrato naturel en fin de note", "projection pavillon ouverte", "grain cuivre léger", "tenue noble", "reverb club jazz", "chute courte nette", "écho salle ample", "finale souple"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(atk)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "riser") {
     const bases = [
-      "Riser whoosh jet",
-      "Riser shepard sirène",
-      "Riser braam cinéma",
-      "Riser alien sci-fi FM",
-      "Riser stutter chopper",
-      "Riser shimmer cymbale inversée",
+      "Riser whoosh jet", "Riser shepard sirène", "Riser braam cinéma",
+      "Riser alien sci-fi FM", "Riser stutter chopper", "Riser shimmer cymbale inversée",
+      "Riser corde orchestre tendue", "Riser sub montant profond", "Riser bruit blanc club",
+      "Riser laser plasma ascendant", "Riser choeur éthéré montant",
     ];
-    const colors = ["tendu et filtré", "brillant et nerveux", "sombre industriel", "aérien large", "agressif saturé", "métallique profond"];
-    const motion = ["montée de pitch exponentielle", "balayage résonant progressif", "accélération rythmique trance", "modulation warp en spirale"];
-    const tails = ["coupure nette avant le drop", "tension progressive longue", "fin gated sèche", "impact imminent"];
+    const colors = ["tendu et filtré", "brillant et nerveux", "sombre industriel", "aérien large", "agressif saturé", "métallique profond", "cristallin céleste", "chaud analogique", "raw brutal", "cyber futuriste"];
+    const motion = ["montée de pitch exponentielle", "balayage résonant progressif", "accélération rythmique trance", "modulation warp en spirale", "gonflement stereo immense", "tremolo qui accélère", "ascension douce longue", "montée éclair nerveuse"];
+    const tails = ["coupure nette avant le drop", "tension progressive longue", "fin gated sèche", "impact imminent", "echo suspendu", "aspiration finale", "explosion lumineuse", "arrêt brutal"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "noise_texture") {
     const bases = [
-      "Nappe texture mélodique majeure",
-      "Atmosphère mineure sombre",
-      "Drone profond analogique",
-      "Texture éthérée sus2 spatiale",
-      "Lit sonore vinyle lumineux",
-      "Nappe cristalline pluie fine",
+      "Nappe texture mélodique majeure", "Atmosphère mineure sombre", "Drone profond analogique",
+      "Texture éthérée sus2 spatiale", "Lit sonore vinyle lumineux", "Nappe cristalline pluie fine",
+      "Brume cosmique lente", "Vent polaire doux", "Sous-bois nocturne mystère",
+      "Bourdonnement industriel bas", "Texture cassette nostalgique",
     ];
-    const colors = ["chaleureuse en bande tape", "poussiéreuse lo-fi", "aérienne filtrée", "soyeuse harmonique", "organique cinéma"];
-    const motion = ["accord tenu et respiration lente", "harmoniques douces et craquements discrets", "mouvement lent de formant", "gonflement progressif homogène"];
-    const tails = ["sustain long et ample", "fondu doux naturel", "plateau volumineux équilibré", "espace immersif"];
+    const colors = ["chaleureuse en bande tape", "poussiéreuse lo-fi", "aérienne filtrée", "soyeuse harmonique", "organique cinéma", "sombre souterraine", "brillante stellaire", "feutrée intime", "froide métallique", "ronde veloutée"];
+    const motion = ["accord tenu et respiration lente", "harmoniques douces et craquements discrets", "mouvement lent de formant", "gonflement progressif homogène", "ondulation stéréo ample", "modulation fine vivante", "dérive organique lente", "vagues douces régulières"];
+    const tails = ["sustain long et ample", "fondu doux naturel", "plateau volumineux équilibré", "espace immersif", "reverb cathédrale lointaine", "profondeur infinie", "queue soyeuse", "halo chaleureux"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "pluck") {
-    const bases = ["Pluck clavier moderne", "Pluck synthétique", "Pluck tropical lumineux", "Pluck house"];
-    const colors = ["cristallin et nerveux", "doux et rond", "métallique précis", "vintage analogique", "sombre et feutré"];
-    const atk = ["attaque très claquante", "transitoire de filtre vive", "frappe staccato sèche", "pincement perlé"];
-    const tails = ["chute rapide et propre", "résonance discrète", "harmoniques brillantes", "punch club léger"];
+    const bases = ["Pluck clavier moderne", "Pluck synthétique", "Pluck tropical lumineux", "Pluck house", "Pluck trance cristallin", "Pluck future bass", "Pluck kalimba hybride", "Pluck analogique court", "Pluck FM perlé", "Pluck sombre techno"];
+    const colors = ["cristallin et nerveux", "doux et rond", "métallique précis", "vintage analogique", "sombre et feutré", "brillant et joyeux", "chaud boisé", "saturé mordant", "aérien pur", "cyber sec"];
+    const atk = ["attaque très claquante", "transitoire de filtre vive", "frappe staccato sèche", "pincement perlé", "snap immédiat net", "déclic lumineux", "impulsion courte", "attaque punchy"];
+    const tails = ["chute rapide et propre", "résonance discrète", "harmoniques brillantes", "punch club léger", "echo ping-pong", "reverb spatiale douce", "extinction razor tight", "queue ronde"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(atk)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "synth_lead") {
     const bases = [
-      "Lead supersaw trance",
-      "Lead FM cyber métallique",
-      "Lead square rétro 8-bit",
-      "Lead vocal chantant formant",
-      "Lead hard sync industriel",
+      "Lead supersaw trance", "Lead FM cyber métallique", "Lead square rétro 8-bit",
+      "Lead vocal chantant formant", "Lead hard sync industriel", "Lead analogique mono 70s",
+      "Lead synthwave 80s", "Lead hyperpop brillant", "Lead flute hybride", "Lead acid nerveux",
     ];
-    const colors = ["incisif et brillant", "épais et large", "agressif saturé", "chaud rétro 80s", "expressif aérien"];
-    const motion = ["vibrato naturel en tenue", "glide rapide à l'attaque", "filtre résonant ouvert", "modulation dynamique"];
-    const tails = ["présence mix lead", "sustain puissant", "médiums tranchants", "queue propre"];
+    const colors = ["incisif et brillant", "épais et large", "agressif saturé", "chaud rétro 80s", "expressif aérien", "sombre mordant", "cristallin pur", "crade bitcrush", "massif stéréo", "lyrique rond"];
+    const motion = ["vibrato naturel en tenue", "glide rapide à l'attaque", "filtre résonant ouvert", "modulation dynamique", "portamento expressif", "unison large vivant", "pitch bend doux", "pulsation rythmique"];
+    const tails = ["présence mix lead", "sustain puissant", "médiums tranchants", "queue propre", "echo delay stereo", "reverb hall ample", "coupure nette", "tenue héroïque"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "synth_pad") {
     const bases = [
-      "Pad analogique chaud vintage",
-      "Pad glass cristallin FM shimmer",
-      "Pad dark drone sub profond",
-      "Pad choir choeur vocal éthéré",
-      "Pad strings ensemble orchestral",
+      "Pad analogique chaud vintage", "Pad glass cristallin FM shimmer", "Pad dark drone sub profond",
+      "Pad choir choeur vocal éthéré", "Pad strings ensemble orchestral", "Pad ambient cosmique",
+      "Pad tape nostalgique", "Pad synthwave lumineux", "Pad organ doux", "Pad souffle boréal",
     ];
-    const colors = ["enveloppant et ample", "sombre et profond", "lumineux céleste", "vintage tape", "spatial planant"];
-    const motion = ["attaque lente respirante", "chorus large detuned", "balayage de filtre doux", "ondulation organique"];
-    const tails = ["sustain long et ample", "fondu soyeux", "plateau dense équilibré", "profondeur immersive"];
+    const colors = ["enveloppant et ample", "sombre et profond", "lumineux céleste", "vintage tape", "spatial planant", "chaud velouté", "brillant irisé", "feutré lo-fi", "massif stéréo", "mystérieux"];
+    const motion = ["attaque lente respirante", "chorus large detuned", "balayage de filtre doux", "ondulation organique", "dérive lente harmonique", "shimmer scintillant", "gonflement progressif", "mouvement lent vivant"];
+    const tails = ["sustain long et ample", "fondu soyeux", "plateau dense équilibré", "profondeur immersive", "reverb cathédrale", "horizon infini", "nuage doux", "chaleur stable"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(motion)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "synth_stab") {
     const bases = [
-      "Stab minor deep techno",
-      "Stab major house lumineux",
-      "Stab organ M1 garage FM",
-      "Stab rave 90s hoover distordu",
-      "Stab sus éthéré spatial",
+      "Stab minor deep techno", "Stab major house lumineux", "Stab organ M1 garage FM",
+      "Stab rave 90s hoover distordu", "Stab sus éthéré spatial", "Stab brass analogique",
+      "Stab chord neo-soul", "Stab dub techno echo", "Stab jungle raw", "Stab trance sec",
     ];
-    const colors = ["punchy et brillant", "sombre et tendu", "saturé nerveux", "sec et percussif", "chaleureux analogique"];
-    const atk = ["enveloppe de filtre nerveuse", "attaque claquante", "accent résonant sec", "impact net"];
-    const tails = ["extinction rapide tight", "queue courte gated", "punch club immédiat", "relief franc"];
+    const colors = ["punchy et brillant", "sombre et tendu", "saturé nerveux", "sec et percussif", "chaleureux analogique", "profond filtré", "brutal raw", "vintage 90s", "large stéréo", "cristallin"];
+    const atk = ["enveloppe de filtre nerveuse", "attaque claquante", "accent résonant sec", "impact net", "frappe directe", "snap club massif", "coupe franche", "morsure immédiate"];
+    const tails = ["extinction rapide tight", "queue courte gated", "punch club immédiat", "relief franc", "echo dub rebondissant", "reverb salle courte", "chute sèche", "fin propre"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(atk)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "synth_acid") {
     const bases = [
-      "Acid 303 saw squelch classique",
-      "Acid 303 square hollow sub",
-      "Acid 303 scream haute résonance",
-      "Acid 303 drive fuzz industriel",
-      "Acid 303 liquid psy bulle",
+      "Acid 303 saw squelch classique", "Acid 303 square hollow sub", "Acid 303 scream haute résonance",
+      "Acid 303 drive fuzz industriel", "Acid 303 liquid psy bulle", "Acid 303 techno warehouse",
+      "Acid 303 minimal sec", "Acid 303 rave 90s", "Acid 303 sombre electro", "Acid 303 sub profond",
     ];
-    const colors = ["mordant et saturé", "agressif tendu", "nerveux et sec", "overdrive analogique", "hypnotique sombre"];
-    const filt = ["balayage de filtre très résonant", "accent squelch marqué", "slide subtil à l'attaque", "modulation vive"];
-    const tails = ["caractère TB-303 net", "queue courte tendue", "punch rave", "médiums grinçants"];
+    const colors = ["mordant et saturé", "agressif tendu", "nerveux et sec", "overdrive analogique", "hypnotique sombre", "brutal fuzz", "liquide brillant", "creux profond", "raw crade", "metallique vif"];
+    const filt = ["balayage de filtre très résonant", "accent squelch marqué", "slide subtil à l'attaque", "modulation vive", "cutoff fermé sombre", "ouverture explosive", "enveloppe acide sèche", "résonance hurlante"];
+    const tails = ["caractère TB-303 net", "queue courte tendue", "punch rave", "médiums grinçants", "distortion chaude", "echo court club", "coupure sèche", "grain analogique"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(filt)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "synth_brass") {
     const bases = [
-      "Synth brass 80s Juno OB",
-      "Synth brass FM DX7 métallique",
-      "Synth brass cinéma braam épique",
-      "Synth brass warm doux sourdine",
-      "Synth brass funk staccato punchy",
+      "Synth brass 80s Juno OB", "Synth brass FM DX7 métallique", "Synth brass cinéma braam épique",
+      "Synth brass warm doux sourdine", "Synth brass funk staccato punchy", "Synth brass CS-80 majestueux",
+      "Synth brass synthwave large", "Synth brass trap lourd", "Synth brass analogique sec", "Synth brass rétro fanfare",
     ];
-    const colors = ["puissant et majestueux", "chaud et rétro", "brillant cinéma", "épais et large", "sombre synthwave"];
-    const atk = ["gonflement de filtre progressif", "attaque franche cuivrée", "léger pitch scoop initial", "bloom analogique"];
-    const tails = ["saturation douce", "sustain riche et plein", "relief large", "tenue noble"];
+    const colors = ["puissant et majestueux", "chaud et rétro", "brillant cinéma", "épais et large", "sombre synthwave", "cuivré saturé", "feutré velouté", "incisif punchy", "noble profond", "vintage analogique"];
+    const atk = ["gonflement de filtre progressif", "attaque franche cuivrée", "léger pitch scoop initial", "bloom analogique", "accent staccato net", "frappe puissante", "ouverture vive", "mise en lèvre douce"];
+    const tails = ["saturation douce", "sustain riche et plein", "relief large", "tenue noble", "reverb hall grande", "chute rapide funk", "écho 80s ample", "présence massive"];
     return `${pickRandom(bases)} ${pickRandom(colors)}, ${pickRandom(atk)} et ${pickRandom(tails)}.`;
   }
   if (soundType === "vocal_en") {
-    const profiles = [
-      "Deep male robot vocoder voice, crisp articulation, slight metallic ring",
-      "Soft airy female whisper voice, intimate breathy texture, gentle tone",
-      "Warm choir harmony voice, wide chorus unison, slow cinematic delivery",
-      "Vintage radio megaphone voice, lo-fi band-limited grit, energetic pace",
-      "Gritty dark monster voice, low raspy formant, saturated aggressive edge",
-      "Bright autotune pop vocal, clean tuned pitch, modern expressive clarity",
-      "Expressive sung female voice, smooth vibrato, warm natural presence",
-      "Android monotone cyber voice, fast robotic delivery, sharp clean highs",
-    ];
-    return pickRandom(profiles);
+    const genders = ["Deep male", "Soft female", "Warm choir", "Young child", "Mature baritone", "Bright soprano", "Android cyber", "Dark demon", "Vintage announcer", "Soulful gospel"];
+    const styles = ["robot vocoder voice", "airy whisper voice", "harmony chorus voice", "radio megaphone voice", "raspy gritty voice", "autotune pop vocal", "expressive sung voice", "monotone cyber voice", "intimate breathy voice", "dramatic narrator voice"];
+    const delivery = ["crisp articulation", "intimate breathy texture", "wide stereo unison", "lo-fi band-limited grit", "saturated aggressive edge", "clean modern clarity", "smooth natural vibrato", "fast energetic pace", "slow cinematic delivery", "subtle metallic ring"];
+    const spaces = ["dry close studio", "wide cathedral reverb", "slapback echo delay", "warm tape patina", "clean mix ready", "distant foggy hall"];
+    return `${pickRandom(genders)} ${pickRandom(styles)}, ${pickRandom(delivery)}, ${pickRandom(spaces)}`;
   }
   if (soundType === "vocal_fr") {
-    const profiles = [
-      "Voix d'homme grave et robotique, vocoder net, timbre métallique subtil",
-      "Voix de femme douce et chuchotée, souffle intime aérien, rendu feutré",
-      "Choeur éthéré large, chorus unison harmonique, débit lent cinématique",
-      "Voix radio vintage lo-fi, grain téléphone mégaphone, rythme énergique",
-      "Voix de démon sombre et éraillée, formants graves saturés agressifs",
-      "Voix claire autotune moderne, justesse calibrée, présence brillante",
-      "Voix chantée féminine expressive, vibrato doux naturel et chaleureux",
-      "Voix d'enfant aiguë et rapide, timbre lumineux ludique, légère brillance",
-    ];
-    return pickRandom(profiles);
+    const genders = ["Voix d'homme grave", "Voix de femme douce", "Choeur éthéré large", "Voix d'enfant aiguë", "Voix baryton profonde", "Voix soprano lumineuse", "Voix robotique android", "Voix de démon sombre", "Voix présentateur radio", "Voix soul chaleureuse"];
+    const styles = ["chuchotée aérienne", "vocoder métallique net", "chantée expressive", "autotune moderne calibrée", "éraillée saturée agressive", "téléphone mégaphone lo-fi", "harmonie unison cinématique", "monotone cyber précise", "intime feutrée", "dramatique grave"];
+    const delivery = ["souffle réaliste", "vibrato doux naturel", "débit lent solennel", "rythme vif énergique", "articulation cristalline", "timbre chaleureux rond", "formants graves tendus", "présence brillante nette"];
+    const spaces = ["sec proche studio", "grande reverb cathédrale", "echo ping-pong subtil", "grain bande vintage", "stéréo large enveloppante", "salle intime bois"];
+    return `${pickRandom(genders)} ${pickRandom(styles)}, ${pickRandom(delivery)}, ${pickRandom(spaces)}`;
   }
 
-  const bases = ["Kick", "Kick studio", "Gros kick", "Kick club"];
-  const bodies = ["très sec et percutant", "lourd et rond", "court et propre", "boomy 808", "gated puissant", "warehouse rumble"];
-  const attacks = ["attaque claquante", "click précis médium-aigu", "attaque douce feutrée", "beater pointu", "attaque laser haute"];
-  const subs = ["sub profond", "sub propre 50Hz", "grave tendu", "coffre punchy", "basse ronde"];
+  const bases = ["Kick", "Kick studio", "Gros kick", "Kick club", "Kick 808", "Kick 909", "Kick techno", "Kick hardstyle", "Kick boom bap", "Kick acoustique", "Kick trap", "Kick house"];
+  const bodies = ["très sec et percutant", "lourd et rond", "court et propre", "boomy 808", "gated puissant", "warehouse rumble", "profond et tendu", "saturé agressif", "compact et snappy", "chaud analogique", "sec minimal", "massif épais"];
+  const attacks = ["attaque claquante", "click précis médium-aigu", "attaque douce feutrée", "beater pointu", "attaque laser haute", "impact de bois sec", "frappe directe nette", "snap vif moderne", "transitoire propre", "morsure agressive"];
+  const subs = ["sub profond", "sub propre 50Hz", "grave tendu", "coffre punchy", "basse ronde", "infra contrôlé", "fondation lourde", "queue courte serrée", "chute rapide nette", "poids massif"];
   return `${pickRandom(bases)} ${pickRandom(bodies)}, ${pickRandom(subs)}, ${pickRandom(attacks)} et ${pickRandom(RANDOM_SHARED_TEXTURES)}.`;
 }

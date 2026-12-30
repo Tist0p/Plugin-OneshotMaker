@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <set>
 
 int main()
 {
@@ -622,19 +623,25 @@ int main()
             assert(rA.buffer != nullptr && rA.buffer->getNumChannels() == 2);
             assert(rA.buffer->getNumSamples() > 100);
             float peak = 0.0f;
-            float stereoDiff = 0.0f;
             for (int i = 0; i < rA.buffer->getNumSamples(); ++i)
             {
                 const float l = rA.buffer->getSample(0, i);
                 const float r = rA.buffer->getSample(1, i);
                 assert(std::isfinite(l) && std::isfinite(r));
                 peak = std::max(peak, std::max(std::abs(l), std::abs(r)));
-                stereoDiff += std::abs(l - r);
             }
             assert(peak > 0.25f && peak <= 1.0f);
-            // Spatial SFX / stereo instruments must actually produce distinct L/R channels
+            // Spatial SFX / stereo instruments must actually produce distinct L/R channels when not prompted mono
             if (st == 31 || st == 40 || st == 43 || st == 47 || st == 58 || st == 59)
-                assert(stereoDiff / static_cast<float>(rA.buffer->getNumSamples()) > 0.005f);
+            {
+                const juce::String widePrompt = "large stereo ambiance spacieux";
+                const auto pW = PromptConditioner::parsePromptToDsp(widePrompt, "Techno", 1200, 0, st);
+                const auto rW = engine.renderFromDspParams(widePrompt, "Techno", pW, false, 11, st);
+                float wDiff = 0.0f;
+                for (int i = 0; i < rW.buffer->getNumSamples(); ++i)
+                    wDiff += std::abs(rW.buffer->getSample(0, i) - rW.buffer->getSample(1, i));
+                assert(wDiff / static_cast<float>(rW.buffer->getNumSamples()) > 0.005f);
+            }
 
             const auto cond = PromptConditioner::encodeConditioningVector(rp1, "Techno", 1200, 0.0, nullptr, st);
             assert(cond[40] > 0.0f && cond[40] <= 1.0f);
@@ -652,6 +659,47 @@ int main()
         const auto rR1 = engine.renderFromDspParams("reese ukg chaude douce", "Drum & Bass", reeseWarm, false, 1, 31);
         const auto rR2 = engine.renderFromDspParams("reese neuro notch phaser agressif", "Drum & Bass", reeseNeuro, false, 1, 31);
         assert(meanL1Diff(*rR1.buffer, *rR2.buffer) > 0.04f);
+
+        // Verify random prompt uniqueness across 12 distinct seeds
+        const int diversityTypes[] = { 0, 4, 12, 23, 24, 31, 43, 45 };
+        for (int st : diversityTypes)
+        {
+            std::set<juce::String> uniquePrompts;
+            for (int k = 0; k < 12; ++k)
+                uniquePrompts.insert(PromptConditioner::generateRandomPrompt(st, static_cast<uint64_t>(st * 997 + k * 7919 + 13)));
+            assert(uniquePrompts.size() >= 10);
+        }
+
+        // Verify vocal_chop (43) human archetype separation
+        const auto vcChoir = PromptConditioner::parsePromptToDsp("choeur angelique aah femme", "Pop", 1200, 0, 43);
+        const auto vcTrap = PromptConditioner::parsePromptToDsp("trap ooh homme glide", "Trap / Hip-Hop", 1200, 0, 43);
+        const auto vcSlice = PromptConditioner::parsePromptToDsp("vocal chop stutter eeh pop", "EDM / Big Room", 1200, 0, 43);
+        const auto rV1 = engine.renderFromDspParams("choeur angelique aah femme", "Pop", vcChoir, false, 7, 43);
+        const auto rV2 = engine.renderFromDspParams("trap ooh homme glide", "Trap / Hip-Hop", vcTrap, false, 7, 43);
+        const auto rV3 = engine.renderFromDspParams("vocal chop stutter eeh pop", "EDM / Big Room", vcSlice, false, 7, 43);
+        assert(meanL1Diff(*rV1.buffer, *rV2.buffer) > 0.04f);
+        assert(meanL1Diff(*rV1.buffer, *rV3.buffer) > 0.04f);
+        assert(meanL1Diff(*rV2.buffer, *rV3.buffer) > 0.04f);
+
+        // Verify universal PromptMods impact on rhodes (40): dry/mono/dark vs bright/wide/reverb/echo, plus reverse
+        const auto rhDry = PromptConditioner::parsePromptToDsp("sec sombre mono court", "Boom Bap / Lo-Fi", 1100, 0, 40);
+        const auto rhWet = PromptConditioner::parsePromptToDsp("brillant cathedrale reverb echo large", "Boom Bap / Lo-Fi", 1100, 0, 40);
+        const auto rhRev = PromptConditioner::parsePromptToDsp("sec sombre mono court reverse", "Boom Bap / Lo-Fi", 1100, 0, 40);
+        const auto rH1 = engine.renderFromDspParams("sec sombre mono court", "Boom Bap / Lo-Fi", rhDry, false, 3, 40);
+        const auto rH2 = engine.renderFromDspParams("brillant cathedrale reverb echo large", "Boom Bap / Lo-Fi", rhWet, false, 3, 40);
+        const auto rH3 = engine.renderFromDspParams("sec sombre mono court reverse", "Boom Bap / Lo-Fi", rhRev, false, 3, 40);
+        assert(meanL1Diff(*rH1.buffer, *rH2.buffer) > 0.04f);
+        assert(meanL1Diff(*rH1.buffer, *rH3.buffer) > 0.04f);
+
+        float monoLrDiff = 0.0f;
+        for (int i = 0; i < rH1.buffer->getNumSamples(); ++i)
+            monoLrDiff += std::abs(rH1.buffer->getSample(0, i) - rH1.buffer->getSample(1, i));
+        assert(monoLrDiff / static_cast<float>(rH1.buffer->getNumSamples()) < 0.002f);
+
+        float wideLrDiff = 0.0f;
+        for (int i = 0; i < rH2.buffer->getNumSamples(); ++i)
+            wideLrDiff += std::abs(rH2.buffer->getSample(0, i) - rH2.buffer->getSample(1, i));
+        assert(wideLrDiff / static_cast<float>(rH2.buffer->getNumSamples()) > 0.005f);
     }
 
     std::cout << "OneShotForge C++ EngineTests OK\n";

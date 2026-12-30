@@ -187,267 +187,255 @@ function pick<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+const EXT_SHARED_SPACES: readonly string[] = [
+  "sec studio mono",
+  "sans reverb direct",
+  "room bois intime",
+  "reverb hall large",
+  "reverb cathedrale immense",
+  "echo ping-pong stereo",
+  "delay dub lointain",
+  "slapback court vintage",
+  "stereo panoramique large",
+  "grain lo-fi vinyl tape",
+  "bitcrush retro 12-bit",
+  "propre mix ready moderne",
+];
+
+const EXT_SHARED_COLORS: readonly string[] = [
+  "sombre et feutre",
+  "brillant et cristallin",
+  "chaud analogique",
+  "tres sature agressif",
+  "propre et soyeux",
+  "vintage poussiereux",
+  "grave et profond",
+  "aigu et aerien",
+  "raw industriel brutal",
+  "doux et intime",
+];
+
+const EXT_SHARED_MOTIONS: readonly string[] = [
+  "queue courte staccato",
+  "longue tenue sustain",
+  "attaque nette snappy",
+  "gonflement reverse aspire",
+  "modulation stutter hachee",
+  "relief dynamique naturel",
+  "compression punchy club",
+  "balayage vivant organique",
+];
+
 export function generateExtendedRandomPrompt(soundType: SoundType): string | null {
-  const bank: Partial<Record<SoundType, readonly string[]>> = {
-    clap: [
-      "Clap 808 sec et serre, claquement double net, punch trap propre",
-      "Gros clap stadium en foule reverberant, large stereo, attaque puissante",
-      "Clap 909 vintage punchy, saturation analogique chaude, grain club",
-      "Clap acoustique organique en studio, mains naturelles, room bois",
-      "Clap flam multiple decale, texture lo-fi vinyl, queue courte",
-      "Clap industriel metallique distordu, tres agressif, gate serre",
-    ],
-    shaker: [
-      "Shaker double accentue sec, sable fin brillant, groove house",
-      "Shaker maracas latin chaud, grain organique, attaque souple",
-      "Shaker cabasa metallique precis, tres brillant, coupe courte",
-      "Shaker oeuf intime lo-fi, doux et feutre, boom bap",
-      "Shaker rapide nerveux stereo, texture aeree trap",
-      "Shaker bois tambourin leger, resonance naturelle",
-    ],
-    crash: [
-      "Crash acoustique bronze brillant, explosion large, longue resonance",
-      "Crash sombre vintage jazz, attaque douce, wash chaleureux",
-      "Crash china agressif trash, saturation metallique mordante",
-      "Crash court splash nerveux, coupe rapide, brillance claire",
-      "Crash electronique 909 club, sheen brillant, tenue equilibree",
-    ],
-    ride: [
-      "Ride ping cristallin precis, cloche metallique claire, jazz studio",
-      "Ride bell lourde brillante, attaque nette, metal rock",
-      "Ride sombre wash profond, halo large chaud, house minimale",
-      "Ride vintage sizzle rivets, gresillement subtil doux",
-      "Ride 909 electronique sec, definition haute techno",
-    ],
-    cowbell: [
-      "Cowbell 808 phonk distordue, aggressive, saturation lourde",
-      "Cowbell 808 classique seche, accord propre, trap bounce",
-      "Cowbell latin salsa metallique, timbre chaud, frappe franche",
-      "Cowbell grave lourde sombre, resonnante, industriel",
-      "Cowbell aigue brillante claquante, courte et nerveuse",
-    ],
-    sub_808: [
-      "808 sub pur sinus profond 40Hz, longue tenue chaude, tres propre",
-      "808 sub sature tape chaud, harmoniques douces, trap melodique",
-      "808 sub glide descendant dramatique, impact doux, drill sombre",
-      "808 sub court punchy sec, kick integre leger, hip-hop moderne",
-      "808 sub monstrueux distordu, infra puissant, rage trap",
-    ],
-    spinz_808: [
-      "808 spinz classique punchy, knock franc, longue queue propre",
-      "808 spinz overdrive clipper agressif, drill UK nerveux",
-      "808 spinz glide haut nerveux, saturé chaud, trap Atlanta",
-      "808 spinz court tight sec, frappe club directe",
-      "808 spinz sombre filtre, gros sub profond, lo-fi",
-    ],
-    reese_bass: [
-      "Reese bass sombre DnB, stereo large, filtre mouvant lent",
-      "Reese bass neurofunk agressive, distordue notch, phaser violent",
-      "Reese bass chaude UK garage, lowpass doux, detune subtil",
-      "Reese bass cinema abyssale, lente et massive, sub profond",
-      "Reese bass vocal formant, modulation rapide, dubstep",
-    ],
-    upright_bass: [
-      "Contrebasse pizzicato jazz chaude, bruit de doigt naturel, bois profond",
-      "Contrebasse slap rockabilly nerveuse, claquement franc de touche",
-      "Contrebasse archet sombre cinematique, resonance ample grave",
-      "Contrebasse boom bap lo-fi feutree, vinyle vintage chaud",
-      "Contrebasse acoustique studio seche, attaque precise et ronde",
-    ],
-    fm_growl: [
-      "FM growl dubstep monstrueux, modulation voyelle yoi, disto extreme",
-      "FM growl bass house nerveux, court et metal, filtre mordant",
-      "FM growl neuro wobble rapide, texture cyber agressive",
-      "FM growl alien liquide, ratio inharmonique, resonance forte",
-      "FM growl sombre industriel, sub massif, ecrase brickwall",
-    ],
-    koto: [
-      "Koto japonais traditionnel, pincement vif, glissando subtil final",
-      "Koto sombre trap melancolique, resonance boisee longue, reverb douce",
-      "Koto brillant cristallin, attaque d'onglet nette, pentatonique",
-      "Koto lo-fi vintage feutre, grain tape chaud, intime",
-      "Koto tremolo nerveux dramatique, cinema samurai",
-    ],
-    banjo: [
-      "Banjo bluegrass vif et twangy, attaque mediator claquante, sec",
-      "Banjo sombre outlaw country, resonance metallique chaude",
-      "Banjo lo-fi folk poussiereux, feutre doux, vintage",
-      "Banjo electric bright nerveux, overdrive leger punchy",
-      "Banjo percussif court staccato, peau tendue claquante",
-    ],
-    cello: [
-      "Violoncelle archet expressif sombre, vibrato profond, cinema dramatique",
-      "Violoncelle pizzicato sec et boise, attaque franche, rythme orchestral",
-      "Violoncelle spiccato nerveux, sautillant et tendu, bande-originale",
-      "Violoncelle solo intime chaud, colophane douce, melancolique",
-      "Violoncelle drone grave puissant, caisse massive resonnante",
-    ],
-    saxophone: [
-      "Saxophone tenor jazz veloute, souffle chaud, vibrato naturel lent",
-      "Saxophone alto brillant funk, attaque franche, punch expressif",
-      "Saxophone baryton sombre growl, rauque et sature, epic",
-      "Saxophone soprano lyrique aerien, doux lo-fi nocturne",
-      "Saxophone house club nerveux, riff sec et brillant",
-    ],
-    pan_flute: [
-      "Flute de pan andine aerienne, souffle bambou chaud, vibrato doux",
-      "Flute de pan etheree mystique, reverb ample, chiff prononce",
-      "Flute de pan lo-fi feutree, douce et melancolique, intime",
-      "Flute de pan vive staccato, attaque d'air rapide, lumineuse",
-      "Flute de pan grave boisee, profondeur cinema, souffle ample",
-    ],
-    ocarina: [
-      "Ocarina terre cuite pure, douce et magique, vibrato leger",
-      "Ocarina medievale sombre, souffle discret, timbre rond",
-      "Ocarina cristalline brillante, attaque rapide, jeu video retro",
-      "Ocarina feutree intime lo-fi, chaleur vintage douce",
-      "Ocarina grave ronde, air veloute, atmosphere reve",
-    ],
-    rhodes: [
-      "Rhodes Mk1 chaud neo-soul, tremolo stereo doux, tine discret",
-      "Rhodes brillant gospel bell, cloche tine marquee, cristallin",
-      "Rhodes overdrive funk mordant, saturation tube chaude, nerveux",
-      "Rhodes lo-fi tape vinyl, accordage instable doux, feutre",
-      "Rhodes phaser psychédélique large, sustain long soyeux",
-    ],
-    marimba: [
-      "Marimba bois tropical chaleureux, maillet doux, resonance tube",
-      "Marimba xylophone brillant, maillet dur sec, attaque precise",
-      "Marimba grave sombre africain, corps profond, naturel",
-      "Marimba glass moderne pop, attaque claire, queue courte",
-      "Marimba lo-fi feutre vintage, rond et apaisant",
-    ],
-    vibraphone: [
-      "Vibraphone jazz chaud, moteur tremolo lent, lames douces",
-      "Vibraphone cristallin celeste, long sustain irise, lumineux",
-      "Vibraphone archet ethere mystique, gonflement lent reveur",
-      "Vibraphone percussif court maillet dur, punch propre",
-      "Vibraphone lo-fi nocturne sombre, chorus leger vintage",
-    ],
-    vocal_chop: [
-      "Vocal chop aah angelique, choeur large stereo, formant aerien",
-      "Vocal chop trap ooh pitch bend, coupe nerveuse, moderne",
-      "Choeur cathedrale sombre grave, uuh massif, cinematique",
-      "Vocal chop stutter glitch rapide, brillant eeh, EDM",
-      "Vocal chop warm lo-fi soul, oh feutre, vibrato doux",
-      "Vocal chop robot vocoder metallique, formant mouvant, cyber",
-    ],
-    downlifter: [
-      "Downlifter whoosh air profond, chute longue cinematique, drop propre",
-      "Downlifter sub glide descendant, basse pure massive, trap",
-      "Downlifter laser sci-fi rapide, FM metallique, EDM",
-      "Downlifter cymbale wash inversee descendante, lumineux",
-      "Downlifter industriel sature sombre, freinage lourd, techno",
-    ],
-    impact: [
-      "Impact boom cinematique massif, sub profond, queue longue hall",
-      "Impact metallique anvil industriel, claque brute, trailer",
-      "Impact explosion feu sourd, debris graves, film action",
-      "Impact punch court slam, compression extreme, transition club",
-      "Impact glass et sub hybride, etincelant et grave, epic",
-    ],
-    sub_drop: [
-      "Sub drop 808 pur profond, descente douce de 110Hz a 32Hz",
-      "Sub drop cinema ultra grave, longue vibration, puissant",
-      "Sub drop sature gritty, harmoniques chaudes, dubstep",
-      "Sub drop rapide nerveux, chute seche, transition trap",
-      "Sub drop earthquake tremblant, infra massif",
-    ],
-    whoosh: [
-      "Whoosh vent rapide gauche droite, balayage stereo large, air net",
-      "Whoosh feu chaud profond, souffle grave puissant, cinema",
-      "Whoosh metallique sci-fi aigu, swish futuriste, transition",
-      "Whoosh sub grave lent, deplacement d'air massif, sombre",
-      "Whoosh papier sec ultra rapide, clic aerien court",
-    ],
-    braam: [
-      "Braam cinema cuivre massif, tres grave et sature, trailer epic",
-      "Braam sombre horreur dissonant, metallique tendu, profond",
-      "Braam sub analogique propre, accord de quinte lourd, noble",
-      "Braam industriel distordu brutal, rugissement enorme",
-      "Braam synthwave retro large, filtres ouverts brillants",
-    ],
-    glitch: [
-      "Glitch stutter rapide bitcrush, artefacts numeriques secs, IDM",
-      "Glitch granulaires sci-fi aleatoires, bips aigus et cuts",
-      "Glitch vinyl skip casse, craquements et sauts temporels",
-      "Glitch alien FM morphing, hachures metalliques nerveuses",
-      "Glitch basse distordue dubstep, micro-boucle agressive",
-    ],
-    laser: [
-      "Laser zap sci-fi rapide, balayage aigu descendant, propre",
-      "Laser retro arcade 8-bit, pew pew square, ludique",
-      "Laser FM agressif cyberpunk, modulation metallique, puissant",
-      "Laser montant reverse plasma, energie brillante, EDM",
-      "Laser triple rafale rapide, eco nerveux, trap FX",
-    ],
-    tape_stop: [
-      "Tape stop vinyle DJ lent, arret progressif lourd, pitch down",
-      "Tape stop rapide sec, freinage net de fin de mesure, trap",
-      "Tape stop cassette lo-fi usagee, souffle et flutter chaud",
-      "Tape stop synthwave epais, accord ralentissant sombre",
-      "Tape stop brutal glitch, coupure seche numerique",
-    ],
-    vinyl_crackle: [
-      "Vinyl crackle poussiereux vintage, craquements chauds, boom bap",
-      "Vinyl crackle vieux disque use, gros pops aleatoires et hiss",
-      "Vinyl crackle subtil propre, ambiance studio douce, lo-fi",
-      "Vinyl crackle bande cassette tape, souffle analogique constant",
-      "Vinyl crackle feu de cheminee sec, crepitements organiques",
-    ],
-    ambience: [
-      "Ambience drone spatial profond, nappe sombre et respirante",
-      "Ambience foret nocturne mysterieuse, souffle leger et harmoniques",
-      "Ambience usine industrielle sombre, bourdonnement metallique bas",
-      "Ambience cathedrale lumineuse, harmoniques celestes douces",
-      "Ambience ocean lointain, vagues lentes filtre rose apaisant",
-    ],
-    alarm: [
-      "Alarm sirene drill tendue, montee lente inquietante, sombre",
-      "Alarm rave horn techno, pulsation rapide agressive, club",
-      "Alarm sci-fi urgence double ton, metallique nette, vaisseau",
-      "Alarm klaxon brouillard lointain, reverb ample grave",
-      "Alarm bip numerique rapide, staccato nerveux, cyber",
-    ],
-    radio_static: [
-      "Radio static sweep AM recherche frequence, sifflement et bruit",
-      "Radio static talkie-walkie sec, gresillement medium, coupure",
-      "Radio static court-circuit blanc, interferences rapides glitch",
-      "Radio static morse signal lointain, tonalite fine et grain",
-      "Radio static tempête electromagnetique, modulation sauvage",
-    ],
-    camera_shutter: [
-      "Camera shutter reflex mecanique net, double clic miroir sec",
-      "Camera shutter vintage argentique, declic lourd et ressort",
-      "Camera shutter polaroid electrique, clic puis moteur rapide",
-      "Camera shutter rafale rapide 3 coups, precis et brillant",
-      "Camera shutter smartphone doux, clic court minimal propre",
-    ],
-    heartbeat: [
-      "Heartbeat lent grave tendu, double battement sourd cinema",
-      "Heartbeat rapide panique, impact sub fort, suspense horreur",
-      "Heartbeat etouffe sous l eau, lowpass sombre profond",
-      "Heartbeat sec stethoscope, bruit organique net et proche",
-      "Heartbeat massif trailer, boom profond avec queue grave",
-    ],
-    thunder: [
-      "Thunder coup de foudre proche, crack violent puis roulement long",
-      "Thunder orage lointain sombre, grondement sub ample et doux",
-      "Thunder tempete epique stereo, multiples eclats et echo vallee",
-      "Thunder sec claquement d eclair rapide, tension cinema",
-      "Thunder grondement apocalyptique massif, infra profond",
-    ],
-    rain: [
-      "Rain pluie fine douce, stereo apaisante, gouttes discretes",
-      "Rain averse lourde orage, rideau dense continu, riche",
-      "Rain gouttes d eau cave resonnante, plinks cristallins echos",
-      "Rain pluie sur fenetre vitree, tintements doux intimes",
-      "Rain pluie lo-fi chaude filtree, ambiance sommeil detente",
-    ],
+  type Spec = {
+    bases: readonly string[];
+    colors: readonly string[];
+    motions?: readonly string[];
+    spaces?: readonly string[];
   };
 
-  const list = bank[soundType];
-  return list ? pick(list) : null;
+  const specs: Partial<Record<SoundType, Spec>> = {
+    clap: {
+      bases: ["Clap 808 trap", "Clap stadium foule", "Clap 909 club", "Clap acoustique mains", "Clap flam decale", "Clap industriel metal", "Clap gospel groupe", "Clap garage shuffle", "Clap boom bap vintage", "Clap house energique"],
+      colors: ["sec et serre", "large et resonnant", "chaud analogique", "sature agressif", "lo-fi vinyl", "brillant et claquant", "sombre et etouffe", "propre studio", "metallique raw", "organique bois"],
+      motions: ["claquement double net", "multi-couches decalees", "gate court nerveux", "attaque explosive", "transitoire ronde", "rebound echo court", "frappe unisson serree", "queue coupee nette"],
+    },
+    shaker: {
+      bases: ["Shaker oeuf", "Maracas latines", "Cabasa metallique", "Shaker double house", "Shaker bois graines", "Tambourin leger", "Shekere africain", "Shaker tube aluminium", "Shaker studio fin", "Shaker trap rapide"],
+      colors: ["sable fin brillant", "chaud organique", "precis metallique", "doux feutre lo-fi", "aerien et clair", "sombre filtre", "vintage cassette", "sec et nerveux", "croustillant aigu", "boise naturel"],
+      motions: ["groove accentue", "double frappe rapide", "attaque souple", "coupe courte staccato", "roulement fluide", "sable epais vivant", "tremolo leger", "impact net"],
+    },
+    crash: {
+      bases: ["Crash bronze studio", "Crash dark jazz", "Crash china trash", "Splash court nerveux", "Crash 909 club", "Crash orchestre large", "Crash rock lourd", "Crash vintage ride-crash", "Crash lo-fi cassette", "Crash sizzle rivets"],
+      colors: ["brillant et eclatant", "sombre et chaleureux", "agressif sature", "cristallin aerien", "metallique raw", "feutre vintage", "grave profond", "sheen scintillant", "crade overdrive", "pur harmonique"],
+      motions: ["explosion longue", "coupe rapide tight", "gonflement reverse", "wash progressif", "attaque baguette nette", "halo irise", "queue etouffee", "vibration ample"],
+    },
+    ride: {
+      bases: ["Ride jazz dark", "Ride ping studio", "Ride cloche bell", "Ride sizzle rivets", "Ride 909 techno", "Ride rock lourde", "Ride vintage bronze", "Ride minimal house", "Ride dry funk", "Ride ambient shimmer"],
+      colors: ["brillant cristallin", "sombre profond", "chaud boise", "metallique tranchant", "aerien soyeux", "vintage lo-fi", "grave lourd", "pur et propre", "sature crunch", "etincelant"],
+      motions: ["ping precis olive", "halo wash ample", "gresillement subtil", "cloche marquee", "tenue equilibree", "coupe seche", "shimmer doux", "attaque directe"],
+    },
+    cowbell: {
+      bases: ["Cowbell 808 trap", "Cowbell phonk memphis", "Cowbell latin salsa", "Cowbell mambo bois", "Cowbell industriel metal", "Cowbell retro 80s", "Cowbell drift rage", "Cowbell house disco", "Cowbell studio seche", "Cowbell lourde grave"],
+      colors: ["distordue agressive", "seche classique", "chaude metallique", "sombre grave", "aigue brillante", "saturee raw", "propre accordee", "lo-fi cassette", "crunch overdrive", "claquante nette"],
+      motions: ["frappe franche", "bounce court", "resonance longue", "double coup rapide", "attaque maillet dure", "echo slapback", "gate serre", "accent punchy"],
+    },
+    sub_808: {
+      bases: ["808 sub pur sinus", "808 sub tape chaud", "808 sub glide drill", "808 sub rage distordu", "808 sub court punchy", "808 sub infra cinema", "808 sub trap melodique", "808 sub boom bap", "808 sub UK sombre", "808 sub club rond"],
+      colors: ["tres profond 40Hz", "propre sans buzz", "sature harmoniques chaudes", "clippe agressif", "sombre etouffe", "rond analogique", "infra massif", "vintage lo-fi", "tendu et lourd", "veloute"],
+      motions: ["glide descendant dramatique", "longue tenue sustain", "impact court sec", "kick integre leger", "drop rapide initial", "vibration stable", "queue etouffee", "pulse puissant"],
+    },
+    spinz_808: {
+      bases: ["808 spinz classique", "808 spinz drill UK", "808 spinz Atlanta", "808 spinz overdrive", "808 spinz sombre lo-fi", "808 spinz court tight", "808 spinz clipper rage", "808 spinz glide nerveux", "808 spinz club lourd", "808 spinz clean studio"],
+      colors: ["punchy et franc", "tres sature brutal", "chaud analogique", "sombre filtre", "mordant agressif", "propre et rond", "infra massif", "crunch gritty", "tendu precis", "epais"],
+      motions: ["knock franc a l'attaque", "glide haut nerveux", "longue queue propre", "chute rapide serree", "slide descendant", "rebond grave", "attaque laser", "sustain lourd"],
+    },
+    reese_bass: {
+      bases: ["Reese bass DnB", "Reese bass neurofunk", "Reese bass UK garage", "Reese bass cinema abyss", "Reese bass vocal formant", "Reese bass dubstep", "Reese bass techno sombre", "Reese bass trap epique", "Reese bass analog vintage", "Reese bass liquid"],
+      colors: ["sombre et massive", "agressive distordue", "chaude et ronde", "stereo tres large", "metallique notch", "profonde infra", "mordante raw", "soyeuse filtree", "crade fuzz", "hypnotique"],
+      motions: ["filtre mouvant lent", "phaser violent", "wobble rapide", "detune vivant", "modulation formant", "gonflement epique", "stutter hache", "respiration ample"],
+    },
+    upright_bass: {
+      bases: ["Contrebasse pizzicato jazz", "Contrebasse slap rockabilly", "Contrebasse archet arco", "Contrebasse boom bap", "Contrebasse acoustique studio", "Contrebasse orchestre sombre", "Contrebasse funk nerveuse", "Contrebasse chamber intime", "Contrebasse walking swing", "Contrebasse folk chaude"],
+      colors: ["chaude et boisee", "sombre profonde", "feutree lo-fi", "claquante seche", "vintage vinyl", "ronde naturelle", "expressive dramatique", "intime douce", "grave massive", "brillante studio"],
+      motions: ["bruit de doigt naturel", "claquement de touche", "tenue d'archet longue", "pincement court staccato", "slide discret", "resonance de caisse", "attaque precise", "vibrato lent"],
+    },
+    fm_growl: {
+      bases: ["FM growl dubstep yoi", "FM growl bass house", "FM growl neuro wobble", "FM growl alien liquide", "FM growl industriel", "FM growl riddim metal", "FM growl cyber glitch", "FM growl psytrance", "FM growl trap brutal", "FM growl monster"],
+      colors: ["monstrueux sature", "metallique mordant", "agressif distordu", "sombre ecrase", "liquide resonant", "brillant cyber", "ultra grave massif", "crade bitcrush", "raw brutal", "tendu nerveux"],
+      motions: ["modulation voyelle yoi", "wobble rapide nerveux", "filtre formant vivant", "attaque courte punch", "stutter hache", "ratio inharmonique", "morphing brutal", "bend descendant"],
+    },
+    koto: {
+      bases: ["Koto japonais traditionnel", "Koto sombre trap", "Koto brillant cristallin", "Koto lo-fi vintage", "Koto tremolo samurai", "Koto pentatonique zen", "Koto cinema epique", "Koto moderne pop", "Koto grave koto-bass", "Koto electrique sature"],
+      colors: ["boise chaleureux", "cristallin lumineux", "sombre melancolique", "feutre poussiereux", "brillant pur", "vintage tape", "grave profond", "dramatique tendu", "delicat aerien", "mordant sature"],
+      motions: ["glissando final subtil", "pincement d'onglet vif", "tremolo nerveux rapide", "longue resonance", "attaque staccato seche", "echo ping-pong", "reverse mystique", "bend expressif"],
+    },
+    banjo: {
+      bases: ["Banjo bluegrass vif", "Banjo outlaw sombre", "Banjo lo-fi folk", "Banjo electric bright", "Banjo percussif staccato", "Banjo country classique", "Banjo desert western", "Banjo punk overdrive", "Banjo acoustique studio", "Banjo irish rapide"],
+      colors: ["twangy brillant", "sombre metallique", "poussiereux vintage", "chaud boise", "sature crunch", "sec et claquant", "feutre doux", "aigu tranchant", "grave rond", "organique"],
+      motions: ["attaque mediator nette", "chute rapide seche", "snap de peau tendue", "resonance claire", "echo slapback", "double pincement", "staccato court", "vibration vive"],
+    },
+    cello: {
+      bases: ["Violoncelle archet arco", "Violoncelle pizzicato", "Violoncelle spiccato", "Violoncelle solo intime", "Violoncelle drone massif", "Violoncelle cinema drame", "Violoncelle baroque chaud", "Violoncelle sombre horreur", "Violoncelle moderne pop", "Violoncelle ensemble grave"],
+      colors: ["sombre melancolique", "chaud et boise", "grave puissant", "dramatique tendu", "doux et feutre", "brillant expressif", "vintage lo-fi", "intime naturel", "profond resonant", "raw colophane"],
+      motions: ["vibrato profond lent", "attaque franche colophane", "pizzicato sec precis", "sautillant nerveux", "gonflement lent", "tenue longue drone", "reverse aspire", "legato chantant"],
+    },
+    saxophone: {
+      bases: ["Saxophone tenor jazz", "Saxophone alto funk", "Saxophone baryton growl", "Saxophone soprano aerien", "Saxophone house club", "Saxophone lo-fi nocturne", "Saxophone brass soul", "Saxophone smooth ballad", "Saxophone bebop vif", "Saxophone cinema noir"],
+      colors: ["veloute chaud", "brillant incisif", "rauque sature growl", "doux aerien", "sombre nocturne", "vintage vinyl", "cuivre puissant", "feutre intime", "mordant funky", "pur expressif"],
+      motions: ["souffle chaud naturel", "vibrato lent expressif", "riff sec staccato", "scoop montant attaque", "longue tenue lyrique", "echo salle jazz", "frappe nerveuse", "glissando subtil"],
+    },
+    pan_flute: {
+      bases: ["Flute de pan andine", "Flute de pan mystique", "Flute de pan lo-fi", "Flute de pan staccato", "Flute de pan grave boisee", "Flute de pan cinema epique", "Flute de pan zen douce", "Flute de pan tropicale", "Flute de pan etheree", "Flute de pan solo studio"],
+      colors: ["aerienne chaude", "etheree cristalline", "feutree melancolique", "sombre profonde", "lumineuse pure", "boisee naturelle", "vintage poussiereuse", "douce intime", "brillante ouverte", "brumeuse"],
+      motions: ["chiff d'air prononce", "vibrato doux lent", "attaque rapide staccato", "souffle ample long", "echo montagne", "reverse planant", "tenue fragile", "accent vif"],
+    },
+    ocarina: {
+      bases: ["Ocarina terre cuite", "Ocarina medievale", "Ocarina cristalline", "Ocarina lo-fi feutree", "Ocarina grave ronde", "Ocarina foret magique", "Ocarina retro jeu video", "Ocarina concert pure", "Ocarina nocturne", "Ocarina cinema reve"],
+      colors: ["pure et magique", "sombre mysterieuse", "brillante et claire", "chaude vintage", "ronde veloutee", "aerienne douce", "feutree intime", "lumineuse celeste", "grave boisee", "nostalgique"],
+      motions: ["vibrato leger naturel", "souffle discret doux", "attaque rapide staccato", "tenue pure longue", "echo grotte", "reverse feerique", "note coulee", "finale souple"],
+    },
+    rhodes: {
+      bases: ["Rhodes Mk1 neo-soul", "Rhodes gospel bell", "Rhodes overdrive funk", "Rhodes lo-fi tape", "Rhodes phaser large", "Rhodes jazz ballad", "Rhodes accord m7 chaud", "Rhodes house 90s", "Rhodes cinema reve", "Rhodes tremolo stereo"],
+      colors: ["chaud et veloute", "brillant cristallin", "mordant sature tube", "feutre vinyl vintage", "sombre nocturne", "soyeux analogique", "cloche tine marquee", "propre studio", "rond profond", "irise spatial"],
+      motions: ["tremolo stereo doux", "accord tenu long", "attaque cloche tine", "wow tape instable", "phaser lent planant", "coupure seche funk", "echo dub", "sustain chaleureux"],
+    },
+    marimba: {
+      bases: ["Marimba bois tropical", "Marimba xylophone dur", "Marimba grave africain", "Marimba glass moderne", "Marimba lo-fi feutre", "Marimba orchestre concert", "Marimba house percussif", "Marimba cinema tendu", "Marimba minimal pop", "Marimba bamboo chaud"],
+      colors: ["chaleureux boise", "brillant sec", "sombre profond", "clair cristallin", "feutre vintage", "rond naturel", "doux apaisant", "percussif net", "grave resonant", "lumineux"],
+      motions: ["maillet doux rond", "frappe dure precise", "queue courte staccato", "resonance tube longue", "echo ping-pong", "roulement subtil", "attaque nette", "rebond organique"],
+    },
+    vibraphone: {
+      bases: ["Vibraphone jazz chaud", "Vibraphone cristallin celeste", "Vibraphone archet ethere", "Vibraphone percussif court", "Vibraphone lo-fi nocturne", "Vibraphone cinema mystere", "Vibraphone soul doux", "Vibraphone fusion brillant", "Vibraphone chorus vintage", "Vibraphone solo studio"],
+      colors: ["lumineux irise", "chaud et doux", "sombre mysterieux", "cristallin pur", "vintage tape", "ethere celeste", "metallique veloute", "brillant ouvert", "feutre intime", "profond"],
+      motions: ["moteur tremolo lent", "gonflement lent archet", "long sustain reverbere", "maillet dur court", "echo spatial", "reverse reveur", "vibrato leger", "chute douce"],
+    },
+    vocal_chop: {
+      bases: [
+        "Choeur angelique aah femme",
+        "Vocal chop trap ooh homme glide",
+        "Choeur cathedrale sombre uuh grave",
+        "Vocal chop stutter eeh pop",
+        "Voix soul chaleureuse oh femme",
+        "Vocal chop whisper souffle intime",
+        "Choeur ethere celeste aah large",
+        "Vocal chop rnb falsetto ooh bend",
+        "Vocal chop sliced house eh ah",
+        "Choeur gospel chaud femme homme",
+        "Vocal chop enfant aigu lumineux",
+        "Vocal chop vocoder robot cyber",
+      ],
+      colors: ["aerien et humain", "sombre et profond", "brillant cristallin", "chaud et veloute", "intime souffle", "ethere planant", "lo-fi vinyl feutre", "expressif naturel", "grave puissant", "lumineux celeste"],
+      motions: ["diphtongue ooh vers aah", "glide pitch bend doux", "chop decoupe rythmique", "entree lente en choeur", "vibrato humain naturel", "echo ping-pong spatial", "reverse aspire mystique", "tenue ample respirante"],
+    },
+    downlifter: {
+      bases: ["Downlifter whoosh air", "Downlifter sub glide", "Downlifter laser sci-fi", "Downlifter cymbale wash", "Downlifter industriel freinage", "Downlifter cinema gravite", "Downlifter pluie descendante", "Downlifter siren fall", "Downlifter tape ralentie", "Downlifter abyssal"],
+      colors: ["profond cinematique", "sombre massif", "brillant metallique", "sature agressif", "aerien large", "propre moderne", "grave infra", "retro analog", "etincelant", "tendu"],
+      motions: ["chute longue exponentielle", "descente rapide seche", "balayage filtre resonnant", "freinage lourd", "spirale stereo", "vibration sub", "queue progressive", "coupure nette"],
+    },
+    impact: {
+      bases: ["Impact boom cinematique", "Impact enclume anvil metal", "Impact explosion feu debris", "Impact club slam court", "Impact verre glass hybride", "Impact tambour taiko geant", "Impact porte lourde fer", "Impact tonnerre sub", "Impact trailer brasier", "Impact coup poing basse"],
+      colors: ["massif et profond", "metallique industriel", "sombre catastrophique", "brillant cristallin", "sature brutal", "sec compresse", "infra enorme", "chaud organique", "crisp agressif", "epique"],
+      motions: ["queue longue hall", "frappe seche immediate", "debris graves etales", "reverb cathedrale", "sub drop integre", "echo vallee", "chute tendue", "explosion stereo"],
+    },
+    sub_drop: {
+      bases: ["Sub drop 808 pur", "Sub drop cinema infra", "Sub drop sature gritty", "Sub drop rapide trap", "Sub drop earthquake seisme", "Sub drop dubstep lourd", "Sub drop film horreur", "Sub drop club impact", "Sub drop analogique chaud", "Sub drop abyssal"],
+      colors: ["ultra grave profond", "propre sinus pur", "sature harmoniques", "sombre etouffe", "monstrueux distordu", "rond chaleureux", "massif tendu", "brutal clippe", "subtil doux", "vibrant"],
+      motions: ["descente douce longue", "chute seche rapide", "tremblement lent", "glide massif", "queue etiree", "impact net initial", "courbe exponentielle", "extinction propre"],
+    },
+    whoosh: {
+      bases: ["Whoosh vent rapide", "Whoosh feu flame chaud", "Whoosh metal sci-fi swish", "Whoosh sub air massif", "Whoosh papier sec snap", "Whoosh epee lame vive", "Whoosh jet avion passage", "Whoosh fantome ethere", "Whoosh eau vague", "Whoosh electricite plasma"],
+      colors: ["aerien stereo large", "chaud profond", "aigu futuriste", "sombre massif", "sec ultra rapide", "sature agressif", "cristallin net", "feutre doux", "metallique tendu", "organique"],
+      motions: ["balayage gauche droite", "balayage droite gauche", "passage tres court", "traversee lente ample", "effet doppler marque", "reverse aspire", "rotation stereo", "pic brutal central"],
+    },
+    braam: {
+      bases: ["Braam cuivre cinema", "Braam horreur dissonant", "Braam analogique quinte", "Braam industriel brutal", "Braam synthwave 80s", "Braam cor de brume", "Braam robot geant", "Braam trailer apocalyptique", "Braam trombone grave", "Braam sub organique"],
+      colors: ["massif tres grave", "sature rugissant", "sombre tendu", "brillant epique", "propre noble", "metallique dissonant", "enorme stereo", "chaud analogique", "raw agressif", "abyssal"],
+      motions: ["gonflement lent majestueux", "attaque cuivree franche", "longue resonance hall", "pitch scoop initial", "vibration grave", "ouverture filtre", "chute sombre", "echo gigantesque"],
+    },
+    glitch: {
+      bases: ["Glitch stutter bitcrush", "Glitch granulaire sci-fi", "Glitch vinyle skip casse", "Glitch alien FM morph", "Glitch dubstep micro-boucle", "Glitch erreur numerique", "Glitch modem retro", "Glitch bande dechiree", "Glitch robot bug", "Glitch IDM rapide"],
+      colors: ["sec numerique", "agressif distordu", "aigu cristallin", "crade lo-fi 8-bit", "metallique alien", "chaud vinyl", "brutal sature", "aleatoire fou", "brillant cyber", "sombre glitch"],
+      motions: ["hachures ultra rapides", "sauts stereo pan", "micro-repetitions", "stutter saccade", "degradation progressive", "rafale chaotique", "coupures seches", "morphing brutal"],
+    },
+    laser: {
+      bases: ["Laser zap sci-fi", "Laser retro arcade 8-bit", "Laser FM cyberpunk", "Laser plasma montant", "Laser triple rafale", "Laser pistolet futuriste", "Laser canon lourd", "Laser bulle psytrance", "Laser neon synthwave", "Laser etincelle aigu"],
+      colors: ["propre brillant", "square retro", "metallique agressif", "electrique sature", "cristallin aigu", "grave puissant", "cyber lumineux", "crade bitcrush", "chaud analog", "tranchant"],
+      motions: ["balayage aigu descendant", "montee reverse rapide", "rafale triple echo", "chute rapide zap", "ping-pong stereo", "modulation rapide", "rebond court", "tir sec"],
+    },
+    tape_stop: {
+      bases: ["Tape stop vinyle DJ", "Tape stop rapide trap", "Tape stop cassette lo-fi", "Tape stop synthwave epais", "Tape stop brutal glitch", "Tape stop bande reel-to-reel", "Tape stop accord majeur", "Tape stop sombre club", "Tape stop radio coupee", "Tape stop cinema drame"],
+      colors: ["chaud analogique", "use poussiereux", "sombre lourd", "brillant retro", "sature crade", "propre net", "vintage nostalgique", "sec brutal", "epais stereo", "doux feutre"],
+      motions: ["arret progressif lourd", "freinage net rapide", "flutter et souffle", "coupure seche finale", "descente pitch profonde", "ralenti dramatique", "double freinage", "deceleration courbe"],
+    },
+    vinyl_crackle: {
+      bases: ["Vinyl crackle poussiereux", "Vinyl crackle vieux disque", "Vinyl crackle studio subtil", "Vinyl crackle cassette tape", "Vinyl crackle feu cheminee", "Vinyl crackle platine 33T", "Vinyl crackle 78T antique", "Vinyl crackle boom bap", "Vinyl crackle pluie chaude", "Vinyl crackle club nocturne"],
+      colors: ["chaud vintage", "gros pops organiques", "subtil et propre", "sombre feutre", "croustillant sec", "nostalgique analogique", "poussiereux lo-fi", "doux apaisant", "riche texture", "intime"],
+      motions: ["craquements reguliers", "pops aleatoires marques", "souffle constant doux", "crepitements rapides", "saut discret aiguille", "ambiance continue", "respiration chaude", "bed homogène"],
+    },
+    ambience: {
+      bases: ["Ambience drone spatial", "Ambience foret nocturne", "Ambience usine industrielle", "Ambience cathedrale celeste", "Ambience ocean lointain", "Ambience grotte souterraine", "Ambience ville pluie nuit", "Ambience vaisseau spatial", "Ambience vent arctique", "Ambience temple zen"],
+      colors: ["sombre profonde", "lumineuse etheree", "chaude organique", "metallique industrielle", "mysterieuse brumeuse", "apaisante soyeuse", "froide cristalline", "lourde abyssale", "vintage tape", "cosmique large"],
+      motions: ["respiration tres lente", "vagues lentes stereo", "harmoniques flottantes", "bourdonnement continu", "ouverture progressive", "scintillement discret", "gonflement ample", "echo infini"],
+    },
+    alarm: {
+      bases: ["Alarm sirene drill", "Alarm rave horn techno", "Alarm sci-fi double ton", "Alarm klaxon brouillard", "Alarm bip numerique cyber", "Alarm alerte sous-marin", "Alarm sirene police lointaine", "Alarm usine urgence", "Alarm vaisseau alerte rouge", "Alarm sonar echo"],
+      colors: ["tendue sombre", "agressive saturee", "metallique nette", "grave lointaine", "brillante percante", "distordue raw", "retro analogique", "cyber froide", "dramatique", "intense"],
+      motions: ["montee lente inquietante", "pulsation rapide club", "double ton alterne", "staccato rapide bip", "reverb ample lointaine", "balayage cyclique", "echo ping-pong", "gate agressif"],
+    },
+    radio_static: {
+      bases: ["Radio static sweep AM", "Radio talkie-walkie sec", "Radio signal morse lointain", "Radio tempete electro", "Radio FM hors frequence", "Radio transmission spatiale", "Radio court-circuit blanc", "Radio TV neige vintage", "Radio police brouillee", "Radio sonar chiffre"],
+      colors: ["gresillant lo-fi", "sec medium", "metallique cyber", "brut sature", "sombre lointain", "aigu sifflant", "poussiereux vintage", "crade bitcrush", "electrique", "nerveux"],
+      motions: ["recherche de frequence", "coupures seches walkie", "tonalite fine morse", "interferences sauvages", "modulation rapide", "scan continu", "parasites aleatoires", "echo spatial"],
+    },
+    camera_shutter: {
+      bases: ["Camera shutter reflex", "Camera vintage argentique", "Camera polaroid electrique", "Camera rafale triple", "Camera smartphone minimal", "Camera obturateur leica", "Camera appareil jetable", "Camera cinema bobine", "Camera vieux flash", "Camera micro-clic macro"],
+      colors: ["mecanique net", "lourd metallique", "sec et propre", "vintage ressort", "brillant precis", "doux discret", "crisp moderne", "clac boise", "compact", "chirurgical"],
+      motions: ["double clic miroir", "declic et moteur", "rafale 3 coups", "clic court unique", "retour ressort franc", "claquement instantane", "echo studio", "attaque ultra nette"],
+    },
+    heartbeat: {
+      bases: ["Heartbeat lent grave", "Heartbeat rapide panique", "Heartbeat sous l eau", "Heartbeat stethoscope sec", "Heartbeat massif trailer", "Heartbeat tension horreur", "Heartbeat calme profond", "Heartbeat double pulse club", "Heartbeat alien organique", "Heartbeat cinema final"],
+      colors: ["sourd profond", "etouffe sombre", "organique proche", "infra massif", "tendu nerveux", "chaud intime", "sature lourd", "propre rond", "dramatique", "sombre"],
+      motions: ["double battement lent", "pulsation acceleree", "impact sub fort", "queue grave ample", "rebond feutre", "silence tendu", "frappe directe", "echo caverne"],
+    },
+    thunder: {
+      bases: ["Thunder foudre proche", "Thunder orage lointain", "Thunder tempete epique", "Thunder eclair sec rapide", "Thunder apocalyptique infra", "Thunder orage montagne", "Thunder roulement nuit", "Thunder pluie tonnerre", "Thunder nuage electrique", "Thunder impact celeste"],
+      colors: ["sombre massif", "profond infra", "violent sature", "doux lointain", "epique stereo", "sec electrique", "ample resonant", "brutal raw", "grave lourd", "dramatique"],
+      motions: ["crack puis roulement", "grondement continu long", "multiples eclats stereo", "echo vallee immense", "deflagration rapide", "queue progressive", "vibration sub", "rebond lointain"],
+    },
+    rain: {
+      bases: ["Rain pluie fine douce", "Rain averse lourde orage", "Rain gouttes cave resonnante", "Rain pluie fenetre vitree", "Rain pluie lo-fi filtree", "Rain foret tropicale", "Rain toit tole metallique", "Rain trottoir nuit", "Rain grotte cristalline", "Rain brume legere"],
+      colors: ["douce apaisante", "dense riche", "cristalline brillante", "chaude lo-fi", "intime feutree", "sombre orageuse", "aerienne pure", "metallique legere", "vintage tape", "humide profonde"],
+      motions: ["gouttes discretes", "plinks resonnants echos", "rideau continu stereo", "tintements legers", "ondulations lentes", "averse intense", "ambiance sommeil", "rebonds multiples"],
+    },
+  };
+
+  const spec = specs[soundType];
+  if (!spec) return null;
+  const color = Math.random() < 0.72 ? pick(spec.colors) : pick(EXT_SHARED_COLORS);
+  const motion = spec.motions && Math.random() < 0.75 ? pick(spec.motions) : pick(EXT_SHARED_MOTIONS);
+  const space = pick(spec.spaces || EXT_SHARED_SPACES);
+  return `${pick(spec.bases)}, ${color}, ${motion}, ${space}`;
 }
 
 export function getExtendedLoopSteps(soundType: SoundType): { label: string; steps: { step: number; gain: number; semitones: number }[] } | null {

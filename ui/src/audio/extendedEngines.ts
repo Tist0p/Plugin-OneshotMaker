@@ -125,6 +125,292 @@ function applySimpleRoom(outL: Float32Array, outR: Float32Array, sr: number, wet
   }
 }
 
+export interface PromptMods {
+  brightness: number; // -1 (very dark) .. +1 (very bright)
+  drive: number;      // 0 .. 1 extra saturation
+  clean: number;      // 0 .. 1 drive reduction
+  bitcrush: number;   // 0 .. 1 digital crush
+  space: number;      // -1 (explicitly dry) .. +1 (huge reverb)
+  roomSize: number;   // 0.5 .. 2.2
+  delayMix: number;   // 0 .. 0.68
+  delayMs: number;    // 85 .. 340
+  width: number;      // 0 (mono) .. 1.75 (ultra wide), default 1.0
+  pitchMul: number;   // 0.5 .. 2.0
+  loFi: number;       // 0 .. 1 vinyl/tape character
+  warmth: number;     // 0 .. 1 analog low-mid warmth
+  stutter: number;    // 0 .. 1 rhythmic chop/tremolo
+  lengthBias: number; // -1 (short/tight) .. +1 (long/sustain)
+  reverse: boolean;
+}
+
+function hasWord(q: string, words: readonly string[]): boolean {
+  for (const w of words) {
+    if (q.includes(w)) return true;
+  }
+  return false;
+}
+
+function hasNegated(q: string, words: readonly string[]): boolean {
+  const negs = ["sans ", "pas de ", "pas d'", "no ", "without ", "zero "];
+  for (const n of negs) {
+    for (const w of words) {
+      if (q.includes(n + w)) return true;
+    }
+  }
+  return false;
+}
+
+function parsePromptMods(rawPrompt: string): PromptMods {
+  const q = normText(rawPrompt || "");
+  const intense = hasWord(q, ["tres ", "hyper", "ultra", "mega", "extrem", "enorme", "massif", "very ", "super ", "violent", "massiv"]);
+  const subtle = hasWord(q, ["leger", "un peu", "subtil", "discret", "doucement", "slightly", "subtle", "light "]);
+  const scale = intense ? 1.45 : subtle ? 0.48 : 1.0;
+
+  let brightness = 0;
+  if (hasWord(q, ["sombre", "dark", "etouffe", "muffled", "sourd", "mat ", "ferme", "obscur", "nocturne", "abyss", "souterrain", "feutre"])) {
+    brightness -= 0.72 * scale;
+  }
+  if (hasWord(q, ["brillant", "bright", "cristal", "etincel", "clair", "aerien", "open", "aigu", "sparkl", "shimmer", "lumineu", "irise", "scintill"])) {
+    brightness += 0.72 * scale;
+  }
+  brightness = clamp(brightness, -1, 1);
+
+  let drive = 0;
+  if (hasWord(q, ["disto", "sature", "sale", "crade", "crunch", "overdrive", "fuzz", "brutal", "agressif", "raw", "hard", "gritty", "rage", "clipp", "mordant", "violent", "punk"])) {
+    drive = clamp(0.62 * scale, 0, 1);
+  }
+  let clean = 0;
+  if (hasWord(q, ["propre", "clean", "pur ", "pure", "soyeux", "doux", "soft", "delicat"])) {
+    clean = clamp(0.68 * scale, 0, 1);
+    drive *= 0.25;
+  }
+  if (hasNegated(q, ["disto", "saturation", "drive"])) {
+    drive = 0;
+    clean = 0.85;
+  }
+
+  let bitcrush = 0;
+  if (hasWord(q, ["bitcrush", "crush", "8bit", "8-bit", "12bit", "12-bit", "arcade", "pixel", "lo-res", "numerique", "chip"])) {
+    bitcrush = clamp(0.65 * scale, 0, 1);
+  }
+
+  let space = 0;
+  let roomSize = 1.0;
+  const revWords = ["reverb", "reverber", "salle", "room", "hall", "cathedrale", "espace", "spatial", "lointain", "distant", "ethere", "planant", "arena", "stadium", "vallee", "cave", "grotte", "ample", "celeste"];
+  const dryWords = ["sec", "seche", "dry", "intime", "close", "proche", "studio", "mat ", "direct"];
+  if (hasNegated(q, ["reverb", "echo", "salle", "espace"])) {
+    space = -1.0;
+  } else {
+    if (hasWord(q, dryWords)) space -= 0.78 * scale;
+    if (hasWord(q, revWords)) space += 0.78 * scale;
+  }
+  if (hasWord(q, ["cathedrale", "hall", "arena", "stadium", "vallee", "abyss", "ocean", "immense", "enorme", "geant", "epic", "epique"])) {
+    roomSize = 1.9;
+  } else if (hasWord(q, ["cave", "grotte", "espace", "spatial", "ethere", "planant", "lointain"])) {
+    roomSize = 1.55;
+  } else if (hasWord(q, ["room", "studio", "bois", "intime", "petit", "chambre"])) {
+    roomSize = 0.75;
+  }
+  space = clamp(space, -1, 1);
+
+  let delayMix = 0;
+  let delayMs = 185;
+  if (!hasNegated(q, ["echo", "delay", "rebond"])) {
+    if (hasWord(q, ["echo", "delay", "rebond", "dub", "slapback", "cascade", "ping-pong", "pingpong", "repet"])) {
+      delayMix = clamp(0.42 * scale, 0, 0.68);
+      if (hasWord(q, ["slapback", "court", "rapide"])) delayMs = 98;
+      else if (hasWord(q, ["dub", "long", "cathedrale", "vallee", "lointain", "space"])) delayMs = 295;
+      else if (hasWord(q, ["ping-pong", "pingpong", "stereo", "large"])) delayMs = 215;
+    }
+  }
+
+  let width = 1.0;
+  if (hasWord(q, ["mono", "centre", "center", "focal", "etroit", "narrow"])) {
+    width = 0.0;
+  } else if (hasWord(q, ["stereo", "large", "wide", "panoramique", "immense", "enorme", "surround", "chorus", "unison"])) {
+    width = clamp(1.38 + 0.25 * (scale - 0.5), 1.2, 1.75);
+  }
+
+  let pitchMul = 1.0;
+  if (hasWord(q, ["infra", "abyss", "tres grave", "ultra grave", "monstrueux", "titan", "geant", "sub"])) {
+    pitchMul = 0.74;
+  } else if (hasWord(q, ["grave", "deep", "bas ", "baryton", "lourd"])) {
+    pitchMul = 0.85;
+  }
+  if (hasWord(q, ["enfant", "child", "chipmunk", "tres aigu", "ultra aigu"])) {
+    pitchMul = 1.5;
+  } else if (hasWord(q, ["aigu", "high", "haut", "perche", "soprano", "fin "])) {
+    pitchMul = Math.max(pitchMul, 1.24);
+  }
+  pitchMul = clamp(pitchMul, 0.5, 2.0);
+
+  let loFi = 0;
+  if (hasWord(q, ["lofi", "lo-fi", "vinyl", "vinyle", "cassette", "tape", "poussiere", "vintage", "use", "vieux", "retro", "nostalg"])) {
+    loFi = clamp(0.62 * scale, 0, 1);
+  }
+
+  let warmth = 0;
+  if (hasWord(q, ["chaud", "warm", "analog", "veloute", "feutre", "rond", "bois", "soyeux", "chaleureux"])) {
+    warmth = clamp(0.68 * scale, 0, 1);
+  }
+
+  let stutter = 0;
+  if (hasWord(q, ["stutter", "hache", "gate", "gated", "tremolo", "pulse", "pulsat", "chop", "slice", "coupe"])) {
+    stutter = clamp(0.68 * scale, 0, 1);
+  }
+
+  let lengthBias = 0;
+  if (hasWord(q, ["court", "short", "staccato", "snappy", "tight", "bref", "sec", "seche"])) {
+    lengthBias -= 0.7 * scale;
+  }
+  if (hasWord(q, ["long", "sustain", "tenue", "etire", "infini", "lent", "ample", "drone"])) {
+    lengthBias += 0.68 * scale;
+  }
+  lengthBias = clamp(lengthBias, -1, 1);
+
+  const reverse = hasWord(q, ["reverse", "inverse", "reculons", "arriere", "backward", "aspire", "suction"]);
+
+  return {
+    brightness, drive, clean, bitcrush, space, roomSize,
+    delayMix, delayMs, width, pitchMul, loFi, warmth, stutter, lengthBias, reverse,
+  };
+}
+
+function applyStereoPostFx(
+  L: Float32Array,
+  R: Float32Array,
+  sr: number,
+  mods: PromptMods,
+  baseRoomWet: number,
+  baseRoomSize: number,
+  rng: Rng,
+  skipStutter = false
+): void {
+  const n = L.length;
+  if (n < 8) return;
+
+  // 1) Lo-Fi wow/flutter subtle tape pitch wobble + warm dust crackles
+  if (mods.loFi > 0.05) {
+    const depthSamples = Math.min(28, sr * 0.00055 * mods.loFi);
+    const copyL = L.slice();
+    const copyR = R.slice();
+    const dustProb = 0.00075 * mods.loFi;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      const wob = (Math.sin(2 * Math.PI * 1.45 * t) * 0.65 + Math.sin(2 * Math.PI * 6.8 * t) * 0.35) * depthSamples;
+      const pos = clamp(i - depthSamples - wob, 0, n - 2);
+      const i0 = Math.floor(pos);
+      const fr = pos - i0;
+      const dustL = rng.uni() < dustProb ? rng.bi() * 0.14 * mods.loFi : 0;
+      const dustR = rng.uni() < dustProb ? rng.bi() * 0.14 * mods.loFi : 0;
+      L[i] = copyL[i0] * (1 - fr) + copyL[i0 + 1] * fr + dustL;
+      R[i] = copyR[i0] * (1 - fr) + copyR[i0 + 1] * fr + dustR;
+    }
+  }
+
+  // 2) Bitcrush / sample-rate reduction when explicitly requested
+  if (mods.bitcrush > 0.05) {
+    const holdN = Math.max(2, Math.round(2 + mods.bitcrush * 14));
+    const levels = Math.max(4, Math.round(32 - mods.bitcrush * 26));
+    let holdL = 0, holdR = 0;
+    const mix = clamp(mods.bitcrush * 0.85, 0, 0.9);
+    for (let i = 0; i < n; i++) {
+      if (i % holdN === 0) {
+        holdL = Math.round(L[i] * levels) / levels;
+        holdR = Math.round(R[i] * levels) / levels;
+      }
+      L[i] = L[i] * (1 - mix) + holdL * mix;
+      R[i] = R[i] * (1 - mix) + holdR * mix;
+    }
+  }
+
+  // 3) Extra saturation / analog warmth driven by prompt words
+  const extraDrive = clamp(mods.drive * 0.72 + mods.warmth * 0.22 - mods.clean * 0.35, 0, 0.88);
+  if (extraDrive > 0.04) {
+    for (let i = 0; i < n; i++) {
+      L[i] = softClip(L[i] * (1 + extraDrive * 0.85), extraDrive);
+      R[i] = softClip(R[i] * (1 + extraDrive * 0.85), extraDrive);
+    }
+  }
+
+  // 4) Optional rhythmic smooth stutter/tremolo gate (smooth cosine edges, no harsh clicks)
+  if (mods.stutter > 0.08 && !skipStutter) {
+    const rate = 6.0 + mods.stutter * 10.0;
+    const depth = clamp(0.45 + mods.stutter * 0.5, 0, 0.92);
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      const ph = (t * rate) % 1;
+      const wave = 0.5 + 0.5 * Math.cos(2 * Math.PI * (ph - 0.28));
+      const shape = Math.pow(wave, 1.8);
+      const g = (1 - depth) + depth * shape;
+      L[i] *= g;
+      R[i] *= g;
+    }
+  }
+
+  // 5) Prompt-aware room reverb (can FORCE dry when "sec"/"sans reverb" is requested!)
+  let roomWet = baseRoomWet;
+  let roomSize = baseRoomSize;
+  if (mods.space < -0.05) {
+    roomWet = Math.max(0, baseRoomWet * (1 + mods.space * 1.15));
+    roomSize = Math.min(baseRoomSize, 0.65);
+  } else if (mods.space > 0.05) {
+    roomWet = clamp(baseRoomWet + mods.space * 0.52, 0, 0.76);
+    roomSize = clamp(Math.max(baseRoomSize, mods.roomSize), 0.6, 2.2);
+  }
+  if (roomWet > 0.01) {
+    applySimpleRoom(L, R, sr, roomWet, roomSize, rng);
+  }
+
+  // 6) Stereo ping-pong echo / delay
+  if (mods.delayMix > 0.04) {
+    const dL = Math.max(64, Math.floor((mods.delayMs * sr) / 1000));
+    const dR = Math.max(64, Math.floor(((mods.delayMs * 1.25) * sr) / 1000));
+    const bufL = new Float32Array(dL);
+    const bufR = new Float32Array(dR);
+    let idxL = 0, idxR = 0, lpDampL = 0, lpDampR = 0;
+    const fb = clamp(0.32 + mods.delayMix * 0.42, 0.25, 0.64);
+    for (let i = 0; i < n; i++) {
+      const yL = bufL[idxL];
+      const yR = bufR[idxR];
+      lpDampL = lpDampL * 0.38 + yL * 0.62;
+      lpDampR = lpDampR * 0.38 + yR * 0.62;
+      bufL[idxL] = L[i] + lpDampR * fb;
+      bufR[idxR] = R[i] + lpDampL * fb;
+      L[i] += lpDampL * mods.delayMix;
+      R[i] += lpDampR * mods.delayMix;
+      idxL = (idxL + 1) % dL;
+      idxR = (idxR + 1) % dR;
+    }
+  }
+
+  // 7) M/S stereo width ("mono" -> 0, "large"/"stereo" -> up to 1.75)
+  if (Math.abs(mods.width - 1.0) > 0.02) {
+    for (let i = 0; i < n; i++) {
+      const mid = (L[i] + R[i]) * 0.5;
+      const side = (L[i] - R[i]) * 0.5 * mods.width;
+      L[i] = mid + side;
+      R[i] = mid - side;
+    }
+  }
+
+  // 8) Reverse buffer ("reverse"/"inverse"/"aspire") with smooth swell tail
+  if (mods.reverse) {
+    L.reverse();
+    R.reverse();
+    const fadeIn = Math.min(n, Math.floor(0.018 * sr));
+    const fadeOut = Math.min(n, Math.floor(0.009 * sr));
+    for (let i = 0; i < fadeIn; i++) {
+      const g = i / fadeIn;
+      L[i] *= g; R[i] *= g;
+    }
+    for (let i = 0; i < fadeOut; i++) {
+      const g = i / fadeOut;
+      L[n - 1 - i] *= g; R[n - 1 - i] *= g;
+    }
+  }
+}
+
 export interface ExtendedStereoResult {
   left: Float32Array;
   right: Float32Array;
@@ -133,7 +419,8 @@ export interface ExtendedStereoResult {
 
 /**
  * Renders any of the 36 extended instruments & VFX/SFX with rich stereo imaging,
- * multiple prompt-driven synthesis archetypes, and high variation diversity.
+ * multiple prompt-driven synthesis archetypes, human-formant vocal chop acoustics,
+ * and universal prompt-word sound design modulation.
  */
 export function renderExtendedStereo(
   type: SoundType,
@@ -142,7 +429,10 @@ export function renderExtendedStereo(
   variationSeed: number,
   prompt: string
 ): ExtendedStereoResult | null {
-  const q = normText(`${prompt} ${params.soundDesignNotes || ""}`);
+  // IMPORTANT: parse prompt words strictly from the user/random prompt (not auto-generated notes)
+  // so generated technical cue summaries never falsely hijack descriptors like "reverb" or "sombre".
+  const q = normText(prompt || "");
+  const mods = parsePromptMods(prompt || "");
   const has = (words: string[]) => words.some((w) => q.includes(w));
   const promptHash = hashStr(q + ":" + type);
   const rng = new Rng(((variationSeed >>> 0) * 2654435761) ^ promptHash ^ (params.durationMs * 37));
@@ -155,23 +445,25 @@ export function renderExtendedStereo(
   const L = new Float32Array(n);
   const R = new Float32Array(n);
 
-  const fSub = clamp(params.endFreqHz, 32.7, 78);
+  const fSub = clamp(params.endFreqHz * (mods.pitchMul > 1.05 ? 1.0 + (mods.pitchMul - 1.0) * 0.35 : mods.pitchMul < 0.95 ? 1.0 - (1.0 - mods.pitchMul) * 0.4 : 1.0), 28.0, 92.0);
   const click = clamp(params.transientClickGain, 0, 1);
   const harm = clamp(params.subHarmonicBoost, 0, 1);
-  const drive = clamp(params.driveAmount, 0, 1);
-  const bodySec = clamp(params.bodyDecayMs / 1000, 0.06, 3.2);
-  const toneHz = clamp(params.transientToneHz, 650, 6500);
-  const lpHz = clamp(params.lowpassCutoffHz, 280, 14000);
+  const drive = clamp(params.driveAmount + mods.drive * 0.45 - mods.clean * 0.35, 0, 1);
+  const lenScale = mods.lengthBias < 0 ? 1 + mods.lengthBias * 0.48 : 1 + mods.lengthBias * 0.38;
+  const bodySec = clamp((params.bodyDecayMs / 1000) * lenScale, 0.055, 3.2);
+  const toneHz = clamp(params.transientToneHz * (1 + mods.brightness * 0.42), 550, 7800);
+  const lpHz = clamp(params.lowpassCutoffHz * Math.pow(2, mods.brightness * 1.15), 260, 14500);
   const punchNorm = clamp(params.punchBoostDb / 9, 0, 1);
   const twoPi = Math.PI * 2;
   const pickArch = (count: number) => ((variationSeed >>> 0) + (promptHash >>> 4)) % count;
 
-  // Helper to place a musical fundamental in an appropriate octave
-  const noteHz = (oct: number) => fSub * Math.pow(2, oct) * (1 + 0.0025 * vA);
+  // Helper to place a musical fundamental in an appropriate octave (respecting prompt pitch words)
+  const noteHz = (oct: number) => params.endFreqHz * mods.pitchMul * Math.pow(2, oct) * (1 + 0.0025 * vA);
 
   let handled = true;
   let roomWet = 0;
   let roomSize = 1.0;
+  let handledStutterInternally = false;
 
   if (type === "clap") {
     // 5 archetypes: 0=808 tight, 1=stadium crowd, 2=909 club, 3=organic studio hands, 4=industrial metal gated
@@ -763,61 +1055,317 @@ export function renderExtendedStereo(
     roomWet = isVib ? 0.3 : 0.16;
     roomSize = isVib ? 1.4 : 0.85;
   } else if (type === "vocal_chop") {
-    // 6 archetypes: 0=angelic AAH choir, 1=trap OOH pitch bend, 2=cathedral dark UUH, 3=stutter glitch EEH, 4=warm soul OH, 5=vocoder robot
-    let arch = pickArch(6);
-    if (has(["aah", "angel", "choeur", "choir", "lumineu", "celeste"])) arch = 0;
-    else if (has(["trap", "ooh", "bend", "glide", "moderne", "pitch"])) arch = 1;
-    else if (has(["cathedrale", "uuh", "sombre", "dark", "grave", "cinema"])) arch = 2;
-    else if (has(["stutter", "glitch", "chop", "eeh", "edm", "rapide"])) arch = 3;
-    else if (has(["soul", "warm", "chaud", "lofi", "lo-fi", "oh"])) arch = 4;
-    else if (has(["robot", "vocoder", "cyber", "metal", "android"])) arch = 5;
+    // 7 archetypes (6 human + vocoder only when explicitly requested):
+    // 0=angelic mixed choir, 1=trap/rnb solo glide, 2=dark cathedral choir,
+    // 3=sliced phrase vocal chop, 4=warm soul/gospel, 5=whisper/intimate breath, 6=vocoder robot
+    let arch = pickArch(6); // default random avoids robot unless prompted
+    if (has(["robot", "vocoder", "cyber", "android", "talkbox"])) arch = 6;
+    else if (has(["whisper", "chuchot", "souffle", "breath", "asmr", "intime"])) arch = 5;
+    else if (has(["chop", "stutter", "glitch", "edm", "house", "slice", "cut", "pop"])) arch = 3;
+    else if (has(["trap", "rnb", "drill", "bend", "glide", "slide", "falsetto"])) arch = 1;
+    else if (has(["cathedrale", "uuh", "sombre", "dark", "grave", "cinema", "gothic", "epic"])) arch = 2;
+    else if (has(["soul", "gospel", "warm", "chaud", "lofi", "lo-fi", "doux"])) arch = 4;
+    else if (has(["aah", "angel", "choeur", "choir", "lumineu", "celeste", "lush", "ethere"])) arch = 0;
 
-    const vowels: [number, number, number][] = [
-      [780, 1260, 2600], // AAH
-      [390, 820, 2400],  // OOH
-      [320, 740, 2250],  // UUH
-      [420, 2150, 2850], // EEH
-      [540, 960, 2450],  // OH
-      [610, 1650, 2550], // Robot
+    // Register & formant tract length scaling (real human vocal tract acoustics!)
+    let formantScale = 1.0;
+    let baseOct = arch === 2 ? 2.0 : arch === 1 || arch === 3 ? 3.15 : 2.75;
+    if (has(["enfant", "child", "chipmunk"])) {
+      formantScale = 1.28;
+      baseOct = 3.65;
+    } else if (has(["femme", "soprano", "female", "girl", "diva", "angel", "celeste"])) {
+      formantScale = 1.15;
+      baseOct = Math.max(baseOct, 3.1);
+    } else if (has(["homme", "baryton", "male", "bass", "grave", "dark", "sombre", "cathedrale"])) {
+      formantScale = 0.85;
+      baseOct = Math.min(baseOct, 2.25);
+    }
+    const f0 = clamp(noteHz(baseOct), 110, 680);
+
+    // Human vowel table: [F0_chest/nasal, F1, F2, F3, F4_singerAir, Qscale]
+    const VOWELS: Record<string, [number, number, number, number, number, number]> = {
+      aah: [275, 760, 1220, 2580, 3350, 1.0],
+      eh:  [265, 530, 1840, 2540, 3320, 1.05],
+      ee:  [255, 310, 2260, 3020, 3550, 1.1],
+      oh:  [275, 490,  890, 2480, 3260, 1.0],
+      ooh: [260, 350,  710, 2380, 3150, 0.95],
+      uuh: [260, 410, 1080, 2420, 3220, 0.95],
+    };
+
+    const pickVowel = (vKey: string) => VOWELS[vKey] || VOWELS.aah;
+    const hasTok = (toks: string[]) => toks.some((tk) => new RegExp(`(^|[^a-z])${tk}([^a-z]|$)`).test(q));
+    let vStartKey = "aah", vEndKey = "oh";
+    if (hasTok(["aah", "ah", "aaa"])) { vStartKey = "aah"; vEndKey = "oh"; }
+    else if (hasTok(["eeh", "eh", "eee"])) { vStartKey = "eh"; vEndKey = "aah"; }
+    else if (hasTok(["iih", "ii", "iii", "ee"])) { vStartKey = "ee"; vEndKey = "eh"; }
+    else if (hasTok(["ooh", "ou", "ooo"])) { vStartKey = "ooh"; vEndKey = "aah"; }
+    else if (hasTok(["uuh", "uu", "uuu"])) { vStartKey = "uuh"; vEndKey = "ooh"; }
+    else if (hasTok(["oh", "oo"])) { vStartKey = "oh"; vEndKey = "uuh"; }
+    else if (arch === 0) { vStartKey = "ooh"; vEndKey = "aah"; }
+    else if (arch === 1) { vStartKey = "ooh"; vEndKey = "aah"; }
+    else if (arch === 2) { vStartKey = "uuh"; vEndKey = "ooh"; }
+    else if (arch === 3) { vStartKey = "eh";  vEndKey = "oh"; }
+    else if (arch === 4) { vStartKey = "oh";  vEndKey = "aah"; }
+    else if (arch === 5) { vStartKey = "aah"; vEndKey = "eh"; }
+
+    // Rosenberg glottal pulse wave (smooth rounded opening + gentle closing edge — zero harsh saw buzz!)
+    const glottalPulse = (u: number, openR: number, closeR: number): number => {
+      if (u < openR) {
+        return 0.5 * (1 - Math.cos((Math.PI * u) / Math.max(0.05, openR)));
+      }
+      if (u < openR + closeR) {
+        return Math.cos((Math.PI * 0.5 * (u - openR)) / Math.max(0.05, closeR));
+      }
+      return 0;
+    };
+
+    interface ChoirVoice {
+      ratio: number;
+      pan: number;
+      delaySec: number;
+      vibRate: number;
+      vibDelay: number;
+      vibDepth: number;
+      phase: number;
+      driftPh: number;
+      openR: number;
+      closeR: number;
+      breathAmt: number;
+      fScale: number;
+      prevPulse: number;
+    }
+
+    const voices: ChoirVoice[] = [];
+    if (arch === 0) {
+      // 6-voice staggered mixed angelic choir
+      const spec = [
+        [1.0, -0.78, 0.0, 4.7, 0.14],
+        [1.004, 0.72, 0.022, 5.3, 0.16],
+        [1.189, -0.42, 0.036, 5.0, 0.12],
+        [1.498, 0.44, 0.052, 5.6, 0.18],
+        [0.5, -0.18, 0.015, 4.4, 0.17],
+        [2.0, 0.16, 0.044, 5.8, 0.15],
+      ];
+      for (const [r, pan, dSec, vr, vd] of spec) {
+        voices.push({
+          ratio: r, pan, delaySec: dSec + rng.uni() * 0.016,
+          vibRate: vr + rng.bi() * 0.25, vibDelay: vd, vibDepth: 0.0085 + harm * 0.005,
+          phase: rng.uni(), driftPh: rng.uni() * twoPi,
+          openR: 0.46 + rng.uni() * 0.07, closeR: 0.18 + rng.uni() * 0.05,
+          breathAmt: 0.14 + click * 0.12, fScale: formantScale * (0.96 + rng.uni() * 0.08),
+          prevPulse: 0,
+        });
+      }
+    } else if (arch === 2) {
+      // 5-voice dark cathedral minor choir
+      const spec = [
+        [0.5, -0.68, 0.0, 4.3, 0.16],
+        [1.0, 0.65, 0.026, 4.8, 0.18],
+        [1.189, -0.34, 0.048, 5.1, 0.15],
+        [1.498, 0.32, 0.038, 4.5, 0.17],
+        [0.996, 0.0, 0.012, 4.9, 0.14],
+      ];
+      for (const [r, pan, dSec, vr, vd] of spec) {
+        voices.push({
+          ratio: r, pan, delaySec: dSec + rng.uni() * 0.018,
+          vibRate: vr, vibDelay: vd, vibDepth: 0.007,
+          phase: rng.uni(), driftPh: rng.uni() * twoPi,
+          openR: 0.52 + rng.uni() * 0.05, closeR: 0.2 + rng.uni() * 0.04,
+          breathAmt: 0.16 + click * 0.1, fScale: formantScale * (0.95 + rng.uni() * 0.07),
+          prevPulse: 0,
+        });
+      }
+    } else if (arch === 4) {
+      // Soulful lead + soft warm 3rd harmony
+      const spec = [
+        [1.0, -0.14, 0.0, 5.2, 0.12],
+        [1.003, 0.24, 0.014, 5.5, 0.15],
+        [1.189, 0.52, 0.028, 4.9, 0.16],
+      ];
+      for (const [r, pan, dSec, vr, vd] of spec) {
+        voices.push({
+          ratio: r, pan, delaySec: dSec,
+          vibRate: vr, vibDelay: vd, vibDepth: 0.011,
+          phase: rng.uni(), driftPh: rng.uni() * twoPi,
+          openR: 0.44 + rng.uni() * 0.05, closeR: 0.16 + rng.uni() * 0.04,
+          breathAmt: 0.18 + click * 0.12, fScale: formantScale * (0.98 + rng.uni() * 0.04),
+          prevPulse: 0,
+        });
+      }
+    } else {
+      // Expressive double-tracked human solo (trap glide, sliced chop, whisper, or vocoder)
+      const count = arch === 5 ? 2 : 3;
+      const pans = count === 2 ? [-0.42, 0.42] : [0.0, -0.35, 0.35];
+      const dets = count === 2 ? [1.0, 1.002] : [1.0, 0.9965, 1.0035];
+      for (let k = 0; k < count; k++) {
+        voices.push({
+          ratio: dets[k], pan: pans[k], delaySec: k * 0.008,
+          vibRate: 5.0 + k * 0.35, vibDelay: 0.12, vibDepth: arch === 1 ? 0.01 : 0.0075,
+          phase: k * 0.27, driftPh: rng.uni() * twoPi,
+          openR: arch === 5 ? 0.58 : 0.45, closeR: arch === 5 ? 0.26 : 0.17,
+          breathAmt: arch === 5 ? 0.92 : arch === 1 ? 0.24 : 0.18,
+          fScale: formantScale * (0.99 + k * 0.012),
+          prevPulse: 0,
+        });
+      }
+    }
+
+    // Sliced phrase chop sequence (musical pitched syllables, NOT harsh synth gating!)
+    const chopSeq = [
+      { sem: 0,  v: "aah" },
+      { sem: 3,  v: "eh"  },
+      { sem: 7,  v: "ooh" },
+      { sem: 5,  v: "oh"  },
+      { sem: 12, v: "ee"  },
     ];
-    const [F1, F2, F3] = vowels[arch];
-    const f0 = noteHz(arch === 2 ? 2 : 3);
-    const chord = arch === 0 || arch === 2 ? [1.0, 1.189, 1.498] : [1.0, 1.006, 0.994];
-    const phases = chord.map(() => 0);
-    const b1L = new Biquad(sr); const b2L = new Biquad(sr); const b3L = new Biquad(sr);
-    const b1R = new Biquad(sr); const b2R = new Biquad(sr); const b3R = new Biquad(sr);
-    b1L.setBP(F1, 5.2); b2L.setBP(F2, 5.8); b3L.setBP(F3, 6.2);
-    b1R.setBP(F1 * 1.03, 5.2); b2R.setBP(F2 * 0.97, 5.8); b3R.setBP(F3 * 1.02, 6.2);
+    const numSlices = arch === 3 ? clamp(Math.round(durationSec * 4.2), 3, 5) : 1;
+    if (arch === 3) handledStutterInternally = true;
+
+    // 5 resonant vocal formants per stereo bus (chest/nasal + F1 + F2 + F3 + singer air F4)
+    const f0L = new Biquad(sr); const f0R = new Biquad(sr);
+    const f1L = new Biquad(sr); const f1R = new Biquad(sr);
+    const f2L = new Biquad(sr); const f2R = new Biquad(sr);
+    const f3L = new Biquad(sr); const f3R = new Biquad(sr);
+    const f4L = new Biquad(sr); const f4R = new Biquad(sr);
+    const breathHp = new Biquad(sr); breathHp.setHP(1100, 0.7);
+    const chestLp = new Biquad(sr); chestLp.setLP(480, 0.8);
+
+    let pink = 0;
+    const vStart = pickVowel(vStartKey);
+    const vEnd = pickVowel(vEndKey);
 
     for (let i = 0; i < n; i++) {
       const t = i / sr;
       const u = t / Math.max(0.05, durationSec);
-      const glide = arch === 1 ? 1 + 0.32 * Math.exp(-t / 0.08) - 0.14 * u : 1;
-      const vib = 1 + (t > 0.08 ? 0.008 : 0) * Math.sin(twoPi * 5.6 * t);
-      let srcL = 0, srcR = 0;
-      for (let k = 0; k < chord.length; k++) {
-        phases[k] += (f0 * chord[k] * glide * vib) / sr;
-        if (phases[k] >= 1) phases[k] -= 1;
-        const w = (2 * phases[k] - 1) * 0.72 + Math.sin(twoPi * phases[k]) * 0.28;
-        if (k % 2 === 0) srcL += w; else srcR += w;
+
+      // Slice timing & vowel morph
+      const sliceLen = durationSec / numSlices;
+      const sliceIdx = arch === 3 ? Math.min(numSlices - 1, Math.floor(t / sliceLen)) : 0;
+      const sliceU = arch === 3 ? ((t - sliceIdx * sliceLen) / Math.max(0.02, sliceLen)) : u;
+      const slicePitch = arch === 3 ? Math.pow(2, chopSeq[sliceIdx % chopSeq.length].sem / 12) : 1.0;
+
+      // Dynamic diphthong morph
+      const morphU = clamp(Math.pow(u, 0.85), 0, 1);
+      const curVA = arch === 3 ? pickVowel(chopSeq[sliceIdx % chopSeq.length].v) : vStart;
+      const curVB = arch === 3 ? pickVowel(chopSeq[(sliceIdx + 1) % chopSeq.length].v) : vEnd;
+      const morphMix = arch === 3 ? sliceU * 0.45 : morphU;
+
+      if (i % 16 === 0) {
+        const qMul = (arch === 5 ? 0.82 : 1.0) * (curVA[5] * (1 - morphMix) + curVB[5] * morphMix);
+        const Fn = clamp((curVA[0] * (1 - morphMix) + curVB[0] * morphMix) * formantScale, 150, 420);
+        const F1 = clamp((curVA[1] * (1 - morphMix) + curVB[1] * morphMix) * formantScale, 240, 1150);
+        const F2 = clamp((curVA[2] * (1 - morphMix) + curVB[2] * morphMix) * formantScale, 580, 2900);
+        const F3 = clamp((curVA[3] * (1 - morphMix) + curVB[3] * morphMix) * formantScale, 1900, 3900);
+        const F4 = clamp((curVA[4] * (1 - morphMix) + curVB[4] * morphMix) * formantScale, 2700, 4600);
+        f0L.setBP(Fn, 3.6); f0R.setBP(Fn * 1.02, 3.6);
+        f1L.setBP(F1, 6.8 * qMul); f1R.setBP(F1 * 1.025, 6.8 * qMul);
+        f2L.setBP(F2, 8.2 * qMul); f2R.setBP(F2 * 0.975, 8.2 * qMul);
+        f3L.setBP(F3, 9.8 * qMul); f3R.setBP(F3 * 1.02, 9.8 * qMul);
+        f4L.setBP(F4, 7.2); f4R.setBP(F4 * 0.985, 7.2);
       }
-      srcL = srcL * 0.75 + srcR * 0.25 + rng.bi() * 0.03 * (1 + click);
-      srcR = srcR * 0.75 + srcL * 0.25 + rng.bi() * 0.03 * (1 + click);
-      if (arch === 5) {
-        const ring = Math.sin(twoPi * 120 * t);
-        srcL *= 0.65 + 0.55 * ring;
-        srcR *= 0.65 + 0.55 * ring;
+
+      // Expressive vocal scoop / bend / soul melisma
+      let pitchEnv = slicePitch;
+      if (arch === 1) {
+        // Trap/R&B upward scoop + subtle emotional fall near end
+        pitchEnv *= (1 - 0.14 * Math.exp(-t / 0.055) - 0.07 * Math.pow(u, 2.6));
+      } else if (arch === 4) {
+        // Warm soul turn
+        pitchEnv *= (1 - 0.06 * Math.exp(-t / 0.045) + 0.025 * Math.exp(-Math.pow((u - 0.35) / 0.09, 2)));
+      } else if (arch === 3) {
+        // Quick lively vocal slide into each slice
+        pitchEnv *= (1 - 0.08 * Math.exp(-(sliceU * sliceLen) / 0.022));
+      } else {
+        pitchEnv *= (1 - 0.022 * Math.exp(-t / 0.06));
       }
-      let outL = b1L.tick(srcL) * 1.1 + b2L.tick(srcL) * 0.85 + b3L.tick(srcL) * 0.45;
-      let outR = b1R.tick(srcR) * 1.1 + b2R.tick(srcR) * 0.85 + b3R.tick(srcR) * 0.45;
-      const gate = arch === 3 ? (((t * (8 + Math.round(punchNorm * 8))) % 1) < 0.58 ? 1 : 0.08) : 1;
-      const atk = t < (arch === 0 || arch === 2 ? 0.075 : 0.015) ? t / (arch === 0 || arch === 2 ? 0.075 : 0.015) : 1;
-      const env = atk * gate * (u > 0.82 ? (1 - u) / 0.18 : 1);
-      L[i] = softClip(outL * env * 2.2, drive * 0.4);
-      R[i] = softClip(outR * env * 2.2, drive * 0.4);
+
+      // Pink-ish aspirated breath noise
+      pink = pink * 0.86 + rng.bi() * 0.14;
+      const aspRaw = breathHp.tick(rng.bi()) * 0.65 + pink * 0.45;
+      // Soft h-/s- human onset puff at note or slice start
+      const onsetDt = arch === 3 ? (sliceU * sliceLen) : t;
+      const puff = onsetDt < 0.065 ? aspRaw * Math.exp(-onsetDt / 0.022) * (0.38 + click * 0.38) : 0;
+
+      let glotL = 0, glotR = 0, airL = 0, airR = 0;
+      const vWeight = 1 / Math.sqrt(voices.length);
+      for (let k = 0; k < voices.length; k++) {
+        const v = voices[k];
+        const vt = t - v.delaySec;
+        if (vt < 0) continue;
+        const vAtk = arch === 0 || arch === 2 ? Math.min(1, vt / 0.13) : arch === 5 ? Math.min(1, vt / 0.08) : Math.min(1, vt / 0.024);
+        const vibOn = vt > v.vibDelay ? Math.min(1, (vt - v.vibDelay) / 0.18) : 0;
+        // Organic slow pitch drift (jitter) + subtle amplitude shimmer
+        const drift = 1 + 0.0028 * Math.sin(v.driftPh + twoPi * 0.85 * vt) + 0.0014 * Math.sin(v.driftPh * 1.7 + twoPi * 2.3 * vt);
+        const vib = 1 + vibOn * v.vibDepth * Math.sin(twoPi * v.vibRate * vt + k * 0.9);
+        const shimmer = 1 + 0.045 * Math.sin(twoPi * (3.7 + k * 0.7) * vt + v.driftPh);
+        v.phase += (f0 * v.ratio * pitchEnv * drift * vib) / sr;
+        if (v.phase >= 1) v.phase -= 1;
+
+        // Smooth Rosenberg glottal pulse + slight DC-removed derivative warmth
+        const rawPulse = glottalPulse(v.phase, v.openR, v.closeR) - 0.32;
+        const glot = rawPulse * 0.78 + (rawPulse - v.prevPulse) * 1.85;
+        v.prevPulse = rawPulse;
+        const voiced = arch === 5 ? glot * 0.22 : glot;
+        const breath = aspRaw * v.breathAmt * (arch === 5 ? 1.35 : 0.72);
+        const gain = vAtk * shimmer * vWeight;
+        const panL = Math.cos(((v.pan + 1) * 0.5) * Math.PI * 0.5);
+        const panR = Math.sin(((v.pan + 1) * 0.5) * Math.PI * 0.5);
+        glotL += voiced * gain * panL;
+        glotR += voiced * gain * panR;
+        airL += breath * gain * panL;
+        airR += breath * gain * panR;
+      }
+
+      if (arch === 6) {
+        // Explicit channel-vocoder mode ONLY when user asks for robot/vocoder
+        const ring = Math.sin(twoPi * 118 * t);
+        glotL *= 0.62 + 0.55 * ring;
+        glotR *= 0.62 + 0.55 * ring;
+      }
+
+      const exL = glotL + airL * 0.55 + puff * 0.48;
+      const exR = glotR + airR * 0.55 + puff * 0.48;
+      const chest = chestLp.tick((glotL + glotR) * 0.5) * (arch === 5 ? 0.12 : 0.55);
+
+      const outL =
+        f0L.tick(exL) * 0.72 +
+        f1L.tick(exL) * 1.35 +
+        f2L.tick(exL + airL * 0.35) * 1.05 +
+        f3L.tick(exL + airL * 0.45) * 0.58 +
+        f4L.tick(exL + airL * 0.65) * 0.34 +
+        chest * 0.48;
+      const outR =
+        f0R.tick(exR) * 0.72 +
+        f1R.tick(exR) * 1.35 +
+        f2R.tick(exR + airR * 0.35) * 1.05 +
+        f3R.tick(exR + airR * 0.45) * 0.58 +
+        f4R.tick(exR + airR * 0.65) * 0.34 +
+        chest * 0.48;
+
+      // Smooth cosine syllable micro-fades for sliced chops (no harsh clicking gate!)
+      let env = 1.0;
+      if (arch === 3) {
+        const sDur = sliceLen;
+        const sT = sliceU * sDur;
+        const sFadeIn = Math.min(0.012, sDur * 0.16);
+        const sFadeOut = Math.min(0.024, sDur * 0.24);
+        const sEnv = sT < sFadeIn ? 0.5 - 0.5 * Math.cos((Math.PI * sT) / sFadeIn)
+          : sT > sDur - sFadeOut ? 0.5 + 0.5 * Math.cos((Math.PI * (sT - (sDur - sFadeOut))) / sFadeOut)
+          : 1;
+        env = sEnv * (u > 0.9 ? (1 - u) / 0.1 : 1);
+      } else {
+        const atkT = arch === 0 || arch === 2 ? 0.11 : arch === 5 ? 0.08 : 0.032;
+        const atk = t < atkT ? 0.5 - 0.5 * Math.cos((Math.PI * t) / atkT) : 1;
+        const rel = u > 0.74 ? Math.pow((1 - u) / 0.26, 0.85) : 1;
+        env = atk * rel;
+      }
+
+      L[i] = softClip(outL * env * 1.65, drive * 0.28);
+      R[i] = softClip(outR * env * 1.65, drive * 0.28);
     }
-    roomWet = arch === 0 || arch === 2 ? 0.46 : 0.26;
-    roomSize = arch === 2 ? 1.9 : 1.25;
+
+    roomWet = arch === 0 || arch === 2 ? 0.48 : arch === 5 ? 0.22 : arch === 3 ? 0.24 : 0.34;
+    roomSize = arch === 2 ? 1.95 : arch === 0 ? 1.55 : 1.15;
   } else if (type === "downlifter") {
     // 5 archetypes: 0=air whoosh fall, 1=sub glide drop, 2=sci-fi laser FM, 3=cymbal shimmer fall, 4=industrial brake
     let arch = pickArch(5);
@@ -1309,29 +1857,61 @@ export function renderExtendedStereo(
 
   if (!handled) return null;
 
-  if (roomWet > 0.01) applySimpleRoom(L, R, sr, roomWet, roomSize, rng);
+  // Apply explicit envelope tightness when prompt specifies "court/staccato/sec"
+  if (mods.lengthBias < -0.25 && !mods.reverse) {
+    const tightness = clamp(0.24 + (1 + mods.lengthBias) * 0.52, 0.22, 0.8);
+    for (let i = 0; i < n; i++) {
+      const u = i / Math.max(1, n - 1);
+      if (u > tightness) {
+        const g = Math.exp(-(u - tightness) / Math.max(0.08, 0.18 * (1 + mods.lengthBias * 0.4)));
+        L[i] *= g;
+        R[i] *= g;
+      }
+    }
+  }
 
-  // Master DC + LPF + normalize + click-free fade-out
+  // Full stereo prompt-driven post-FX chain (lo-fi, bitcrush, drive, stutter, room, ping-pong echo, M/S width, reverse)
+  applyStereoPostFx(L, R, sr, mods, roomWet, roomSize, rng, handledStutterInternally);
+
+  // Master DC + brightness-modulated LPF + warmth low-mid tilt + normalize + click-free fades
   const masterLpL = new Biquad(sr); const masterLpR = new Biquad(sr);
   const dcL = new Biquad(sr); const dcR = new Biquad(sr);
-  masterLpL.setLP(clamp(lpHz, 350, sr * 0.43), 0.707);
-  masterLpR.setLP(clamp(lpHz, 350, sr * 0.43), 0.707);
+  const warmL = new Biquad(sr); const warmR = new Biquad(sr);
+  const brightCut = mods.brightness < -0.1
+    ? clamp(580 + (1 + mods.brightness) * 4800, 420, lpHz)
+    : mods.brightness > 0.1
+    ? clamp(Math.max(lpHz, 8200 + mods.brightness * 6200), 1200, sr * 0.44)
+    : clamp(lpHz, 350, sr * 0.43);
+  const loFiCut = mods.loFi > 0.08 ? Math.min(brightCut, 4400 - mods.loFi * 1800) : brightCut;
+  masterLpL.setLP(clamp(loFiCut, 350, sr * 0.44), mods.brightness < -0.35 ? 0.9 : 0.707);
+  masterLpR.setLP(clamp(loFiCut, 350, sr * 0.44), mods.brightness < -0.35 ? 0.9 : 0.707);
   dcL.setHP(24, 0.707); dcR.setHP(24, 0.707);
+  warmL.setLP(340, 0.85); warmR.setLP(340, 0.85);
+  const airL = new Biquad(sr); const airR = new Biquad(sr);
+  airL.setHP(3200, 0.75); airR.setHP(3200, 0.75);
+  const warmAmt = mods.warmth * 0.42 + (mods.brightness < -0.1 ? -mods.brightness * 0.25 : 0);
+  const airAmt = mods.brightness > 0.1 ? mods.brightness * 0.52 : 0;
 
   let maxAbs = 0;
   for (let i = 0; i < n; i++) {
-    L[i] = masterLpL.tick(dcL.tick(L[i]));
-    R[i] = masterLpR.tick(dcR.tick(R[i]));
+    let sL = dcL.tick(L[i]);
+    let sR = dcR.tick(R[i]);
+    if (warmAmt > 0.02) { sL += warmL.tick(sL) * warmAmt; sR += warmR.tick(sR) * warmAmt; }
+    if (airAmt > 0.02) { sL += airL.tick(sL) * airAmt; sR += airR.tick(sR) * airAmt; }
+    L[i] = masterLpL.tick(sL);
+    R[i] = masterLpR.tick(sR);
     const a = Math.max(Math.abs(L[i]), Math.abs(R[i]));
     if (a > maxAbs) maxAbs = a;
   }
   const norm = maxAbs > 1e-5 ? 0.955 / maxAbs : 1;
-  const fadeN = Math.min(n, Math.floor(0.01 * sr));
+  const fadeOutN = Math.min(n, Math.floor(0.01 * sr));
+  const fadeInN = Math.min(n, Math.floor(0.002 * sr));
   for (let i = 0; i < n; i++) {
     const rem = n - 1 - i;
-    const f = rem < fadeN ? rem / fadeN : 1;
-    L[i] *= norm * f;
-    R[i] *= norm * f;
+    const fOut = rem < fadeOutN ? rem / fadeOutN : 1;
+    const fIn = i < fadeInN ? i / fadeInN : 1;
+    L[i] *= norm * fOut * fIn;
+    R[i] *= norm * fOut * fIn;
   }
 
   return { left: L, right: R, durationSec };

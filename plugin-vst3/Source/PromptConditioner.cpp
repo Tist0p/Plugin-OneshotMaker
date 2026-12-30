@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <initializer_list>
 #include <regex>
 
 namespace
@@ -1319,314 +1320,324 @@ std::array<float, 128> PromptConditioner::encodeConditioningVector(
 juce::String PromptConditioner::generateRandomPrompt(int soundType, uint64_t seed)
 {
     uint64_t state = seed ^ (static_cast<uint64_t>(soundType + 1) * 0x9E3779B97F4A7C15ull) ^ 0xA5A55A5Au;
-    auto pick = [&state](const std::vector<const char*>& options) -> juce::String {
+    auto nextRand = [&state]() -> uint64_t {
         state = state * 6364136223846793005ull + 1442695040888963407ull;
-        const size_t idx = static_cast<size_t>((state >> 32) % options.size());
-        return juce::String(options[idx]);
+        return state >> 32;
+    };
+    auto pick = [&nextRand](const std::vector<const char*>& options) -> juce::String {
+        return juce::String(options[static_cast<size_t>(nextRand() % options.size())]);
+    };
+    auto pickArr = [&nextRand](std::initializer_list<const char*> options) -> juce::String {
+        const size_t n = options.size();
+        const size_t idx = static_cast<size_t>(nextRand() % n);
+        return juce::String(*(options.begin() + idx));
     };
 
     const std::vector<const char*> sharedTextures = {
-        "saturation analogique chaleureuse",
-        "chaleur vintage tape",
-        "grain lo-fi vinyl 12-bit",
-        "compression studio punchy",
-        "caractere 909 precis",
-        "timbre raw industriel",
-        "son organique naturel",
-        "couleur sombre filtree",
-        "presence mix ready moderne"
+        "saturation analogique chaleureuse", "chaleur vintage tape", "grain lo-fi vinyl 12-bit",
+        "compression studio punchy", "caractere 909 precis", "timbre raw industriel",
+        "son organique naturel", "couleur sombre filtree", "presence mix ready moderne",
+        "texture brillante cristalline", "patine cassette poussiereuse", "overdrive lampe chaud",
+        "dynamique brute directe", "relief stereo panoramique", "caractere sec minimaliste",
+        "harmoniques douces veloutees", "grain retro 8-bit subtil", "finesse acoustique de chambre",
+        "poids cinema profond", "energie club percutante"
     };
 
     if (soundType == 1) // Snare
     {
-        const std::vector<const char*> bases = { "Snare", "Caisse claire", "Snare studio", "Rim snare" };
-        const std::vector<const char*> bodies = { "sec et snappy", "court et nerveux", "compresse et tight", "acoustique nature", "bois et creux", "gated punchy" };
-        const std::vector<const char*> attacks = { "click de baguette tres present", "attaque claquante nette", "frappe pointue et boisee", "snap transitoire marque", "attaque douce vintage" };
-        const std::vector<const char*> tails = { "timbre chaud maitrise", "caisse equilibree", "sans aigu agressif", "queue courte et propre", "frappe club" };
-        return pick(bases) + " " + pick(bodies) + ", " + pick(attacks) + ", " + pick(sharedTextures) + " et " + pick(tails) + ".";
+        return pickArr({ "Snare", "Caisse claire", "Snare studio", "Rim snare", "Snare 808", "Snare 909", "Snare trap", "Snare acoustique", "Snare boom bap" })
+             + " " + pickArr({ "sec et snappy", "court et nerveux", "compresse et tight", "acoustique nature", "bois et creux", "gated punchy", "epais et lourd", "claquant et brillant", "sombre et profond", "tendu et precis", "lo-fi feutre", "industriel sature" })
+             + ", " + pickArr({ "click de baguette tres present", "attaque claquante nette", "frappe pointue et boisee", "snap transitoire marque", "attaque douce vintage", "rimshot tranchant", "impact de peau ferme", "transitoire explosive", "attaque seche immediate", "grain de timbre vif" })
+             + ", " + pick(sharedTextures)
+             + " et " + pickArr({ "timbre chaud maitrise", "caisse equilibree", "sans aigu agressif", "queue courte et propre", "frappe club", "reverb hall courte", "extinction immediate", "reverb gated 80s", "sustain de timbre subtil", "finition studio pro" }) + ".";
     }
     if (soundType == 2) // Hi-Hat
     {
-        const std::vector<const char*> bases = { "Hi-Hat ferme", "Hi-Hat", "Closed hat", "Hat studio" };
-        const std::vector<const char*> bodies = { "ultra sec et court", "tight et precis", "snappy nerveux", "acoustique ferme", "micro minimal" };
-        const std::vector<const char*> attacks = { "click net de baguette", "attaque tranchante", "transitoire fine et propre", "frappe organique rapide" };
-        const std::vector<const char*> tails = { "extinction immediate", "aigus propres", "grain lo-fi controle", "bronze subtil" };
-        return pick(bases) + " " + pick(bodies) + ", " + pick(attacks) + ", " + pick(sharedTextures) + " et " + pick(tails) + ".";
+        return pickArr({ "Hi-Hat ferme", "Hi-Hat", "Closed hat", "Hat studio", "Hat 808", "Hat 909", "Hat trap", "Hat jazz", "Hat minimal" })
+             + " " + pickArr({ "ultra sec et court", "tight et precis", "snappy nerveux", "acoustique ferme", "micro minimal", "brillant metallique", "sombre filtre", "croustillant lo-fi", "tranchant et fin", "veloute discret", "sableux vintage" })
+             + ", " + pickArr({ "click net de baguette", "attaque tranchante", "transitoire fine et propre", "frappe organique rapide", "olive boisee nette", "coup de pied serre", "impulsion seche", "attaque brillante cristalline", "grain fin de bronze" })
+             + ", " + pick(sharedTextures)
+             + " et " + pickArr({ "extinction immediate", "aigus propres", "grain lo-fi controle", "bronze subtil", "sans queue parasite", "room infime", "coupure razor tight", "eclat discret" }) + ".";
     }
     if (soundType == 6) // OpenHat
     {
-        const std::vector<const char*> bases = { "OpenHat", "Hi-Hat ouvert", "Cymbale OpenHat", "OpenHat acoustique" };
-        const std::vector<const char*> bodies = { "organique et aere", "brillant et naturel", "fluide et vivant", "vintage chaleureux", "equilibre et large" };
-        const std::vector<const char*> attacks = { "attaque de baguette naturelle", "transitoire souple en bronze", "frappe ouverte expressive", "impact net et doux" };
-        const std::vector<const char*> tails = { "shimmer bronze naturel", "tenue aeree", "queue progressive sans durete", "souffle acoustique" };
-        return pick(bases) + " " + pick(bodies) + ", " + pick(attacks) + ", " + pick(sharedTextures) + " et " + pick(tails) + ".";
+        return pickArr({ "OpenHat", "Hi-Hat ouvert", "Cymbale OpenHat", "OpenHat acoustique", "OpenHat 909", "OpenHat house", "OpenHat disco", "OpenHat trap", "OpenHat vintage" })
+             + " " + pickArr({ "organique et aere", "brillant et naturel", "fluide et vivant", "vintage chaleureux", "equilibre et large", "sombre bronze", "croustillant et long", "sec et rythme", "soyeux ouvert", "sature club" })
+             + ", " + pickArr({ "attaque de baguette naturelle", "transitoire souple en bronze", "frappe ouverte expressive", "impact net et doux", "click brillant precis", "ouverture franche", "coup de baguette vif", "attaque veloutee" })
+             + ", " + pick(sharedTextures)
+             + " et " + pickArr({ "shimmer bronze naturel", "tenue aeree", "queue progressive sans durete", "souffle acoustique", "sizzle delicat", "extinction propre", "halo stereo fin", "cymbale ample" }) + ".";
     }
     if (soundType == 7) // Tom
     {
-        const std::vector<const char*> bases = { "Tom acoustique", "Rack tom", "Floor tom", "Tom de batterie" };
-        const std::vector<const char*> bodies = { "bois et creux", "naturel et percutant", "rond et organique", "sec et frappe", "profond et tendu" };
-        const std::vector<const char*> attacks = { "frappe de mailloche boisee", "attaque nette de peau", "click modere et chaud", "transitoire acoustique punchy" };
-        const std::vector<const char*> tails = { "resonance naturelle du fut", "peau detendue chaude", "chute propre sans sub artificiel", "timbre live" };
-        return pick(bases) + " " + pick(bodies) + ", " + pick(attacks) + ", " + pick(sharedTextures) + " et " + pick(tails) + ".";
+        return pickArr({ "Tom acoustique", "Rack tom", "Floor tom", "Tom de batterie", "Tom 808", "Tom 909", "Tom tribal", "Tom cinema", "Tom disco" })
+             + " " + pickArr({ "bois et creux", "naturel et percutant", "rond et organique", "sec et frappe", "profond et tendu", "lourd resonant", "court staccato", "chaleureux erable", "sombre caverneux", "electronique punchy" })
+             + ", " + pickArr({ "frappe de mailloche boisee", "attaque nette de peau", "click modere et chaud", "transitoire acoustique punchy", "beater ferme precis", "impact de baguette vif", "attaque douce feutree", "frappe franche" })
+             + ", " + pick(sharedTextures)
+             + " et " + pickArr({ "resonance naturelle du fut", "peau detendue chaude", "chute propre sans sub artificiel", "timbre live", "pitch drop subtil", "queue courte seche", "room studio naturelle", "corps plein" }) + ".";
     }
     if (soundType == 5) // Bass (V.2)
     {
-        const std::vector<const char*> bases = { "Bass", "Sub bass", "Basse reese", "Bass acid 303", "Bass pluck", "Bass FM" };
-        const std::vector<const char*> bodies = { "profonde et ronde", "grasse detuned", "nerveuse et punchy", "sombre et dense", "808 tenue longue", "growl agressif" };
-        const std::vector<const char*> filters = { "filtre resonant mordant", "lowpass chaud analogique", "ouverture dynamique", "mediums creuses propres", "harmoniques riches" };
-        const std::vector<const char*> tails = { "sub verrouille stable", "glide leger a l'attaque", "extinction nette staccato", "sustain club puissant" };
-        return pick(bases) + " " + pick(bodies) + ", " + pick(filters) + ", " + pick(sharedTextures) + " et " + pick(tails) + ".";
+        return pickArr({ "Bass", "Sub bass", "Basse reese", "Bass acid 303", "Bass pluck", "Bass FM", "Bass analogique", "Bass house", "Bass funk", "Bass wobble", "Bass moog", "Bass neuro" })
+             + " " + pickArr({ "profonde et ronde", "grasse detuned", "nerveuse et punchy", "sombre et dense", "808 tenue longue", "growl agressif", "chaude veloutee", "claquante slappee", "massive saturee", "hypnotique propre", "metallique mordante", "seche minimaliste" })
+             + ", " + pickArr({ "filtre resonant mordant", "lowpass chaud analogique", "ouverture dynamique", "mediums creuses propres", "harmoniques riches", "enveloppe de filtre rapide", "notch mouvant", "saturation lampe douce", "cutoff sombre ferme", "morsure FM aigue" })
+             + ", " + pick(sharedTextures)
+             + " et " + pickArr({ "sub verrouille stable", "glide leger a l'attaque", "extinction nette staccato", "sustain club puissant", "queue ronde naturelle", "poids infra massif", "tenue propre mono", "rebond rythmique" }) + ".";
     }
     if (soundType == 8) // Bell
     {
-        const std::vector<const char*> bases = { "Bell cristalline", "Cloche tubulaire", "Bell en bronze", "Carillon synthetique", "Glockenspiel" };
-        const std::vector<const char*> colors = { "brillante et celeste", "sombre cathedrale", "metallique pure", "vintage lo-fi", "chaleureuse en laiton" };
-        const std::vector<const char*> attacks = { "attaque de battant precise", "impact clair et net", "frappe feutree douce", "transitoire etincelante" };
-        const std::vector<const char*> tails = { "resonance longue irisee", "partiels scintillants", "chute courte staccato", "halo harmonique ouvert" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(attacks) + ", " + pick(tails) + ".";
+        return pickArr({ "Bell cristalline", "Cloche tubulaire", "Bell en bronze", "Carillon synthetique", "Glockenspiel", "Celesta brillante", "Cloche FM DX7", "Bell de temple", "Bell glass moderne", "Bell sombre gothique" })
+             + " " + pickArr({ "brillante et celeste", "sombre cathedrale", "metallique pure", "vintage lo-fi", "chaleureuse en laiton", "glacee cristalline", "doree harmonique", "mystique etheree", "aigue etincelante", "grave majestueuse" })
+             + ", " + pickArr({ "attaque de battant precise", "impact clair et net", "frappe feutree douce", "transitoire etincelante", "maillet dur brillant", "touche legere perlee", "marteau rond doux", "declic metallique" })
+             + ", " + pickArr({ "resonance longue irisee", "partiels scintillants", "chute courte staccato", "halo harmonique ouvert", "reverb cathedrale ample", "extinction seche", "echo magique doux", "vibration pure" }) + ".";
     }
     if (soundType == 9) // Flute traversiere
     {
-        const std::vector<const char*> bases = { "Flute traversiere", "Flute de concert", "Flute en bois", "Flute traversiere solo" };
-        const std::vector<const char*> colors = { "aerienne et douce", "chaude et boisee", "brillante et agile", "intime lo-fi", "lyrique expressive" };
-        const std::vector<const char*> breath = { "souffle d'embouchure naturel", "chiff discret a l'attaque", "air veloute", "attaque douce legato" };
-        const std::vector<const char*> vibrato = { "vibrato expressif leger", "tenue stable et pure", "fin de note souple", "couleur de chambre" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(breath) + " et " + pick(vibrato) + ".";
+        return pickArr({ "Flute traversiere", "Flute de concert", "Flute en bois", "Flute traversiere solo", "Flute baroque", "Flute jazz", "Flute bamboo", "Flute alto grave", "Flute celeste" })
+             + " " + pickArr({ "aerienne et douce", "chaude et boisee", "brillante et agile", "intime lo-fi", "lyrique expressive", "sombre nocturne", "melancolique pure", "etheree planante", "lumineuse vive", "feutree vintage" })
+             + ", " + pickArr({ "souffle d'embouchure naturel", "chiff discret a l'attaque", "air veloute", "attaque douce legato", "staccato leger rapide", "souffle profond ample", "frappe de langue nette", "brise organique" })
+             + " et " + pickArr({ "vibrato expressif leger", "tenue stable et pure", "fin de note souple", "couleur de chambre", "reverb hall douce", "echo subtil lointain", "finale respirante", "timbre boise chaud" }) + ".";
     }
     if (soundType == 10) // Harpe
     {
-        const std::vector<const char*> bases = { "Harpe celtique", "Harpe de concert", "Harpe acoustique", "Harpe pincee" };
-        const std::vector<const char*> colors = { "cristalline et lumineuse", "douce et feutree", "boisee et chaleureuse", "etheree celeste", "intime vintage" };
-        const std::vector<const char*> pluck = { "pincement de doigt delicat", "attaque nette en nylon", "transitoire perlee", "jeu arpege doux" };
-        const std::vector<const char*> tails = { "resonance de table longue", "extinction propre et ronde", "harmoniques aeriennes", "sustain soyeux" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(pluck) + " et " + pick(tails) + ".";
+        return pickArr({ "Harpe celtique", "Harpe de concert", "Harpe acoustique", "Harpe pincee", "Harpe electrique", "Harpe baroque", "Harpe feerique", "Harpe lo-fi", "Harpe orchestre" })
+             + " " + pickArr({ "cristalline et lumineuse", "douce et feutree", "boisee et chaleureuse", "etheree celeste", "intime vintage", "brillante irisee", "sombre mystique", "argentee pure", "romantique ronde", "poussiereuse tape" })
+             + ", " + pickArr({ "pincement de doigt delicat", "attaque nette en nylon", "transitoire perlee", "jeu arpege doux", "onglet precis brillant", "corde pincee ample", "glissando subtil", "note detachee pure" })
+             + " et " + pickArr({ "resonance de table longue", "extinction propre et ronde", "harmoniques aeriennes", "sustain soyeux", "reverb spatiale douce", "queue courte intime", "halo dore", "chaleur naturelle" }) + ".";
     }
     if (soundType == 11) // Violon
     {
-        const std::vector<const char*> bases = { "Violon solo", "Violon classique", "Violon acoustique", "Violon expressif" };
-        const std::vector<const char*> colors = { "chaud et boise", "sombre melancolique", "brillant dramatique", "intime vintage", "lyrique et profond" };
-        const std::vector<const char*> bowing = { "coup d'archet doux", "attaque franche de colophane", "pizzicato sec et precis", "legato chantant" };
-        const std::vector<const char*> tails = { "vibrato expressif naturel", "resonance de caisse equilibree", "tenue tendue cinema", "couleur de studio" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(bowing) + " et " + pick(tails) + ".";
+        return pickArr({ "Violon solo", "Violon classique", "Violon acoustique", "Violon expressif", "Violon alto grave", "Violon folk fiddle", "Violon cinema", "Violon dramatique", "Violon intime" })
+             + " " + pickArr({ "chaud et boise", "sombre melancolique", "brillant dramatique", "intime vintage", "lyrique et profond", "nerveux tendu", "doux romantique", "raw colophane", "ethere celeste", "austere nocturne" })
+             + ", " + pickArr({ "coup d'archet doux", "attaque franche de colophane", "pizzicato sec et precis", "legato chantant", "spiccato sautillant", "tremolo tendu rapide", "gonflement lent expressif", "archet proche intime" })
+             + " et " + pickArr({ "vibrato expressif naturel", "resonance de caisse equilibree", "tenue tendue cinema", "couleur de studio", "reverb salle de concert", "extinction seche", "queue melancolique", "chaleur boisee" }) + ".";
     }
     if (soundType == 12) // Piano
     {
-        const std::vector<const char*> bases = { "Piano a queue", "Piano droit feutre", "Piano studio", "Piano acoustique" };
-        const std::vector<const char*> colors = { "chaud et intime", "brillant concert", "doux neo-classique", "vintage lo-fi tape", "sombre cinematique" };
-        const std::vector<const char*> hammer = { "attaque de marteau franche", "feutre doux etouffe", "transitoire precise et claire", "frappe dynamique" };
-        const std::vector<const char*> tails = { "resonance de table d'harmonie", "etouffoir court staccato", "sustain rond naturel", "cordes equilibrees" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(hammer) + " et " + pick(tails) + ".";
+        return pickArr({ "Piano a queue", "Piano droit feutre", "Piano studio", "Piano acoustique", "Piano electrique", "Piano prepare", "Piano honky-tonk", "Piano neo-classique", "Piano concert hall" })
+             + " " + pickArr({ "chaud et intime", "brillant concert", "doux neo-classique", "vintage lo-fi tape", "sombre cinematique", "cristallin lumineux", "poussiereux nostalgique", "veloute profond", "sec moderne pop", "dramatique grave" })
+             + ", " + pickArr({ "attaque de marteau franche", "feutre doux etouffe", "transitoire precise et claire", "frappe dynamique", "jeu delicat pianissimo", "impact fortissimo tendu", "touche legere perlee", "bruit de mecanique subtil" })
+             + " et " + pickArr({ "resonance de table d'harmonie", "etouffoir court staccato", "sustain rond naturel", "cordes equilibrees", "pedale longue ample", "reverb salle chaude", "chute seche studio", "halo feutre" }) + ".";
     }
     if (soundType == 13) // Guitare
     {
-        const std::vector<const char*> bases = { "Guitare acoustique", "Guitare folk", "Guitare classique nylon", "Guitare studio" };
-        const std::vector<const char*> colors = { "boisee et chaleureuse", "brillante et claquante", "douce et feutree", "vintage lo-fi", "intime fingerstyle" };
-        const std::vector<const char*> pluck = { "attaque de mediator nette", "pincement aux doigts rond", "gratte precis", "transitoire de corde vive" };
-        const std::vector<const char*> tails = { "resonance de caisse naturelle", "extinction seche staccato", "chaleur des mediums", "tenue acoustique propre" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(pluck) + " et " + pick(tails) + ".";
+        return pickArr({ "Guitare acoustique", "Guitare folk", "Guitare classique nylon", "Guitare studio", "Guitare electrique clean", "Guitare jazz hollow", "Guitare 12 cordes", "Guitare flamenco", "Guitare lo-fi tape" })
+             + " " + pickArr({ "boisee et chaleureuse", "brillante et claquante", "douce et feutree", "vintage lo-fi", "intime fingerstyle", "sombre melancolique", "cristalline ouverte", "legerement saturee", "ronde naturelle", "ensoleillee vive" })
+             + ", " + pickArr({ "attaque de mediator nette", "pincement aux doigts rond", "gratte precis", "transitoire de corde vive", "coup sec staccato", "jeu arpege doux", "palm mute serre", "slide leger naturel" })
+             + " et " + pickArr({ "resonance de caisse naturelle", "extinction seche staccato", "chaleur des mediums", "tenue acoustique propre", "echo slapback leger", "room bois intime", "sustain brillant", "queue ronde" }) + ".";
     }
     if (soundType == 14) // Accordeon
     {
-        const std::vector<const char*> bases = { "Accordeon musette", "Accordeon parisien", "Accordeon acoustique", "Accordeon chromatique" };
-        const std::vector<const char*> colors = { "chaleureux et festif", "vintage retro", "melancolique doux", "riche et expressif", "large chorus musette" };
-        const std::vector<const char*> bellow = { "attaque de soufflet nette", "mise en vibration souple", "jeu detache staccato", "pression reguliere" };
-        const std::vector<const char*> tails = { "anches legerement desaccordees", "grain boise naturel", "souffle discret realiste", "tenue chaleureuse" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(bellow) + " et " + pick(tails) + ".";
+        return pickArr({ "Accordeon musette", "Accordeon parisien", "Accordeon acoustique", "Accordeon chromatique", "Bandoneon tango", "Accordeon folk celte", "Accordeon vintage 50s", "Accordeon orchestre", "Accordeon lo-fi" })
+             + " " + pickArr({ "chaleureux et festif", "vintage retro", "melancolique doux", "riche et expressif", "large chorus musette", "sombre dramatique", "poussiereux intime", "brillant vif", "nostalgique rond", "organique sec" })
+             + ", " + pickArr({ "attaque de soufflet nette", "mise en vibration souple", "jeu detache staccato", "pression reguliere", "gonflement expressif", "accent rythme", "note longue respirante", "tenue douce" })
+             + " et " + pickArr({ "anches legerement desaccordees", "grain boise naturel", "souffle discret realiste", "tenue chaleureuse", "reverb rue parisienne", "queue courte seche", "chorus ample", "relief acoustique" }) + ".";
     }
     if (soundType == 15) // Riser (VFX)
     {
-        const std::vector<const char*> bases = {
-            "Riser whoosh jet",
-            "Riser shepard sirene",
-            "Riser braam cinema",
-            "Riser alien sci-fi FM",
-            "Riser stutter chopper",
-            "Riser shimmer cymbale inversee"
-        };
-        const std::vector<const char*> colors = { "tendu et filtre", "brillant et nerveux", "sombre industriel", "aerien large", "agressif sature", "metallique profond" };
-        const std::vector<const char*> motion = { "montee de pitch exponentielle", "balayage resonant progressif", "acceleration rythmique trance", "modulation warp en spirale" };
-        const std::vector<const char*> tails = { "coupure nette avant le drop", "tension progressive longue", "fin gated seche", "impact imminent" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
+        return pickArr({ "Riser whoosh jet", "Riser shepard sirene", "Riser braam cinema", "Riser alien sci-fi FM", "Riser stutter chopper", "Riser shimmer cymbale inversee", "Riser corde orchestre tendue", "Riser sub montant profond", "Riser bruit blanc club", "Riser laser plasma ascendant", "Riser choeur ethere montant" })
+             + " " + pickArr({ "tendu et filtre", "brillant et nerveux", "sombre industriel", "aerien large", "agressif sature", "metallique profond", "cristallin celeste", "chaud analogique", "raw brutal", "cyber futuriste" })
+             + ", " + pickArr({ "montee de pitch exponentielle", "balayage resonant progressif", "acceleration rythmique trance", "modulation warp en spirale", "gonflement stereo immense", "tremolo qui accelere", "ascension douce longue", "montee eclair nerveuse" })
+             + " et " + pickArr({ "coupure nette avant le drop", "tension progressive longue", "fin gated seche", "impact imminent", "echo suspendu", "aspiration finale", "explosion lumineuse", "arret brutal" }) + ".";
     }
     if (soundType == 16) // Trompette
     {
-        const std::vector<const char*> bases = { "Trompette solo", "Trompette jazz", "Trompette cuivree", "Trompette fanfare" };
-        const std::vector<const char*> colors = { "brillante et puissante", "feutree avec sourdine", "chaude vintage", "incisive et lumineuse", "expressive cinema" };
-        const std::vector<const char*> atk = { "attaque franche de langue", "mise en levre douce", "accent staccato net", "souffle nerveux" };
-        const std::vector<const char*> tails = { "vibrato naturel en fin de note", "projection pavillon ouverte", "grain cuivre leger", "tenue noble" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(atk) + " et " + pick(tails) + ".";
+        return pickArr({ "Trompette solo", "Trompette jazz", "Trompette cuivree", "Trompette fanfare", "Bugle chaud", "Trompette sourdine harmon", "Trompette mariachi", "Trompette cinema", "Trompette funk stab" })
+             + " " + pickArr({ "brillante et puissante", "feutree avec sourdine", "chaude vintage", "incisive et lumineuse", "expressive cinema", "sombre nocturne", "cuivree saturee", "veloutee intime", "heroique ouverte", "tranchante" })
+             + ", " + pickArr({ "attaque franche de langue", "mise en levre douce", "accent staccato net", "souffle nerveux", "scoop jazz initial", "impact fortissimo", "jeu detache precis", "gonflement subtil" })
+             + " et " + pickArr({ "vibrato naturel en fin de note", "projection pavillon ouverte", "grain cuivre leger", "tenue noble", "reverb club jazz", "chute courte nette", "echo salle ample", "finale souple" }) + ".";
     }
     if (soundType == 17) // Noise / Texture (VFX)
     {
-        const std::vector<const char*> bases = {
-            "Nappe texture melodique majeure",
-            "Atmosphere mineure sombre",
-            "Drone profond analogique",
-            "Texture etheree sus2 spatiale",
-            "Lit sonore vinyle lumineux",
-            "Nappe cristalline pluie fine"
-        };
-        const std::vector<const char*> colors = { "chaleureuse en bande tape", "poussiereuse lo-fi", "aerienne filtree", "soyeuse harmonique", "organique cinema" };
-        const std::vector<const char*> motion = { "accord tenu et respiration lente", "harmoniques douces et craquements discrets", "mouvement lent de formant", "gonflement progressif homogene" };
-        const std::vector<const char*> tails = { "sustain long et ample", "fondu doux naturel", "plateau volumineux equilibre", "espace immersif" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
+        return pickArr({ "Nappe texture melodique majeure", "Atmosphere mineure sombre", "Drone profond analogique", "Texture etheree sus2 spatiale", "Lit sonore vinyle lumineux", "Nappe cristalline pluie fine", "Brume cosmique lente", "Vent polaire doux", "Sous-bois nocturne mystere", "Bourdonnement industriel bas", "Texture cassette nostalgique" })
+             + " " + pickArr({ "chaleureuse en bande tape", "poussiereuse lo-fi", "aerienne filtree", "soyeuse harmonique", "organique cinema", "sombre souterraine", "brillante stellaire", "feutree intime", "froide metallique", "ronde veloutee" })
+             + ", " + pickArr({ "accord tenu et respiration lente", "harmoniques douces et craquements discrets", "mouvement lent de formant", "gonflement progressif homogene", "ondulation stereo ample", "modulation fine vivante", "derive organique lente", "vagues douces regulieres" })
+             + " et " + pickArr({ "sustain long et ample", "fondu doux naturel", "plateau volumineux equilibre", "espace immersif", "reverb cathedrale lointaine", "profondeur infinie", "queue soyeuse", "halo chaleureux" }) + ".";
     }
     if (soundType == 3) // Synth Lead
     {
-        const std::vector<const char*> bases = {
-            "Lead supersaw trance",
-            "Lead FM cyber metallique",
-            "Lead square retro 8-bit",
-            "Lead vocal chantant formant",
-            "Lead hard sync industriel",
-        };
-        const std::vector<const char*> colors = { "incisif et brillant", "epais et large", "agressif sature", "chaud retro 80s", "expressif aerien" };
-        const std::vector<const char*> motion = { "vibrato naturel en tenue", "glide rapide a l'attaque", "filtre resonant ouvert", "modulation dynamique" };
-        const std::vector<const char*> tails = { "presence mix lead", "sustain puissant", "mediums tranchants", "queue propre" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
+        return pickArr({ "Lead supersaw trance", "Lead FM cyber metallique", "Lead square retro 8-bit", "Lead vocal chantant formant", "Lead hard sync industriel", "Lead analogique mono 70s", "Lead synthwave 80s", "Lead hyperpop brillant", "Lead flute hybride", "Lead acid nerveux" })
+             + " " + pickArr({ "incisif et brillant", "epais et large", "agressif sature", "chaud retro 80s", "expressif aerien", "sombre mordant", "cristallin pur", "crade bitcrush", "massif stereo", "lyrique rond" })
+             + ", " + pickArr({ "vibrato naturel en tenue", "glide rapide a l'attaque", "filtre resonant ouvert", "modulation dynamique", "portamento expressif", "unison large vivant", "pitch bend doux", "pulsation rythmique" })
+             + " et " + pickArr({ "presence mix lead", "sustain puissant", "mediums tranchants", "queue propre", "echo delay stereo", "reverb hall ample", "coupure nette", "tenue heroique" }) + ".";
     }
     if (soundType == 18) // Synth Pad
     {
-        const std::vector<const char*> bases = {
-            "Pad analogique chaud vintage",
-            "Pad glass cristallin FM shimmer",
-            "Pad dark drone sub profond",
-            "Pad choir choeur vocal ethere",
-            "Pad strings ensemble orchestral",
-        };
-        const std::vector<const char*> colors = { "enveloppant et ample", "sombre et profond", "lumineux celeste", "vintage tape", "spatial planant" };
-        const std::vector<const char*> motion = { "attaque lente respirante", "chorus large detuned", "balayage de filtre doux", "ondulation organique" };
-        const std::vector<const char*> tails = { "sustain long et ample", "fondu soyeux", "plateau dense equilibre", "profondeur immersive" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(motion) + " et " + pick(tails) + ".";
+        return pickArr({ "Pad analogique chaud vintage", "Pad glass cristallin FM shimmer", "Pad dark drone sub profond", "Pad choir choeur vocal ethere", "Pad strings ensemble orchestral", "Pad ambient cosmique", "Pad tape nostalgique", "Pad synthwave lumineux", "Pad organ doux", "Pad souffle boreal" })
+             + " " + pickArr({ "enveloppant et ample", "sombre et profond", "lumineux celeste", "vintage tape", "spatial planant", "chaud veloute", "brillant irise", "feutre lo-fi", "massif stereo", "mysterieux" })
+             + ", " + pickArr({ "attaque lente respirante", "chorus large detuned", "balayage de filtre doux", "ondulation organique", "derive lente harmonique", "shimmer scintillant", "gonflement progressif", "mouvement lent vivant" })
+             + " et " + pickArr({ "sustain long et ample", "fondu soyeux", "plateau dense equilibre", "profondeur immersive", "reverb cathedrale", "horizon infini", "nuage doux", "chaleur stable" }) + ".";
     }
     if (soundType == 19) // Synth Stab
     {
-        const std::vector<const char*> bases = {
-            "Stab minor deep techno",
-            "Stab major house lumineux",
-            "Stab organ M1 garage FM",
-            "Stab rave 90s hoover distordu",
-            "Stab sus ethere spatial",
-        };
-        const std::vector<const char*> colors = { "punchy et brillant", "sombre et tendu", "sature nerveux", "sec et percussif", "chaleureux analogique" };
-        const std::vector<const char*> atk = { "enveloppe de filtre nerveuse", "attaque claquante", "accent resonant sec", "impact net" };
-        const std::vector<const char*> tails = { "extinction rapide tight", "queue courte gated", "punch club immediat", "relief franc" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(atk) + " et " + pick(tails) + ".";
+        return pickArr({ "Stab minor deep techno", "Stab major house lumineux", "Stab organ M1 garage FM", "Stab rave 90s hoover distordu", "Stab sus ethere spatial", "Stab brass analogique", "Stab chord neo-soul", "Stab dub techno echo", "Stab jungle raw", "Stab trance sec" })
+             + " " + pickArr({ "punchy et brillant", "sombre et tendu", "sature nerveux", "sec et percussif", "chaleureux analogique", "profond filtre", "brutal raw", "vintage 90s", "large stereo", "cristallin" })
+             + ", " + pickArr({ "enveloppe de filtre nerveuse", "attaque claquante", "accent resonant sec", "impact net", "frappe directe", "snap club massif", "coupe franche", "morsure immediate" })
+             + " et " + pickArr({ "extinction rapide tight", "queue courte gated", "punch club immediat", "relief franc", "echo dub rebondissant", "reverb salle courte", "chute seche", "fin propre" }) + ".";
     }
     if (soundType == 20) // Synth Acid 303
     {
-        const std::vector<const char*> bases = {
-            "Acid 303 saw squelch classique",
-            "Acid 303 square hollow sub",
-            "Acid 303 scream haute resonance",
-            "Acid 303 drive fuzz industriel",
-            "Acid 303 liquid psy bulle",
-        };
-        const std::vector<const char*> colors = { "mordant et sature", "agressif tendu", "nerveux et sec", "overdrive analogique", "hypnotique sombre" };
-        const std::vector<const char*> filt = { "balayage de filtre tres resonant", "accent squelch marque", "slide subtil a l'attaque", "modulation vive" };
-        const std::vector<const char*> tails = { "caractere TB-303 net", "queue courte tendue", "punch rave", "mediums grincants" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(filt) + " et " + pick(tails) + ".";
+        return pickArr({ "Acid 303 saw squelch classique", "Acid 303 square hollow sub", "Acid 303 scream haute resonance", "Acid 303 drive fuzz industriel", "Acid 303 liquid psy bulle", "Acid 303 techno warehouse", "Acid 303 minimal sec", "Acid 303 rave 90s", "Acid 303 sombre electro", "Acid 303 sub profond" })
+             + " " + pickArr({ "mordant et sature", "agressif tendu", "nerveux et sec", "overdrive analogique", "hypnotique sombre", "brutal fuzz", "liquide brillant", "creux profond", "raw crade", "metallique vif" })
+             + ", " + pickArr({ "balayage de filtre tres resonant", "accent squelch marque", "slide subtil a l'attaque", "modulation vive", "cutoff ferme sombre", "ouverture explosive", "enveloppe acide seche", "resonance hurlante" })
+             + " et " + pickArr({ "caractere TB-303 net", "queue courte tendue", "punch rave", "mediums grincants", "distortion chaude", "echo court club", "coupure seche", "grain analogique" }) + ".";
     }
     if (soundType == 21) // Synth Brass
     {
-        const std::vector<const char*> bases = {
-            "Synth brass 80s Juno OB",
-            "Synth brass FM DX7 metallique",
-            "Synth brass cinema braam epique",
-            "Synth brass warm doux sourdine",
-            "Synth brass funk staccato punchy",
-        };
-        const std::vector<const char*> colors = { "puissant et majestueux", "chaud et retro", "brillant cinema", "epais et large", "sombre synthwave" };
-        const std::vector<const char*> atk = { "gonflement de filtre progressif", "attaque franche cuivree", "leger pitch scoop initial", "bloom analogique" };
-        const std::vector<const char*> tails = { "saturation douce", "sustain riche et plein", "relief large", "tenue noble" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(atk) + " et " + pick(tails) + ".";
+        return pickArr({ "Synth brass 80s Juno OB", "Synth brass FM DX7 metallique", "Synth brass cinema braam epique", "Synth brass warm doux sourdine", "Synth brass funk staccato punchy", "Synth brass CS-80 majestueux", "Synth brass synthwave large", "Synth brass trap lourd", "Synth brass analogique sec", "Synth brass retro fanfare" })
+             + " " + pickArr({ "puissant et majestueux", "chaud et retro", "brillant cinema", "epais et large", "sombre synthwave", "cuivre sature", "feutre veloute", "incisif punchy", "noble profond", "vintage analogique" })
+             + ", " + pickArr({ "gonflement de filtre progressif", "attaque franche cuivree", "leger pitch scoop initial", "bloom analogique", "accent staccato net", "frappe puissante", "ouverture vive", "mise en levre douce" })
+             + " et " + pickArr({ "saturation douce", "sustain riche et plein", "relief large", "tenue noble", "reverb hall grande", "chute rapide funk", "echo 80s ample", "presence massive" }) + ".";
     }
     if (soundType == 22) // Keys Pluck
     {
-        const std::vector<const char*> bases = { "Pluck clavier moderne", "Pluck synthetique", "Pluck tropical lumineux", "Pluck house" };
-        const std::vector<const char*> colors = { "cristallin et nerveux", "doux et rond", "metallique precis", "vintage analogique", "sombre et feutre" };
-        const std::vector<const char*> atk = { "attaque tres claquante", "transitoire de filtre vive", "frappe staccato seche", "pincement perle" };
-        const std::vector<const char*> tails = { "chute rapide et propre", "resonance discrete", "harmoniques brillantes", "punch club leger" };
-        return pick(bases) + " " + pick(colors) + ", " + pick(atk) + " et " + pick(tails) + ".";
+        return pickArr({ "Pluck clavier moderne", "Pluck synthetique", "Pluck tropical lumineux", "Pluck house", "Pluck trance cristallin", "Pluck future bass", "Pluck kalimba hybride", "Pluck analogique court", "Pluck FM perle", "Pluck sombre techno" })
+             + " " + pickArr({ "cristallin et nerveux", "doux et rond", "metallique precis", "vintage analogique", "sombre et feutre", "brillant et joyeux", "chaud boise", "sature mordant", "aerien pur", "cyber sec" })
+             + ", " + pickArr({ "attaque tres claquante", "transitoire de filtre vive", "frappe staccato seche", "pincement perle", "snap immediat net", "declic lumineux", "impulsion courte", "attaque punchy" })
+             + " et " + pickArr({ "chute rapide et propre", "resonance discrete", "harmoniques brillantes", "punch club leger", "echo ping-pong", "reverb spatiale douce", "extinction razor tight", "queue ronde" }) + ".";
     }
-    if (soundType == 4) // Vocal EN (voice description only)
+    if (soundType == 4) // Vocal EN
     {
-        const std::vector<const char*> profiles = {
-            "Deep male robot vocoder voice, crisp articulation, slight metallic ring",
-            "Soft airy female whisper voice, intimate breathy texture, gentle tone",
-            "Warm choir harmony voice, wide chorus unison, slow cinematic delivery",
-            "Vintage radio megaphone voice, lo-fi band-limited grit, energetic pace",
-            "Gritty dark monster voice, low raspy formant, saturated aggressive edge",
-            "Bright autotune pop vocal, clean tuned pitch, modern expressive clarity",
-            "Expressive sung female voice, smooth vibrato, warm natural presence",
-            "Android monotone cyber voice, fast robotic delivery, sharp clean highs"
-        };
-        return pick(profiles);
+        return pickArr({ "Deep male", "Soft female", "Warm choir", "Young child", "Mature baritone", "Bright soprano", "Android cyber", "Dark demon", "Vintage announcer", "Soulful gospel" })
+             + " " + pickArr({ "robot vocoder voice", "airy whisper voice", "harmony chorus voice", "radio megaphone voice", "raspy gritty voice", "autotune pop vocal", "expressive sung voice", "monotone cyber voice", "intimate breathy voice", "dramatic narrator voice" })
+             + ", " + pickArr({ "crisp articulation", "intimate breathy texture", "wide stereo unison", "lo-fi band-limited grit", "saturated aggressive edge", "clean modern clarity", "smooth natural vibrato", "fast energetic pace", "slow cinematic delivery", "subtle metallic ring" })
+             + ", " + pickArr({ "dry close studio", "wide cathedral reverb", "slapback echo delay", "warm tape patina", "clean mix ready", "distant foggy hall" });
     }
-    if (soundType == 23) // Vocal FR (voice description only)
+    if (soundType == 23) // Vocal FR
     {
-        const std::vector<const char*> profiles = {
-            "Voix d'homme grave et robotique, vocoder net, timbre metallique subtil",
-            "Voix de femme douce et chuchotee, souffle intime aerien, rendu feutre",
-            "Choeur ethere large, chorus unison harmonique, debit lent cinematique",
-            "Voix radio vintage lo-fi, grain telephone megaphone, rythme energique",
-            "Voix de demon sombre et eraillee, formants graves satures agressifs",
-            "Voix claire autotune moderne, justesse calibree, presence brillante",
-            "Voix chantee feminine expressive, vibrato doux naturel et chaleureux",
-            "Voix d'enfant aigue et rapide, timbre lumineux ludique, legere brillance"
-        };
-        return pick(profiles);
+        return pickArr({ "Voix d'homme grave", "Voix de femme douce", "Choeur ethere large", "Voix d'enfant aigue", "Voix baryton profonde", "Voix soprano lumineuse", "Voix robotique android", "Voix de demon sombre", "Voix presentateur radio", "Voix soul chaleureuse" })
+             + " " + pickArr({ "chuchotee aerienne", "vocoder metallique net", "chantee expressive", "autotune moderne calibree", "eraillee saturee agressive", "telephone megaphone lo-fi", "harmonie unison cinematique", "monotone cyber precise", "intime feutree", "dramatique grave" })
+             + ", " + pickArr({ "souffle realiste", "vibrato doux naturel", "debit lent solennel", "rythme vif energique", "articulation cristalline", "timbre chaleureux rond", "formants graves tendus", "presence brillante nette" })
+             + ", " + pickArr({ "sec proche studio", "grande reverb cathedrale", "echo ping-pong subtil", "grain bande vintage", "stereo large enveloppante", "salle intime bois" });
     }
     if (soundType >= 24 && soundType <= 59)
     {
-        static const std::array<std::array<const char*, 4>, 36> kExtBanks {{
-            { "Clap 808 trap tres sec et serre", "Clap crowd stadium foule large reverb", "Clap 909 club house punchy vintage", "Clap industriel metallique sature gated" },
-            { "Shaker oeuf doux feutre lo-fi intime", "Maracas chaudes bois latin acoustique", "Cabasa metallique brillante precise", "Shaker double accent groove house rapide" },
-            { "Crash bronze brillant studio large", "Crash dark jazz vintage chaud sombre", "Crash china trash agressif sale crunch", "Splash court sec percutant electronique" },
-            { "Ride jazz dark vintage chaude ouverte", "Ride cloche heavy bell ping metallique", "Ride sizzle rivets scintillante brillante", "Ride 909 techno club aerienne" },
-            { "Cowbell 808 trap seche classique", "Cowbell phonk memphis saturee agressive", "Cowbell latin salsa acoustique chaude", "Cowbell grave lourde industrielle sombre" },
-            { "808 sub pur sinus profond propre", "808 sub tape chaud analogique vintage", "808 sub glide drill uk descendant", "808 sub rage distordu agressif clippe" },
-            { "808 spinz trap moderne claquante", "808 spinz glide drill mordante", "808 spinz saturee distordue massive", "808 spinz courte seche tight punchy" },
-            { "Reese bass sombre DnB stereo large", "Reese bass neuro notch phaser agressif", "Reese bass UKG garage chaude douce", "Reese bass vocal formant wobble dubstep" },
-            { "Contrebasse jazz pizzicato chaude boisee", "Contrebasse rockabilly slap claquante", "Contrebasse archet arco sombre cinema", "Contrebasse lo-fi boom bap feutree" },
-            { "FM growl dubstep yoi voyelle monstrueuse", "FM growl bass house court punchy", "FM growl neuro wobble rapide cyber", "FM growl industriel crush sombre raw" },
-            { "Koto japonais traditionnel brillant bend", "Koto sombre trap melancolique reverb", "Koto lo-fi vintage feutre poussiereux", "Koto tremolo dramatique percussif court" },
-            { "Banjo twang brillant acoustique bluegrass", "Banjo sombre outlaw folk reverb", "Banjo lo-fi vintage poussiereux doux", "Banjo staccato court percussif rapide" },
-            { "Violoncelle arco expressif vibrato chaud", "Violoncelle pizzicato sec organique", "Violoncelle spiccato nerveux court", "Violoncelle drone massif sombre grave" },
-            { "Saxophone tenor jazz veloute chaud", "Saxophone alto funk brillant punchy", "Saxophone baryton growl grave sature", "Saxophone soprano aerien nocturne doux" },
-            { "Flute de pan etheree mystique reverb", "Flute de pan bois grave cinema profonde", "Flute de pan souffle doux lo-fi intime", "Flute de pan vive brillante staccato" },
-            { "Ocarina cristalline mystique espace reverb", "Ocarina douce feutree lo-fi chaleureuse", "Ocarina jeu retro brillante staccato", "Ocarina grave bois sombre profonde" },
-            { "Rhodes Mk1 chaud neo-soul accord m7", "Rhodes gospel cloche tine brillante", "Rhodes funk overdrive bark nerveux", "Rhodes phaser psychedelique stereo large" },
-            { "Marimba bois chaud naturel studio", "Marimba xylophone dur brillant pop", "Marimba grave africain sombre lo-fi", "Marimba court sec percussif punchy" },
-            { "Vibraphone jazz doux moteur vibrant", "Vibraphone cristal celeste lumineux", "Vibraphone archet ethere mystique reve", "Vibraphone nocturne sombre lo-fi lent" },
-            { "Vocal chop choeur angelique AAH lumineux", "Vocal chop trap OOH glide pitch bend", "Vocal chop cathedrale sombre UUH cinema", "Vocal chop stutter glitch EEH rapide" },
-            { "Downlifter air whoosh stereo descente", "Downlifter sub glide basse trap", "Downlifter sci-fi laser FM metallique", "Downlifter cymbale shimmer lumineux" },
-            { "Impact boom cinematique hall geant", "Impact enclume anvil metal industriel", "Impact explosion feu debris action", "Impact club slam court compresse punchy" },
-            { "Sub drop pur infra descente cinema", "Sub drop sature gritty dubstep lourd", "Sub drop rapide court sec trap", "Sub drop tremblement seisme earthquake" },
-            { "Whoosh vent stereo gauche droite rapide", "Whoosh feu profond chaud puissant", "Whoosh metal sci-fi swish aigu futur", "Whoosh sub grave massif sombre lourd" },
-            { "Braam cuivre cinema epique massif", "Braam horreur dissonant metal tendu", "Braam industriel brutal distordu enorme", "Braam synthwave retro 80s large brillant" },
-            { "Glitch stutter bitcrush digital hache", "Glitch granulaire sci-fi bleeps aleatoires", "Glitch vinyle skip craquements casses", "Glitch alien FM morphing metallique" },
-            { "Laser zap propre balayage rapide EDM", "Laser retro arcade 8-bit square pew", "Laser FM cyber metallique agressif", "Laser triple rafale plasma echo" },
-            { "Tape stop bande magnetique vinyle lent", "Tape stop rapide court trap transition", "Tape stop cassette lo-fi flutter usee", "Tape stop brutal coupure glitch seche" },
-            { "Vinyl crackle chaleureux lo-fi boom bap", "Vinyl crackle vieux disque gros pops", "Vinyl crackle subtil propre studio doux", "Vinyl crackle cassette souffle feu cheminee" },
-            { "Ambience drone sombre profond spatial", "Ambience foret nuit mystere vent doux", "Ambience usine industrielle metal bourdon", "Ambience ocean vagues mer eau large" },
-            { "Alarm sirene montante trap drill urgence", "Alarm rave horn techno club agressive", "Alarm sci-fi double urgence vaisseau", "Alarm klaxon brouillard foghorn lointain" },
-            { "Radio static sweep recherche frequence", "Radio talkie walkie sec medium lo-fi", "Radio morse signal tonalite lointaine", "Radio tempete electro sauvage glitch" },
-            { "Camera shutter declic numerique net", "Camera shutter argentique vintage ressort", "Camera shutter polaroid moteur electrique", "Camera shutter rafale burst triple net" },
-            { "Heartbeat double battement tension lente", "Heartbeat rapide panique horreur suspense", "Heartbeat etouffe sous eau sombre profond", "Heartbeat massif trailer boom cinema" },
-            { "Thunder tonnerre clair proche eclair", "Thunder roulement lointain doux sombre", "Thunder tempete epique stereo vallee", "Thunder apocalyptique massif infra boom" },
-            { "Rain pluie douce reguliere stereo", "Rain averse lourde orage dense large", "Rain gouttes cave plink cristal resonance", "Rain lo-fi chaude fenetre intime sommeil" }
+        struct ExtSpec { std::array<const char*, 8> bases; std::array<const char*, 6> colors; };
+        static const std::array<ExtSpec, 36> kExtSpecs {{
+            // 24 Clap
+            {{ "Clap 808 trap", "Clap stadium foule", "Clap 909 club", "Clap acoustique mains", "Clap flam decale", "Clap industriel metal", "Clap gospel groupe", "Clap boom bap vintage" },
+             { "sec et serre", "large et resonnant", "chaud analogique", "sature agressif", "lo-fi vinyl", "brillant et claquant" }},
+            // 25 Shaker
+            {{ "Shaker oeuf", "Maracas latines", "Cabasa metallique", "Shaker double house", "Shaker bois graines", "Tambourin leger", "Shekere africain", "Shaker trap rapide" },
+             { "sable fin brillant", "chaud organique", "precis metallique", "doux feutre lo-fi", "aerien et clair", "sombre filtre" }},
+            // 26 Crash
+            {{ "Crash bronze studio", "Crash dark jazz", "Crash china trash", "Splash court nerveux", "Crash 909 club", "Crash orchestre large", "Crash rock lourd", "Crash vintage sizzle" },
+             { "brillant et eclatant", "sombre et chaleureux", "agressif sature", "cristallin aerien", "metallique raw", "feutre vintage" }},
+            // 27 Ride
+            {{ "Ride jazz dark", "Ride ping studio", "Ride cloche bell", "Ride sizzle rivets", "Ride 909 techno", "Ride rock lourde", "Ride vintage bronze", "Ride minimal house" },
+             { "brillant cristallin", "sombre profond", "chaud boise", "metallique tranchant", "aerien soyeux", "vintage lo-fi" }},
+            // 28 Cowbell
+            {{ "Cowbell 808 trap", "Cowbell phonk memphis", "Cowbell latin salsa", "Cowbell mambo bois", "Cowbell industriel metal", "Cowbell retro 80s", "Cowbell drift rage", "Cowbell lourde grave" },
+             { "distordue agressive", "seche classique", "chaude metallique", "sombre grave", "aigue brillante", "saturee raw" }},
+            // 29 808 Sub
+            {{ "808 sub pur sinus", "808 sub tape chaud", "808 sub glide drill", "808 sub rage distordu", "808 sub court punchy", "808 sub infra cinema", "808 sub trap melodique", "808 sub club rond" },
+             { "tres profond 40Hz", "propre sans buzz", "sature harmoniques chaudes", "clippe agressif", "sombre etouffe", "rond analogique" }},
+            // 30 808 Spinz
+            {{ "808 spinz classique", "808 spinz drill UK", "808 spinz Atlanta", "808 spinz overdrive", "808 spinz sombre lo-fi", "808 spinz court tight", "808 spinz clipper rage", "808 spinz glide nerveux" },
+             { "punchy et franc", "tres sature brutal", "chaud analogique", "sombre filtre", "mordant agressif", "propre et rond" }},
+            // 31 Reese Bass
+            {{ "Reese bass DnB", "Reese bass neurofunk", "Reese bass UK garage", "Reese bass cinema abyss", "Reese bass vocal formant", "Reese bass dubstep", "Reese bass techno sombre", "Reese bass liquid" },
+             { "sombre et massive", "agressive distordue", "chaude et ronde", "stereo tres large", "metallique notch", "profonde infra" }},
+            // 32 Contrebasse
+            {{ "Contrebasse pizzicato jazz", "Contrebasse slap rockabilly", "Contrebasse archet arco", "Contrebasse boom bap", "Contrebasse studio", "Contrebasse orchestre sombre", "Contrebasse funk nerveuse", "Contrebasse walking swing" },
+             { "chaude et boisee", "sombre profonde", "feutree lo-fi", "claquante seche", "vintage vinyl", "ronde naturelle" }},
+            // 33 FM Growl Bass
+            {{ "FM growl dubstep yoi", "FM growl bass house", "FM growl neuro wobble", "FM growl alien liquide", "FM growl industriel", "FM growl riddim metal", "FM growl cyber glitch", "FM growl trap brutal" },
+             { "monstrueux sature", "metallique mordant", "agressif distordu", "sombre ecrase", "liquide resonant", "brillant cyber" }},
+            // 34 Koto
+            {{ "Koto japonais traditionnel", "Koto sombre trap", "Koto brillant cristallin", "Koto lo-fi vintage", "Koto tremolo samurai", "Koto pentatonique zen", "Koto cinema epique", "Koto electrique sature" },
+             { "boise chaleureux", "cristallin lumineux", "sombre melancolique", "feutre poussiereux", "brillant pur", "vintage tape" }},
+            // 35 Banjo
+            {{ "Banjo bluegrass vif", "Banjo outlaw sombre", "Banjo lo-fi folk", "Banjo electric bright", "Banjo percussif staccato", "Banjo country classique", "Banjo desert western", "Banjo irish rapide" },
+             { "twangy brillant", "sombre metallique", "poussiereux vintage", "chaud boise", "sature crunch", "sec et claquant" }},
+            // 36 Violoncelle
+            {{ "Violoncelle archet arco", "Violoncelle pizzicato", "Violoncelle spiccato", "Violoncelle solo intime", "Violoncelle drone massif", "Violoncelle cinema drame", "Violoncelle baroque chaud", "Violoncelle sombre horreur" },
+             { "sombre melancolique", "chaud et boise", "grave puissant", "dramatique tendu", "doux et feutre", "brillant expressif" }},
+            // 37 Saxophone
+            {{ "Saxophone tenor jazz", "Saxophone alto funk", "Saxophone baryton growl", "Saxophone soprano aerien", "Saxophone house club", "Saxophone lo-fi nocturne", "Saxophone brass soul", "Saxophone cinema noir" },
+             { "veloute chaud", "brillant incisif", "rauque sature growl", "doux aerien", "sombre nocturne", "vintage vinyl" }},
+            // 38 Flute de pan
+            {{ "Flute de pan andine", "Flute de pan mystique", "Flute de pan lo-fi", "Flute de pan staccato", "Flute de pan grave boisee", "Flute de pan cinema", "Flute de pan zen douce", "Flute de pan etheree" },
+             { "aerienne chaude", "etheree cristalline", "feutree melancolique", "sombre profonde", "lumineuse pure", "boisee naturelle" }},
+            // 39 Ocarina
+            {{ "Ocarina terre cuite", "Ocarina medievale", "Ocarina cristalline", "Ocarina lo-fi feutree", "Ocarina grave ronde", "Ocarina foret magique", "Ocarina retro jeu video", "Ocarina nocturne" },
+             { "pure et magique", "sombre mysterieuse", "brillante et claire", "chaude vintage", "ronde veloutee", "aerienne douce" }},
+            // 40 Rhodes
+            {{ "Rhodes Mk1 neo-soul", "Rhodes gospel bell", "Rhodes overdrive funk", "Rhodes lo-fi tape", "Rhodes phaser large", "Rhodes jazz ballad", "Rhodes accord m7 chaud", "Rhodes tremolo stereo" },
+             { "chaud et veloute", "brillant cristallin", "mordant sature tube", "feutre vinyl vintage", "sombre nocturne", "soyeux analogique" }},
+            // 41 Marimba
+            {{ "Marimba bois tropical", "Marimba xylophone dur", "Marimba grave africain", "Marimba glass moderne", "Marimba lo-fi feutre", "Marimba orchestre", "Marimba house percussif", "Marimba bamboo chaud" },
+             { "chaleureux boise", "brillant sec", "sombre profond", "clair cristallin", "feutre vintage", "rond naturel" }},
+            // 42 Vibraphone
+            {{ "Vibraphone jazz chaud", "Vibraphone cristallin celeste", "Vibraphone archet ethere", "Vibraphone percussif court", "Vibraphone lo-fi nocturne", "Vibraphone cinema mystere", "Vibraphone soul doux", "Vibraphone fusion brillant" },
+             { "lumineux irise", "chaud et doux", "sombre mysterieux", "cristallin pur", "vintage tape", "ethere celeste" }},
+            // 43 Vocal Chop / Choir
+            {{ "Choeur angelique aah femme", "Vocal chop trap ooh homme glide", "Choeur cathedrale sombre uuh grave", "Vocal chop stutter eeh pop", "Voix soul chaleureuse oh femme", "Vocal chop whisper souffle intime", "Choeur ethere celeste aah large", "Vocal chop sliced house eh ah" },
+             { "aerien et humain", "sombre et profond", "brillant cristallin", "chaud et veloute", "intime souffle", "lo-fi vinyl feutre" }},
+            // 44 Downlifter
+            {{ "Downlifter whoosh air", "Downlifter sub glide", "Downlifter laser sci-fi", "Downlifter cymbale wash", "Downlifter industriel freinage", "Downlifter cinema gravite", "Downlifter siren fall", "Downlifter abyssal" },
+             { "profond cinematique", "sombre massif", "brillant metallique", "sature agressif", "aerien large", "propre moderne" }},
+            // 45 Impact
+            {{ "Impact boom cinematique", "Impact enclume anvil metal", "Impact explosion feu debris", "Impact club slam court", "Impact verre glass hybride", "Impact tambour taiko geant", "Impact tonnerre sub", "Impact trailer brasier" },
+             { "massif et profond", "metallique industriel", "sombre catastrophique", "brillant cristallin", "sature brutal", "sec compresse" }},
+            // 46 Sub Drop
+            {{ "Sub drop 808 pur", "Sub drop cinema infra", "Sub drop sature gritty", "Sub drop rapide trap", "Sub drop earthquake seisme", "Sub drop dubstep lourd", "Sub drop horreur", "Sub drop abyssal" },
+             { "ultra grave profond", "propre sinus pur", "sature harmoniques", "sombre etouffe", "monstrueux distordu", "rond chaleureux" }},
+            // 47 Whoosh
+            {{ "Whoosh vent rapide", "Whoosh feu flame chaud", "Whoosh metal sci-fi swish", "Whoosh sub air massif", "Whoosh papier sec snap", "Whoosh epee lame vive", "Whoosh jet passage", "Whoosh plasma electrique" },
+             { "aerien stereo large", "chaud profond", "aigu futuriste", "sombre massif", "sec ultra rapide", "sature agressif" }},
+            // 48 Braam
+            {{ "Braam cuivre cinema", "Braam horreur dissonant", "Braam analogique quinte", "Braam industriel brutal", "Braam synthwave 80s", "Braam cor de brume", "Braam robot geant", "Braam trailer apocalyptique" },
+             { "massif tres grave", "sature rugissant", "sombre tendu", "brillant epique", "propre noble", "metallique dissonant" }},
+            // 49 Glitch
+            {{ "Glitch stutter bitcrush", "Glitch granulaire sci-fi", "Glitch vinyle skip casse", "Glitch alien FM morph", "Glitch dubstep micro-boucle", "Glitch erreur numerique", "Glitch modem retro", "Glitch IDM rapide" },
+             { "sec numerique", "agressif distordu", "aigu cristallin", "crade lo-fi 8-bit", "metallique alien", "chaud vinyl" }},
+            // 50 Laser
+            {{ "Laser zap sci-fi", "Laser retro arcade 8-bit", "Laser FM cyberpunk", "Laser plasma montant", "Laser triple rafale", "Laser pistolet futuriste", "Laser canon lourd", "Laser neon synthwave" },
+             { "propre brillant", "square retro", "metallique agressif", "electrique sature", "cristallin aigu", "grave puissant" }},
+            // 51 Tape Stop
+            {{ "Tape stop vinyle DJ", "Tape stop rapide trap", "Tape stop cassette lo-fi", "Tape stop synthwave epais", "Tape stop brutal glitch", "Tape stop reel-to-reel", "Tape stop sombre club", "Tape stop radio coupee" },
+             { "chaud analogique", "use poussiereux", "sombre lourd", "brillant retro", "sature crade", "propre net" }},
+            // 52 Vinyl Crackle
+            {{ "Vinyl crackle poussiereux", "Vinyl crackle vieux disque", "Vinyl crackle studio subtil", "Vinyl crackle cassette tape", "Vinyl crackle feu cheminee", "Vinyl crackle platine 33T", "Vinyl crackle 78T antique", "Vinyl crackle boom bap" },
+             { "chaud vintage", "gros pops organiques", "subtil et propre", "sombre feutre", "croustillant sec", "nostalgique analogique" }},
+            // 53 Ambience
+            {{ "Ambience drone spatial", "Ambience foret nocturne", "Ambience usine industrielle", "Ambience cathedrale celeste", "Ambience ocean lointain", "Ambience grotte souterraine", "Ambience vaisseau spatial", "Ambience temple zen" },
+             { "sombre profonde", "lumineuse etheree", "chaude organique", "metallique industrielle", "mysterieuse brumeuse", "apaisante soyeuse" }},
+            // 54 Alarm
+            {{ "Alarm sirene drill", "Alarm rave horn techno", "Alarm sci-fi double ton", "Alarm klaxon brouillard", "Alarm bip numerique cyber", "Alarm alerte sous-marin", "Alarm sirene lointaine", "Alarm sonar echo" },
+             { "tendue sombre", "agressive saturee", "metallique nette", "grave lointaine", "brillante percante", "distordue raw" }},
+            // 55 Radio Static
+            {{ "Radio static sweep AM", "Radio talkie-walkie sec", "Radio signal morse lointain", "Radio tempete electro", "Radio FM hors frequence", "Radio transmission spatiale", "Radio court-circuit blanc", "Radio TV neige vintage" },
+             { "gresillant lo-fi", "sec medium", "metallique cyber", "brut sature", "sombre lointain", "aigu sifflant" }},
+            // 56 Camera Shutter
+            {{ "Camera shutter reflex", "Camera vintage argentique", "Camera polaroid electrique", "Camera rafale triple", "Camera smartphone minimal", "Camera obturateur leica", "Camera appareil jetable", "Camera micro-clic macro" },
+             { "mecanique net", "lourd metallique", "sec et propre", "vintage ressort", "brillant precis", "doux discret" }},
+            // 57 Heartbeat
+            {{ "Heartbeat lent grave", "Heartbeat rapide panique", "Heartbeat sous l eau", "Heartbeat stethoscope sec", "Heartbeat massif trailer", "Heartbeat tension horreur", "Heartbeat double pulse club", "Heartbeat cinema final" },
+             { "sourd profond", "etouffe sombre", "organique proche", "infra massif", "tendu nerveux", "chaud intime" }},
+            // 58 Thunder
+            {{ "Thunder foudre proche", "Thunder orage lointain", "Thunder tempete epique", "Thunder eclair sec rapide", "Thunder apocalyptique infra", "Thunder orage montagne", "Thunder roulement nuit", "Thunder impact celeste" },
+             { "sombre massif", "profond infra", "violent sature", "doux lointain", "epique stereo", "sec electrique" }},
+            // 59 Rain
+            {{ "Rain pluie fine douce", "Rain averse lourde orage", "Rain gouttes cave resonnante", "Rain pluie fenetre vitree", "Rain pluie lo-fi filtree", "Rain foret tropicale", "Rain toit tole metallique", "Rain grotte cristalline" },
+             { "douce apaisante", "dense riche", "cristalline brillante", "chaude lo-fi", "intime feutree", "sombre orageuse" }}
         }};
-        const auto& row = kExtBanks[static_cast<size_t>(soundType - 24)];
-        return juce::String::fromUTF8(pick(std::vector<const char*>(row.begin(), row.end())).toRawUTF8());
+        const auto& spec = kExtSpecs[static_cast<size_t>(soundType - 24)];
+        const juce::String base = juce::String(spec.bases[static_cast<size_t>(nextRand() % spec.bases.size())]);
+        const juce::String color = (nextRand() % 10 < 7)
+            ? juce::String(spec.colors[static_cast<size_t>(nextRand() % spec.colors.size())])
+            : pickArr({ "sombre et feutre", "brillant et cristallin", "chaud analogique", "tres sature agressif", "propre et soyeux", "vintage poussiereux", "grave et profond", "aigu et aerien", "raw industriel brutal", "doux et intime" });
+        const juce::String motion = pickArr({ "queue courte staccato", "longue tenue sustain", "attaque nette snappy", "gonflement reverse aspire", "modulation stutter hachee", "relief dynamique naturel", "compression punchy club", "balayage vivant organique" });
+        const juce::String space = pickArr({ "sec studio mono", "sans reverb direct", "room bois intime", "reverb hall large", "reverb cathedrale immense", "echo ping-pong stereo", "delay dub lointain", "slapback court vintage", "stereo panoramique large", "grain lo-fi vinyl tape", "bitcrush retro 12-bit", "propre mix ready moderne" });
+        return base + ", " + color + ", " + motion + ", " + space;
     }
 
     // Kick (0)
-    const std::vector<const char*> bases = { "Kick", "Kick studio", "Gros kick", "Kick club" };
-    const std::vector<const char*> bodies = { "tres sec et percutant", "lourd et rond", "court et propre", "boomy 808", "gated puissant", "warehouse rumble" };
-    const std::vector<const char*> attacks = { "attaque claquante", "click precis medium-aigu", "attaque douce feutree", "beater pointu", "attaque laser haute" };
-    const std::vector<const char*> subs = { "sub profond", "sub propre 50Hz", "grave tendu", "coffre punchy", "basse ronde" };
-    return pick(bases) + " " + pick(bodies) + ", " + pick(subs) + ", " + pick(attacks) + " et " + pick(sharedTextures) + ".";
+    return pickArr({ "Kick", "Kick studio", "Gros kick", "Kick club", "Kick 808", "Kick 909", "Kick techno", "Kick hardstyle", "Kick boom bap", "Kick acoustique", "Kick trap", "Kick house" })
+         + " " + pickArr({ "tres sec et percutant", "lourd et rond", "court et propre", "boomy 808", "gated puissant", "warehouse rumble", "profond et tendu", "sature agressif", "compact et snappy", "chaud analogique", "sec minimal", "massif epais" })
+         + ", " + pickArr({ "sub profond", "sub propre 50Hz", "grave tendu", "coffre punchy", "basse ronde", "infra controle", "fondation lourde", "queue courte serree", "chute rapide nette", "poids massif" })
+         + ", " + pickArr({ "attaque claquante", "click precis medium-aigu", "attaque douce feutree", "beater pointu", "attaque laser haute", "impact de bois sec", "frappe directe nette", "snap vif moderne", "transitoire propre", "morsure agressive" })
+         + " et " + pick(sharedTextures) + ".";
 }
 
 juce::String PromptConditioner::formatExportFilename(const juce::String& tmpl,

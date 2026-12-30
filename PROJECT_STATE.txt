@@ -1485,3 +1485,29 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       en sandbox. Rebuild/test VST3 local via ./pull.sh && ./compile.sh.
 ================================================================================
 
+[2026-12-30 - Etape 44] Prompts aleatoires combinatoires (x2+), Vocal Chop humain & PromptMods universels :
+  - Vocal Chop / Choir (ID 43) entierement refondu en Web (ui/src/audio/extendedEngines.ts) et C++17
+      (plugin-vst3/Source/ExtendedSynth.cpp) :
+      * Remplacement de la dent de scie brute par une impulsion glottale Rosenberg realiste.
+      * 5 formants resonnants dynamiques (Fn thoracique/nasal + F1..F4 air chanteur) avec morphing
+        de diphtongues, souffle aspire / attaque h-/s-, micro-humanisation (jitter, shimmer, vibrato retarde)
+        et mise a l'echelle de genre/registre (femme/homme/enfant).
+      * 7 archetypes distincts : choeur angelique 6 voix, solo trap/rnb glide, choeur cathedrale 5 voix mineur,
+        phrase decoupee (stutter/chop avec fondus cosinus), gospel/soul chaleureux 3 voix, murmure intime,
+        et vocoder robot uniquement si demande explicitement.
+  - Moteur semantique PromptMods & chaine post-FX stereo universelle (Web + C++17) :
+      * Analyse strictement le prompt utilisateur (correction du faux declenchement via les notes auto-generees)
+        avec gestion d'intensite (1.45x / 0.48x / 1.0x) et negations FR/EN (sans / pas de / no / without).
+      * Impact acoustique direct sur hauteur, duree/tail, brillance/chaleur, saturation, lo-fi wow/flutter +
+        poussiere vinyle, bitcrush, stutter/tremolo cosinus, reverb piece/cathedrale (sec force dry),
+        delay ping-pong stereo, largeur M/S (mono=0 jusqu'a 1.75) et reverse sans clic.
+  - Generateurs de prompts aleatoires massivements enrichis (tous les 60 types, Web & VST3) :
+      * extendedMeta.ts & localPromptEngine.ts (Web) + PromptConditioner.cpp (VST3, ASCII pur + <initializer_list>) :
+        tableaux de mots doubles+ pour les 24 types historiques, et generateurs combinatoires 4 parties
+        (base x couleur x mouvement x espace avec veritables mots-cles PromptMods) pour vocal_en/vocal_fr
+        et les 36 types etendus (24..59) -> milliers de prompts uniques par instrument.
+  - Tests : Test 13 enrichi dans plugin-vst3/Tests/EngineTests.cpp (unicite >= 10/12 seeds sur 8 types,
+      separation des archetypes vocal_chop, impact sec/mono vs brillant/reverb/echo/large et reverse sur rhodes).
+  - Verification : compile_applet + lint_applet (TypeScript/Vite) et controles statiques C++ (ASCII,
+      equilibre des blocs, headers). Rebuild/test VST3 local via git pull && ./compile.sh.
+================================================================================
