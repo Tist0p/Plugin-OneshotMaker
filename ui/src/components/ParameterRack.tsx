@@ -165,7 +165,7 @@ interface VerticalFaderProps {
   onHoverInfo?: (text: string) => void;
 }
 
-const FADER_TICKS = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
+const FADER_TICKS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 
 const VerticalStudioFader: React.FC<VerticalFaderProps> = ({
   id,
@@ -318,34 +318,34 @@ const VerticalStudioFader: React.FC<VerticalFaderProps> = ({
             onChange(snapClamp(value - s));
           }
         }}
-        className="relative w-[42px] h-[94px] flex items-center justify-center cursor-ns-resize touch-none rounded-[2px] focus-visible:outline-2 focus-visible:outline-[var(--hw-accent)]"
+        className="relative w-[48px] h-[188px] flex items-center justify-center cursor-ns-resize touch-none rounded-[2px] focus-visible:outline-2 focus-visible:outline-[var(--hw-accent)]"
       >
         {/* Silkscreen calibrated ticks on both sides */}
         {FADER_TICKS.map((t) => {
           const major = t === 0 || t === 0.5 || t === 1;
-          const pct = 7 + (1 - t) * 80;
+          const pct = 8 + (1 - t) * 172;
           return (
             <React.Fragment key={t}>
               <span
                 className="absolute pointer-events-none"
                 style={{
                   top: `${pct}px`,
-                  left: major ? "5px" : "8px",
-                  width: major ? "7px" : "4px",
+                  left: major ? "4px" : "8px",
+                  width: major ? "9px" : "5px",
                   height: "1px",
                   backgroundColor: "var(--hw-text-muted)",
-                  opacity: major ? 0.72 : 0.34,
+                  opacity: major ? 0.78 : 0.36,
                 }}
               />
               <span
                 className="absolute pointer-events-none"
                 style={{
                   top: `${pct}px`,
-                  right: major ? "5px" : "8px",
-                  width: major ? "7px" : "4px",
+                  right: major ? "4px" : "8px",
+                  width: major ? "9px" : "5px",
                   height: "1px",
                   backgroundColor: "var(--hw-text-muted)",
-                  opacity: major ? 0.72 : 0.34,
+                  opacity: major ? 0.78 : 0.36,
                 }}
               />
             </React.Fragment>
@@ -354,7 +354,7 @@ const VerticalStudioFader: React.FC<VerticalFaderProps> = ({
 
         {/* Recessed fader slot */}
         <div
-          className="relative w-[6px] h-[80px] rounded-[1px] overflow-hidden border border-[var(--hw-border-strong)]"
+          className="relative w-[6px] h-[172px] rounded-[1px] overflow-hidden border border-[var(--hw-border-strong)]"
           style={{ backgroundColor: "var(--hw-well)" }}
         >
           <div
@@ -369,9 +369,9 @@ const VerticalStudioFader: React.FC<VerticalFaderProps> = ({
 
         {/* Tactile 3D horizontal-slit fader cap */}
         <div
-          className="absolute left-1/2 -translate-x-1/2 w-[24px] h-[12px] rounded-[1.5px] pointer-events-none flex items-center justify-center border"
+          className="absolute left-1/2 -translate-x-1/2 w-[26px] h-[14px] rounded-[1.5px] pointer-events-none flex items-center justify-center border"
           style={{
-            bottom: `${Math.round(ratio * 78) + 2}px`,
+            bottom: `${Math.round(ratio * 164) + 5}px`,
             backgroundColor: "var(--hw-btn-bg)",
             borderColor: dragging ? activeCol : "var(--hw-border-strong)",
             boxShadow: "0 2px 3px rgba(0, 0, 0, 0.42)",
@@ -844,10 +844,12 @@ export const ParameterRack: React.FC<ParameterRackProps> = ({
         <button
           type="button"
           onClick={onResetTrim}
-          className="hw-btn-3d px-2 py-0.5 text-[10px] ml-auto"
+          onMouseEnter={() => onHoverInfo?.("Réinitialiser cuts, fades, ADSR, clipper, OS, sync et reverse.")}
+          onMouseLeave={() => onHoverInfo?.("")}
+          className="hw-btn-3d px-2.5 py-0.5 text-[10px] ml-auto"
         >
           <RotateCcw className="w-2.5 h-2.5 hw-led-icon" strokeWidth={1.6} />
-          <span>Reset Trim</span>
+          <span>Reset Edit</span>
         </button>
       </div>
 

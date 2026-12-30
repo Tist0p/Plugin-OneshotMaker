@@ -254,6 +254,46 @@ void StudioLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, b
     g.fillPath(arrow);
 }
 
+void StudioLookAndFeel::drawToggleButton(juce::Graphics& g, juce::ToggleButton& button,
+                                         bool shouldDrawButtonAsHighlighted,
+                                         bool shouldDrawButtonAsDown)
+{
+    const float boxSize = juce::jmin(15.0f, static_cast<float>(button.getHeight()) - 4.0f);
+    const float boxY = (static_cast<float>(button.getHeight()) - boxSize) * 0.5f;
+    drawTickBox(g, button, 2.0f, boxY, boxSize, boxSize,
+                button.getToggleState(), button.isEnabled(),
+                shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
+
+    g.setColour(button.isEnabled() ? palette.textPrimary : palette.textMuted.withAlpha(0.5f));
+    g.setFont(StudioTheme::makeSans(11.5f));
+    g.drawFittedText(button.getButtonText(),
+                     button.getLocalBounds().withTrimmedLeft(static_cast<int>(boxSize) + 8),
+                     juce::Justification::centredLeft, 1);
+}
+
+void StudioLookAndFeel::drawTickBox(juce::Graphics& g, juce::Component&,
+                                    float x, float y, float w, float h,
+                                    bool ticked, bool isEnabled,
+                                    bool shouldDrawButtonAsHighlighted, bool)
+{
+    const auto r = juce::Rectangle<float>(x, y, w, h).reduced(0.5f);
+    g.setColour(themeId == StudioThemeId::LightLab ? palette.wellAlt : palette.well);
+    g.fillRect(r);
+    g.setColour(ticked ? accentColour : (shouldDrawButtonAsHighlighted ? palette.textMuted : palette.borderStrong));
+    g.drawRect(r, 1.0f);
+    if (ticked)
+    {
+        g.setColour(isEnabled ? accentColour : palette.textMuted);
+        g.fillRect(r.reduced(3.0f));
+    }
+}
+
+void StudioLookAndFeel::positionComboBoxText(juce::ComboBox& box, juce::Label& label)
+{
+    label.setBounds(6, 1, juce::jmax(10, box.getWidth() - 24), juce::jmax(10, box.getHeight() - 2));
+    label.setFont(getComboBoxFont(box));
+}
+
 void StudioLookAndFeel::drawPopupMenuBackground(juce::Graphics& g, int width, int height)
 {
     const auto bounds = juce::Rectangle<int>(0, 0, width, height);
@@ -262,6 +302,39 @@ void StudioLookAndFeel::drawPopupMenuBackground(juce::Graphics& g, int width, in
     StudioTheme::paintSurfaceGrain(g, bounds, themeId);
     g.setColour(palette.borderStrong);
     g.drawRect(bounds.toFloat().reduced(0.5f), 1.0f);
+}
+
+void StudioLookAndFeel::drawPopupMenuHeader(juce::Graphics& g, const juce::Rectangle<int>& area,
+                                            const juce::String& title)
+{
+    g.setColour(palette.plate);
+    g.fillRect(area);
+    g.setColour(palette.border);
+    g.drawHorizontalLine(area.getBottom() - 1, static_cast<float>(area.getX()), static_cast<float>(area.getRight()));
+    g.setColour(palette.textMuted);
+    g.setFont(StudioTheme::makeDisplay(10.0f));
+    g.drawText(title.toUpperCase(), area.reduced(8, 0), juce::Justification::centredLeft, false);
+}
+
+void StudioLookAndFeel::drawPopupMenuSectionHeader(juce::Graphics& g, const juce::Rectangle<int>& area,
+                                                   const juce::String& sectionName)
+{
+    drawPopupMenuHeader(g, area, sectionName);
+}
+
+void StudioLookAndFeel::getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator,
+                                                  int standardMenuItemHeight,
+                                                  int& idealWidth, int& idealHeight)
+{
+    if (isSeparator)
+    {
+        idealWidth = 50;
+        idealHeight = 7;
+        return;
+    }
+    const auto font = getPopupMenuFont();
+    idealHeight = standardMenuItemHeight > 0 ? juce::jmax(22, standardMenuItemHeight) : 24;
+    idealWidth = static_cast<int>(std::ceil(juce::GlyphArrangement::getStringWidth(font, text))) + 38;
 }
 
 void StudioLookAndFeel::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area,
@@ -474,7 +547,12 @@ void StudioLookAndFeel::drawLinearSlider(juce::Graphics& g, int x, int y, int wi
 
     if (style != juce::Slider::LinearHorizontal)
     {
-        LookAndFeel_V4::drawLinearSlider(g, x, y, width, height, sliderPos, 0.0f, 0.0f, style, slider);
+        const auto area = juce::Rectangle<float>(static_cast<float>(x), static_cast<float>(y),
+                                                 static_cast<float>(width), static_cast<float>(height));
+        g.setColour(slotBg);
+        g.fillRect(area.reduced(2.0f, static_cast<float>(height) * 0.4f));
+        g.setColour(accentColour);
+        g.fillRect(sliderPos - 4.0f, area.getCentreY() - 6.0f, 8.0f, 12.0f);
         return;
     }
 
@@ -525,6 +603,81 @@ void StudioLookAndFeel::drawScrollbar(juce::Graphics& g, juce::ScrollBar&,
     g.fillRect(thumb);
 }
 
+void StudioLookAndFeel::drawScrollbarButton(juce::Graphics& g, juce::ScrollBar&,
+                                            int width, int height, int buttonDirection,
+                                            bool, bool isMouseOverButton, bool isButtonDown)
+{
+    g.setColour(palette.canvas);
+    g.fillRect(0, 0, width, height);
+    const juce::Colour c = (isMouseOverButton || isButtonDown) ? accentColour : palette.textMuted;
+    const auto r = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)).reduced(2.5f);
+    if (buttonDirection == 1) VectorIcons::drawChevronRight(g, r, c);
+    else if (buttonDirection == 3) VectorIcons::drawChevronLeft(g, r, c);
+    else
+    {
+        juce::Path tri;
+        const float cx = static_cast<float>(width) * 0.5f;
+        const float cy = static_cast<float>(height) * 0.5f;
+        if (buttonDirection == 0)
+            tri.addTriangle(cx, cy - 2.5f, cx - 3.0f, cy + 2.0f, cx + 3.0f, cy + 2.0f);
+        else
+            tri.addTriangle(cx, cy + 2.5f, cx - 3.0f, cy - 2.0f, cx + 3.0f, cy - 2.0f);
+        g.setColour(c);
+        g.fillPath(tri);
+    }
+}
+
+int StudioLookAndFeel::getDefaultScrollbarWidth()
+{
+    return 8;
+}
+
+juce::Label* StudioLookAndFeel::createSliderTextBox(juce::Slider& slider)
+{
+    auto* l = new juce::Label();
+    l->setJustificationType(juce::Justification::centred);
+    l->setKeyboardType(juce::TextInputTarget::decimalKeyboard);
+    l->setColour(juce::Label::textColourId, slider.findColour(juce::Slider::textBoxTextColourId));
+    l->setColour(juce::Label::backgroundColourId, slider.findColour(juce::Slider::textBoxBackgroundColourId));
+    l->setColour(juce::Label::outlineColourId, slider.findColour(juce::Slider::textBoxOutlineColourId));
+    l->setColour(juce::TextEditor::textColourId, palette.textPrimary);
+    l->setColour(juce::TextEditor::backgroundColourId, themeId == StudioThemeId::LightLab ? palette.wellAlt : palette.well);
+    l->setColour(juce::TextEditor::outlineColourId, accentColour);
+    l->setColour(juce::TextEditor::highlightColourId, accentColour.withAlpha(0.28f));
+    l->setColour(juce::TextEditor::highlightedTextColourId, palette.textPrimary);
+    l->setFont(StudioTheme::makeMono(10.0f));
+    return l;
+}
+
+void StudioLookAndFeel::drawLabel(juce::Graphics& g, juce::Label& label)
+{
+    const auto bg = label.findColour(juce::Label::backgroundColourId);
+    if (!bg.isTransparent())
+    {
+        g.setColour(bg);
+        g.fillRect(label.getLocalBounds());
+    }
+
+    if (!label.isBeingEdited())
+    {
+        const float alpha = label.isEnabled() ? 1.0f : 0.45f;
+        const auto font = getLabelFont(label);
+        g.setColour(label.findColour(juce::Label::textColourId).withMultipliedAlpha(alpha));
+        g.setFont(font);
+        const auto textArea = label.getBorderSize().subtractedFrom(label.getLocalBounds());
+        g.drawFittedText(label.getText(), textArea, label.getJustificationType(),
+                         juce::jmax(1, static_cast<int>(static_cast<float>(textArea.getHeight()) / font.getHeight())),
+                         label.getMinimumHorizontalScale());
+    }
+
+    const auto outline = label.findColour(juce::Label::outlineColourId);
+    if (!outline.isTransparent())
+    {
+        g.setColour(outline);
+        g.drawRect(label.getLocalBounds().toFloat().reduced(0.5f), 1.0f);
+    }
+}
+
 void StudioLookAndFeel::fillTextEditorBackground(juce::Graphics& g, int width, int height,
                                                  juce::TextEditor&)
 {
@@ -544,6 +697,98 @@ void StudioLookAndFeel::drawTextEditorOutline(juce::Graphics& g, int width, int 
     const bool focused = textEditor.hasKeyboardFocus(true) && !textEditor.isReadOnly();
     g.setColour(focused ? accentColour : palette.borderStrong);
     g.drawRect(r, 1.0f);
+}
+
+void StudioLookAndFeel::drawCornerResizer(juce::Graphics& g, int w, int h,
+                                          bool isMouseOver, bool isMouseDragging)
+{
+    const juce::Colour c = (isMouseOver || isMouseDragging) ? accentColour : palette.textMuted.withAlpha(0.55f);
+    g.setColour(c);
+    for (int i = 0; i < 3; ++i)
+    {
+        const float offset = 4.0f + static_cast<float>(i) * 4.0f;
+        g.drawLine(static_cast<float>(w) - offset, static_cast<float>(h) - 2.0f,
+                   static_cast<float>(w) - 2.0f, static_cast<float>(h) - offset, 1.15f);
+    }
+}
+
+void StudioLookAndFeel::drawResizableFrame(juce::Graphics& g, int w, int h,
+                                           const juce::BorderSize<int>&)
+{
+    g.setColour(palette.borderStrong);
+    g.drawRect(0.5f, 0.5f, static_cast<float>(w) - 1.0f, static_cast<float>(h) - 1.0f, 1.0f);
+}
+
+void StudioLookAndFeel::drawFocusRect(juce::Graphics& g, const juce::Rectangle<int>& bounds)
+{
+    g.setColour(accentColour.withAlpha(0.75f));
+    g.drawRect(bounds.toFloat().reduced(0.5f), 1.0f);
+}
+
+void StudioLookAndFeel::drawGroupComponentOutline(juce::Graphics& g, int width, int height,
+                                                  const juce::String& text,
+                                                  const juce::Justification&,
+                                                  juce::GroupComponent&)
+{
+    const auto r = juce::Rectangle<float>(0.5f, 8.0f, static_cast<float>(width) - 1.0f,
+                                          static_cast<float>(height) - 8.5f);
+    g.setColour(palette.border);
+    g.drawRect(r, 1.0f);
+    if (text.isNotEmpty())
+    {
+        g.setColour(palette.textMuted);
+        g.setFont(StudioTheme::makeDisplay(10.0f));
+        g.drawText(text.toUpperCase(), 10, 0, width - 20, 16, juce::Justification::centredLeft, false);
+    }
+}
+
+void StudioLookAndFeel::drawProgressBar(juce::Graphics& g, juce::ProgressBar&,
+                                        int width, int height, double progress,
+                                        const juce::String& textToShow)
+{
+    const auto r = juce::Rectangle<float>(0.5f, 0.5f, static_cast<float>(width) - 1.0f,
+                                          static_cast<float>(height) - 1.0f);
+    g.setColour(themeId == StudioThemeId::LightLab ? palette.wellAlt : palette.well);
+    g.fillRect(r);
+    const float fillW = static_cast<float>(juce::jlimit(0.0, 1.0, progress)) * (r.getWidth() - 2.0f);
+    if (fillW > 0.5f)
+    {
+        g.setColour(accentColour);
+        g.fillRect(r.getX() + 1.0f, r.getY() + 1.0f, fillW, r.getHeight() - 2.0f);
+    }
+    g.setColour(palette.borderStrong);
+    g.drawRect(r, 1.0f);
+    if (textToShow.isNotEmpty())
+    {
+        g.setColour(palette.textPrimary);
+        g.setFont(StudioTheme::makeMono(10.0f));
+        g.drawText(textToShow, 0, 0, width, height, juce::Justification::centred, false);
+    }
+}
+
+void StudioLookAndFeel::drawAlertBox(juce::Graphics& g, juce::AlertWindow& alert,
+                                     const juce::Rectangle<int>& textArea,
+                                     juce::TextLayout& textLayout)
+{
+    const auto bounds = alert.getLocalBounds().toFloat();
+    g.setColour(palette.chassis);
+    g.fillRect(bounds);
+    StudioTheme::paintSurfaceGrain(g, alert.getLocalBounds(), themeId);
+    g.setColour(accentColour);
+    g.fillRect(0.0f, 0.0f, bounds.getWidth(), 2.0f);
+    g.setColour(palette.borderStrong);
+    g.drawRect(bounds.reduced(0.5f), 1.0f);
+    g.setColour(palette.textPrimary);
+    textLayout.draw(g, textArea.toFloat());
+}
+
+void StudioLookAndFeel::drawCallOutBoxBackground(juce::CallOutBox&, juce::Graphics& g,
+                                                 const juce::Path& path, juce::Image&)
+{
+    g.setColour(palette.chassis);
+    g.fillPath(path);
+    g.setColour(palette.borderStrong);
+    g.strokePath(path, juce::PathStrokeType(1.0f));
 }
 
 juce::Rectangle<int> StudioLookAndFeel::getTooltipBounds(const juce::String& tipText,
@@ -588,4 +833,9 @@ juce::Font StudioLookAndFeel::getPopupMenuFont()
 juce::Font StudioLookAndFeel::getLabelFont(juce::Label& l)
 {
     return l.getFont().withTypefaceStyle(l.getFont().getTypefaceStyle());
+}
+
+juce::Font StudioLookAndFeel::getAlertWindowFont()
+{
+    return StudioTheme::makeSans(12.0f);
 }

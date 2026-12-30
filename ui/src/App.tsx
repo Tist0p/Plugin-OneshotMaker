@@ -2607,16 +2607,14 @@ export default function App() {
                   hasAiDiff={hasAiDiff}
                   postParams={postParams}
                   onPostParamsChange={(next) => setPostParams(next)}
-                  onResetTrim={() =>
-                    setPostParams((prev) => ({
-                      ...prev,
-                      trimStartNorm: 0,
-                      trimEndNorm: 1,
-                      fadeInMs: 1.5,
-                      fadeOutMs: 4.0,
-                      autoTrimSilence: false,
-                    }))
-                  }
+                  onResetTrim={() => {
+                    setPostParams({
+                      ...DEFAULT_POST_CHAIN_PARAMS,
+                      tempoBpm: loopBpm,
+                    });
+                    setReverseEnabled(false);
+                    setInfoHover("Édition réinitialisée (cuts, fades, ADSR, clipper, sync, reverse).");
+                  }}
                   gainReductionDb={postMetrics?.gainReductionDb ?? 0}
                   accentColor={activeAccent.accent}
                   onHoverInfo={setInfoHover}

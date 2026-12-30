@@ -1549,4 +1549,20 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       Tempo Sync, raccourcis (M/T/G/R/Espace) et export WAV/MP3.
 ================================================================================
 
+[2026-12-30 - Etape 47] Bouton unique Reset Edit, sliders pleine hauteur & zero visuel JUCE par defaut :
+  - Reset Edit unique (PluginProcessor::resetTrimAndFades + PluginEditor + ui/src/App.tsx / ParameterRack.tsx) :
+      reinitialise en un clic cuts/trim, auto-trim, zero-crossing, fades, ADSR complet, oversampling,
+      clipper/limiteur, sync tempo et reverse.
+  - Sliders pleine hauteur :
+      * VST3 (PluginEditor::layoutBank) : suppression du plafond 126 px -> sliders etires sur toute la hauteur
+        utile (~210 px) dans les deux banques de 5.
+      * Web (ParameterRack.tsx) : faders passes a 188 px (piste 172 px, 11 graduations serigraphiees).
+  - Zero visuel JUCE par defaut (StudioLookAndFeel.h/.cpp + PluginEditor.h) :
+      surcharges completes pour ToggleButton/TickBox, ComboBox text layout, PopupMenu headers/tailles,
+      Slider text boxes (JetBrains Mono), Labels, ScrollBar buttons, CornerResizer (remplace le triangle gris),
+      ResizableFrame, FocusRect, GroupComponent, ProgressBar, AlertBox, CallOutBox, AlertWindowFont et
+      TooltipWindow dedie a l'editeur ; suppression du repli LookAndFeel_V4::drawLinearSlider.
+================================================================================
+
+
 

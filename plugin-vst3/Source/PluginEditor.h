@@ -1008,6 +1008,7 @@ private:
 
     OneShotForgeAudioProcessor& audioProcessor;
     StudioLookAndFeel studioLookAndFeel;
+    juce::TooltipWindow tooltipWindow { this, 500 };
     ChassisRootComponent contentRoot;
     ChassisRootComponent modLayerRoot;
     ChassisRootComponent manualLayerRoot;
@@ -1109,7 +1110,7 @@ private:
     juce::Slider clipDriveSlider;
     juce::ComboBox adsrCurveBox;
     juce::ComboBox tempoSyncBox;
-    juce::TextButton resetTrimButton { "Reset Trim" };
+    juce::TextButton resetTrimButton { "Reset Edit" };
     juce::Label infoFooterLabel;
 
     // Layout sub-panel rects painted as flat matte panels in paint()

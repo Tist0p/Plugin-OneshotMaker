@@ -612,13 +612,13 @@ void OneShotForgeAudioProcessor::applyAutoTrimZeroCross()
 
 void OneShotForgeAudioProcessor::resetTrimAndFades()
 {
-    auto pc = getPostChainParams();
-    pc.trimStartNorm = 0.0f;
-    pc.trimEndNorm = 1.0f;
-    pc.fadeInMs = 1.5f;
-    pc.fadeOutMs = 4.0f;
-    pc.autoTrimSilence = false;
-    setPostChainParams(pc, true);
+    PostChainParams defaults;
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
+        defaults.tempoBpm = postChainParams.tempoBpm;
+    }
+    reverseEnabled.store(false);
+    setPostChainParams(defaults, true);
 }
 
 float OneShotForgeAudioProcessor::getEffectiveBpm() const noexcept

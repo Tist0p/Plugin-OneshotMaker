@@ -966,10 +966,11 @@ OneShotForgeAudioProcessorEditor::OneShotForgeAudioProcessorEditor(OneShotForgeA
     modLayerRoot.addAndMakeVisible(tempoSyncBox);
 
     resetTrimButton.getProperties().set("hwIcon", "reset");
-    resetTrimButton.setTooltip("Reinitialiser Trim Debut/Fin et Fades");
+    resetTrimButton.setTooltip("Reinitialiser cuts, fades, ADSR, clipper, sync et reverse");
     resetTrimButton.onClick = [this]() {
         audioProcessor.resetTrimAndFades();
         refreshPostChainUi();
+        setInfoHover("Edition reinitialisee (cuts, fades, ADSR, clipper, sync, reverse).");
     };
     modLayerRoot.addAndMakeVisible(resetTrimButton);
 
@@ -1284,6 +1285,10 @@ void OneShotForgeAudioProcessorEditor::refreshPostChainUi()
     for (auto& b : limiterCeilButtons) b.repaint();
     limiterModeButton.repaint();
     adsrToggleButton.repaint();
+    const bool rev = audioProcessor.isReverseEnabled();
+    reverseButton.setToggleState(rev, juce::dontSendNotification);
+    reverseButton.getProperties().set("ledActive", rev);
+    reverseButton.repaint();
 }
 
 void OneShotForgeAudioProcessorEditor::applyCategoryAccent(int catIdx)
@@ -2205,7 +2210,7 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     auto modArea = modLayerRoot.getLocalBounds().reduced(16, 12);
 
     // Top deck inside overlay: Tail Knob + Macro XY + Transfer Curve + Title/Actions
-    auto tailRow = modArea.removeFromTop(108);
+    auto tailRow = modArea.removeFromTop(100);
     tailRotaryKnob.setBounds(tailRow.removeFromLeft(224));
     tailRow.removeFromLeft(12);
     macroXyPad.setBounds(tailRow.removeFromLeft(256));
@@ -2217,21 +2222,21 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     tailLockButton.setBounds(tailHeaderRow.removeFromLeft(16));
     tailHeaderRow.removeFromLeft(6);
     tailShapeLabel.setBounds(tailHeaderRow);
-    dspTitleLabel.setBounds(titleCol.removeFromTop(22));
-    dspSubtitleLabel.setBounds(titleCol.removeFromTop(18));
-    titleCol.removeFromTop(6);
-    auto actionBtnRow = titleCol.removeFromTop(28);
+    dspTitleLabel.setBounds(titleCol.removeFromTop(20));
+    dspSubtitleLabel.setBounds(titleCol.removeFromTop(16));
+    titleCol.removeFromTop(4);
+    auto actionBtnRow = titleCol.removeFromTop(26);
     resetAiButton.setBounds(actionBtnRow.removeFromLeft(156));
     actionBtnRow.removeFromLeft(6);
     undoButton.setBounds(actionBtnRow.removeFromLeft(34));
     actionBtnRow.removeFromLeft(4);
     redoButton.setBounds(actionBtnRow.removeFromLeft(34));
 
-    modArea.removeFromTop(8);
+    modArea.removeFromTop(6);
 
-    // Master Post-Chain strip: Oversampling (1x/2x/4x) | Limiter (-0.1/-0.3/-1.0, Soft/Hard, Clip) | ADSR Curve | Tempo Sync
-    masterBarBounds = modArea.removeFromTop(38);
-    auto mRow = masterBarBounds.reduced(10, 6);
+    // Master Post-Chain strip: Oversampling (1x/2x/4x) | Limiter (-0.1/-0.3/-1.0, Soft/Hard, Clip) | ADSR Curve | Tempo Sync | Single Reset Edit
+    masterBarBounds = modArea.removeFromTop(34);
+    auto mRow = masterBarBounds.reduced(10, 5);
     masterSectionLabel.setBounds(mRow.removeFromLeft(94));
     for (size_t i = 0; i < osButtons.size(); ++i)
         osButtons[i].setBounds(mRow.removeFromLeft(34).reduced(1, 0));
@@ -2250,11 +2255,11 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     mRow.removeFromLeft(8);
     resetTrimButton.setBounds(mRow.removeFromLeft(100));
 
-    modArea.removeFromTop(8);
+    modArea.removeFromTop(6);
     // Reserve bottom-right margin so corner gear/manual icons never overlap sliders
-    modArea.removeFromBottom(42);
+    modArea.removeFromBottom(36);
 
-    // 2 banks of 5 vertical studio sliders (5 | gap | 5)
+    // 2 banks of 5 full-height vertical studio sliders (5 | gap | 5)
     const int bankGap = 16;
     const int bankW = (modArea.getWidth() - bankGap) / 2;
     bankABounds = modArea.removeFromLeft(bankW);
@@ -2262,7 +2267,7 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
     bankBBounds = modArea;
 
     auto layoutBank = [this](const juce::Rectangle<int>& bankRect, size_t startIndex) {
-        auto inner = bankRect.reduced(10, 8);
+        auto inner = bankRect.reduced(10, 6);
         inner.removeFromTop(18);
         const int colW = inner.getWidth() / 5;
         for (size_t i = 0; i < 5; ++i)
@@ -2271,7 +2276,7 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
                 inner.getX() + static_cast<int>(i) * colW,
                 inner.getY(),
                 colW,
-                inner.getHeight()).reduced(2, 2);
+                inner.getHeight()).reduced(2, 1);
 
             auto& ctrl = dspControls[startIndex + i];
             auto labelRow = cell.removeFromTop(18);
@@ -2281,8 +2286,9 @@ void OneShotForgeAudioProcessorEditor::layoutContent()
                 labelRow.removeFromRight(2);
             }
             ctrl.label.setBounds(labelRow);
-            ctrl.slider.setBounds(cell.withSizeKeepingCentre(juce::jmin(cell.getWidth(), 82),
-                                                             juce::jmin(cell.getHeight(), 126)));
+            cell.removeFromTop(2);
+            ctrl.slider.setBounds(cell.withSizeKeepingCentre(juce::jmin(cell.getWidth(), 88),
+                                                             cell.getHeight()));
         }
     };
 
