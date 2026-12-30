@@ -41,7 +41,9 @@ install:
       }
       $env:ONNXRUNTIME_ROOT = $ortRoot
       [Environment]::SetEnvironmentVariable("ONNXRUNTIME_ROOT", $ortRoot, "Process")
-      Write-Host "[OK] ONNXRUNTIME_ROOT=$ortRoot"
+      $env:PATH = "$ortRoot\lib;$env:PATH"
+      [Environment]::SetEnvironmentVariable("PATH", $env:PATH, "Process")
+      Write-Host "[OK] ONNXRUNTIME_ROOT=$ortRoot (ajoute au PATH)"
 
 build_script:
   - ps: |
@@ -57,10 +59,17 @@ build_script:
       )
       if ($env:ONNXRUNTIME_ROOT) {
         $cmakeArgs += "-DONNXRUNTIME_ROOT=$env:ONNXRUNTIME_ROOT"
+        $env:PATH = "$env:ONNXRUNTIME_ROOT\lib;$env:PATH"
+        [Environment]::SetEnvironmentVariable("PATH", $env:PATH, "Process")
       }
       Write-Host "[INFO] Configuration CMake..."
       & cmake @cmakeArgs
       if ($LASTEXITCODE -ne 0) { throw "CMake configure echoue ($LASTEXITCODE)" }
+
+      if ($env:ONNXRUNTIME_ROOT -and (Test-Path "$env:ONNXRUNTIME_ROOT\lib")) {
+        New-Item -ItemType Directory -Force -Path "plugin-vst3\build-win\Release" | Out-Null
+        Copy-Item "$env:ONNXRUNTIME_ROOT\lib\*.dll" -Destination "plugin-vst3\build-win\Release\" -Force
+      }
 
       Write-Host "[INFO] Compilation Release (VST3 + Standalone + Tests)..."
       & cmake --build plugin-vst3/build-win --config Release --parallel
@@ -108,11 +117,14 @@ after_test:
         Copy-Item $updaterExe -Destination "$outDir\" -Force
       }
 
-      if ($env:ONNXRUNTIME_ROOT -and (Test-Path "$env:ONNXRUNTIME_ROOT\lib\onnxruntime.dll")) {
-        Copy-Item "$env:ONNXRUNTIME_ROOT\lib\onnxruntime.dll" -Destination "$outDir\Standalone\" -Force
+      if ($env:ONNXRUNTIME_ROOT -and (Test-Path "$env:ONNXRUNTIME_ROOT\lib")) {
+        $ortDlls = Get-ChildItem "$env:ONNXRUNTIME_ROOT\lib" -Filter "*.dll"
         $vst3BinDir = Join-Path "$outDir\VST3\$pluginName.vst3" "Contents\x86_64-win"
-        if (Test-Path $vst3BinDir) {
-          Copy-Item "$env:ONNXRUNTIME_ROOT\lib\onnxruntime.dll" -Destination $vst3BinDir -Force
+        foreach ($dll in $ortDlls) {
+          Copy-Item $dll.FullName -Destination "$outDir\Standalone\" -Force
+          if (Test-Path $vst3BinDir) {
+            Copy-Item $dll.FullName -Destination $vst3BinDir -Force
+          }
         }
       }
 
