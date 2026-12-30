@@ -603,6 +603,16 @@ int main()
 
     // Test 13 : Extension V4 (20 nouveaux instruments/vocals + 16 nouveaux SFX, IDs 24..59)
     {
+        OnnxAudioEngine engine;
+        auto meanL1Diff = [](const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b) {
+            const int count = std::min(a.getNumSamples(), b.getNumSamples());
+            if (count <= 0) return 0.0;
+            double sum = 0.0;
+            for (int i = 0; i < count; ++i)
+                sum += std::abs(static_cast<double>(a.getSample(0, i)) - static_cast<double>(b.getSample(0, i)));
+            return sum / static_cast<double>(count);
+        };
+
         for (int st = 24; st <= 59; ++st)
         {
             const auto rp1 = PromptConditioner::generateRandomPrompt(st, static_cast<uint64_t>(st * 31 + 1));

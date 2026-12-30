@@ -267,7 +267,7 @@ bool renderStereo(int soundType,
         return false;
 
     const double sr = std::max(8000.0, sampleRate);
-    const juce::String q = normalizeAscii(prompt + " " + params.soundDesignNotes);
+    const juce::String q = normalizeAscii(prompt + " " + params.notes);
     const uint32_t promptHash = fnvHash(q + ":" + juce::String(soundType));
     const uint32_t seedMix = static_cast<uint32_t>((variationSeed * 2654435761ull) & 0xFFFFFFFFu)
                            ^ promptHash
