@@ -995,7 +995,7 @@ void OneShotForgeAudioProcessor::requestBatchGenerate(const juce::String& prompt
                 currentBatchId = newBatchId;
                 cachedDspParams = firstDsp;
                 aiBaselineDspParams = rawBase;
-                lastEngineStatus = "Batch x4 pret — choisissez A/B/C/D pour sauvegarder votre preference IA";
+                lastEngineStatus = "Batch x4 pret - choisissez A/B/C/D pour sauvegarder votre preference IA";
             }
             activeBatchIndex.store(0);
             batchRevision.fetch_add(1);
@@ -1132,27 +1132,35 @@ uint64_t OneShotForgeAudioProcessor::getActiveHistoryId() const
 bool OneShotForgeAudioProcessor::recallHistoryEntry(uint64_t id)
 {
     std::optional<SampleHistoryEntry> found;
-    float finalPeakDb = -0.1f;
-    float finalRmsDb = -10.0f;
     {
         const juce::SpinLock::ScopedLockType lock(stateLock);
         found = sampleHistory.getById(id);
-        if (!found.has_value())
-            return false;
+    }
+    if (!found.has_value())
+        return false;
 
+    float finalPeakDb = found->peakDb;
+    float finalRmsDb = found->rmsDb;
+    PostChainMetrics postMetrics;
+    std::array<float, AudioPostChain::kSpectrumBins> spec {};
+    std::shared_ptr<const juce::AudioBuffer<float>> processedBuf = found->buffer;
+
+    // Crucial: applyPostTransformToBuffer acquires stateLock internally, so it MUST
+    // run outside the stateLock scope (juce::SpinLock is non-recursive).
+    if (found->buffer != nullptr && found->buffer->getNumSamples() > 0)
+    {
+        processedBuf = applyPostTransformToBuffer(
+            *found->buffer, reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load(),
+            finalPeakDb, finalRmsDb, &postMetrics, &spec);
+    }
+
+    {
+        const juce::SpinLock::ScopedLockType lock(stateLock);
         activeHistoryId = found->id;
         rawRenderedBuffer = found->buffer;
-        if (found->buffer != nullptr && found->buffer->getNumSamples() > 0)
-        {
-            activeBuffer = applyPostTransformToBuffer(
-                *found->buffer, reverseEnabled.load(), normTargetDb.load(), stereoOutputEnabled.load(), finalPeakDb, finalRmsDb);
-        }
-        else
-        {
-            activeBuffer = found->buffer;
-            finalPeakDb = found->peakDb;
-            finalRmsDb = found->rmsDb;
-        }
+        activeBuffer = processedBuf;
+        lastPostMetrics = postMetrics;
+        cachedSpectrum = spec;
         activeRawOnnxMono = found->rawOnnxMono;
         cachedDspParams = found->dspParams;
         aiBaselineDspParams = found->aiBaselineDspParams;
@@ -1199,6 +1207,8 @@ bool OneShotForgeAudioProcessor::stepHistory(int delta)
             currentIndex = 0;
 
         const int nextIndex = juce::jlimit(0, static_cast<int>(count) - 1, currentIndex + delta);
+        if (nextIndex == currentIndex)
+            return false;
         auto nextEntry = sampleHistory.getByIndex(static_cast<size_t>(nextIndex));
         if (!nextEntry.has_value())
             return false;

@@ -1573,3 +1573,14 @@ Compilation C++ VST3, Standalone & CTest (plugin-vst3/) :
       * Passage de pluginval en continue-on-error: true pour ne jamais bloquer le build Windows.
       * Validation statique OK (YAML propre, 0 tab, indentation paire, heredocs PowerShell alignes).
 ================================================================================
+
+[2026-12-30 - Etape 49] Correction du deadlock crash sur l'historique A/B (< / > / dropdown) & accents footer :
+  - PluginProcessor::recallHistoryEntry : appel a applyPostTransformToBuffer sorti de stateLock
+      (juce::SpinLock n'est pas recursif -> self-deadlock instantane au clic sur > ou < dans l'historique).
+      Mise a jour de lastPostMetrics et cachedSpectrum au rappel ; garde no-op dans stepHistory.
+  - ExtendedSynth::getStatusLabel, PluginProcessor.cpp et PluginEditor.cpp : passage en ASCII propre
+      (corrige "SynthÃ¨se VFX stÃ©rÃ©o..." dans la barre de statut Windows/JUCE).
+  - appveyor.yml : build Windows MSVC 2022 + ONNX Runtime fonctionnel (DLL ajoutees au PATH et copiees
+      dans build-win/Release pour juce_vst3_helper.exe ainsi que dans le pack USB).
+================================================================================
+

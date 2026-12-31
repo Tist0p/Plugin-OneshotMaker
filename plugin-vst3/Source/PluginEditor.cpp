@@ -1125,7 +1125,7 @@ void OneShotForgeAudioProcessorEditor::updateDspControlLabels()
     }
 
     dspTitleLabel.setText(
-        simpleStyleMode ? "Modification Audio — Style & Controles" : "Modification Audio — DSP & Faders",
+        simpleStyleMode ? "Modification Audio - Style & Controles" : "Modification Audio - DSP & Faders",
         juce::dontSendNotification);
     dspSubtitleLabel.setText(
         simpleStyleMode
@@ -1637,7 +1637,7 @@ void OneShotForgeAudioProcessorEditor::refreshFeedbackUi()
 
     if (submitted)
     {
-        submitFeedbackButton.setButtonText("Envoye ✓");
+        submitFeedbackButton.setButtonText("Envoye OK");
         submitFeedbackButton.setColour(juce::TextButton::textColourOffId, kOkGreen);
     }
     else if (rating >= 1)
